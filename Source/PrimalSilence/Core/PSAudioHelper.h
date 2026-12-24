@@ -43,6 +43,95 @@ namespace PSAudioPaths
 	inline constexpr const TCHAR* AMB_Lab_HumDrone = TEXT("/Game/Audio/AMB_Lab_HumDrone.AMB_Lab_HumDrone");
 	inline constexpr const TCHAR* AMB_Distant_Drip = TEXT("/Game/Audio/AMB_Distant_Drip.AMB_Distant_Drip");
 	inline constexpr const TCHAR* SA_Spatial3D = TEXT("/Game/Audio/SA_PS_Spatial3D.SA_PS_Spatial3D");
+
+	// Real User-Recorded Audio: Raptor (/Game/Audio/Raptor/)
+	inline constexpr const TCHAR* Raptor_Rumble_Loop = TEXT("/Game/Audio/Raptor/Raptor_Rumble_Loop.Raptor_Rumble_Loop");
+	inline constexpr const TCHAR* Raptor_Roar = TEXT("/Game/Audio/Raptor/Raptor_Roar.Raptor_Roar");
+	inline constexpr const TCHAR* Raptor_Growl = TEXT("/Game/Audio/Raptor/Raptor_Growl.Raptor_Growl");
+	inline constexpr const TCHAR* Raptor_Growl_Random = TEXT("/Game/Audio/Raptor/Raptor_Growl_Random.Raptor_Growl_Random");
+	inline constexpr const TCHAR* Raptor_Groan = TEXT("/Game/Audio/Raptor/Raptor_Groan.Raptor_Groan");
+	inline constexpr const TCHAR* Raptor_Squeal = TEXT("/Game/Audio/Raptor/Raptor_Squeal.Raptor_Squeal");
+
+	inline constexpr const TCHAR* Raptor_Footsteps[] = {
+		TEXT("/Game/Audio/Raptor/Raptor_Footstep_01.Raptor_Footstep_01"),
+		TEXT("/Game/Audio/Raptor/Raptor_Footstep_02.Raptor_Footstep_02"),
+		TEXT("/Game/Audio/Raptor/Raptor_Footstep_03.Raptor_Footstep_03"),
+		TEXT("/Game/Audio/Raptor/Raptor_Footstep_04.Raptor_Footstep_04"),
+		TEXT("/Game/Audio/Raptor/Raptor_Footstep_05.Raptor_Footstep_05"),
+	};
+
+	inline constexpr const TCHAR* Raptor_Running[] = {
+		TEXT("/Game/Audio/Raptor/Raptor_Running_01.Raptor_Running_01"),
+		TEXT("/Game/Audio/Raptor/Raptor_Running_02.Raptor_Running_02"),
+		TEXT("/Game/Audio/Raptor/Raptor_Running_03.Raptor_Running_03"),
+		TEXT("/Game/Audio/Raptor/Raptor_Running_04.Raptor_Running_04"),
+		TEXT("/Game/Audio/Raptor/Raptor_Running_05.Raptor_Running_05"),
+	};
+
+	inline constexpr const TCHAR* Raptor_AmbientVocals[] = {
+		Raptor_Squeal,
+		Raptor_Growl_Random,
+		Raptor_Groan,
+	};
+
+	inline constexpr const TCHAR* Raptor_ChaseVocals[] = {
+		Raptor_Roar,
+		Raptor_Growl,
+	};
+
+	// Real User-Recorded Audio: Player (/Game/Audio/Player/)
+	inline constexpr const TCHAR* Player_WalkLab[] = {
+		TEXT("/Game/Audio/Player/Player_Footstep_Generic.Player_Footstep_Generic"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Concrete.Player_Footstep_Concrete"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Asphalt.Player_Footstep_Asphalt"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Hall_01.Player_Footstep_Hall_01"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Hall_02.Player_Footstep_Hall_02"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Hall_03.Player_Footstep_Hall_03"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Hall_04.Player_Footstep_Hall_04"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Hall_05.Player_Footstep_Hall_05"),
+	};
+
+	inline constexpr const TCHAR* Player_RunLab[] = {
+		TEXT("/Game/Audio/Player/Player_Running_3_01.Player_Running_3_01"),
+		TEXT("/Game/Audio/Player/Player_Running_3_02.Player_Running_3_02"),
+		TEXT("/Game/Audio/Player/Player_Running_3_03.Player_Running_3_03"),
+		TEXT("/Game/Audio/Player/Player_Running_3_04.Player_Running_3_04"),
+		TEXT("/Game/Audio/Player/Player_Running_3_05.Player_Running_3_05"),
+		TEXT("/Game/Audio/Player/Player_Running_Gravel_01.Player_Running_Gravel_01"),
+		TEXT("/Game/Audio/Player/Player_Running_Gravel_02.Player_Running_Gravel_02"),
+		TEXT("/Game/Audio/Player/Player_Running_Gravel_03.Player_Running_Gravel_03"),
+		TEXT("/Game/Audio/Player/Player_Running_Gravel_04.Player_Running_Gravel_04"),
+		TEXT("/Game/Audio/Player/Player_Running_Gravel_05.Player_Running_Gravel_05"),
+		TEXT("/Game/Audio/Player/Player_Running_Asphalt_01.Player_Running_Asphalt_01"),
+		TEXT("/Game/Audio/Player/Player_Running_Asphalt_02.Player_Running_Asphalt_02"),
+		TEXT("/Game/Audio/Player/Player_Running_Asphalt_03.Player_Running_Asphalt_03"),
+		TEXT("/Game/Audio/Player/Player_Running_Asphalt_04.Player_Running_Asphalt_04"),
+		TEXT("/Game/Audio/Player/Player_Running_Asphalt_05.Player_Running_Asphalt_05"),
+	};
+
+	inline constexpr const TCHAR* Player_WaterWalk[] = {
+		TEXT("/Game/Audio/Player/Player_Footstep_Water_01.Player_Footstep_Water_01"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Water_02.Player_Footstep_Water_02"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Water_03.Player_Footstep_Water_03"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Water_04.Player_Footstep_Water_04"),
+		TEXT("/Game/Audio/Player/Player_Footstep_Water_05.Player_Footstep_Water_05"),
+	};
+
+	inline constexpr const TCHAR* Player_WaterRun[] = {
+		TEXT("/Game/Audio/Player/Player_Running_Water_01.Player_Running_Water_01"),
+		TEXT("/Game/Audio/Player/Player_Running_Water_02.Player_Running_Water_02"),
+		TEXT("/Game/Audio/Player/Player_Running_Water_03.Player_Running_Water_03"),
+		TEXT("/Game/Audio/Player/Player_Running_Water_04.Player_Running_Water_04"),
+		TEXT("/Game/Audio/Player/Player_Running_Water_05.Player_Running_Water_05"),
+	};
+
+	inline constexpr const TCHAR* Player_MetalCrawl[] = {
+		TEXT("/Game/Audio/Player/Player_Running_Crawling_Metal_01.Player_Running_Crawling_Metal_01"),
+		TEXT("/Game/Audio/Player/Player_Running_Crawling_Metal_02.Player_Running_Crawling_Metal_02"),
+		TEXT("/Game/Audio/Player/Player_Running_Crawling_Metal_03.Player_Running_Crawling_Metal_03"),
+		TEXT("/Game/Audio/Player/Player_Running_Crawling_Metal_04.Player_Running_Crawling_Metal_04"),
+		TEXT("/Game/Audio/Player/Player_Running_Crawling_Metal_05.Player_Running_Crawling_Metal_05"),
+	};
 }
 
 UCLASS()
@@ -73,4 +162,49 @@ public:
 		const TCHAR* AssetPath,
 		bool bSpatialized = true,
 		float VolumeMultiplier = 1.0f);
+
+	// Randomized Raptor Audio Helpers (Real MP3 Slices & Vocals)
+	static const TCHAR* GetRaptorRumbleLoopPath();
+
+	static void PlayRandomRaptorFootstep(
+		UObject* WorldContext,
+		const FVector& Location,
+		bool bIsRunning,
+		float VolumeMultiplier = 1.0f);
+
+	static void PlayRandomRaptorAmbientVocal(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.0f);
+
+	static void PlayRandomRaptorChaseVocal(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.0f);
+
+	// Randomized Player Surface-Aware Footstep Helpers (Real MP3 Slices)
+	static void PlayRandomPlayerWalk(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.0f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayRandomPlayerRun(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.0f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayRandomPlayerWaterStep(
+		UObject* WorldContext,
+		const FVector& Location,
+		bool bIsRunning,
+		float VolumeMultiplier = 1.0f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayRandomPlayerMetalCrawl(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.0f,
+		float PitchMultiplier = 1.0f);
 };

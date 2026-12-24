@@ -732,7 +732,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// Playtest Ghost Mode (F4): ignore all player-instigated noises while invisible.
+	// Playtest Ghost Mode ([I]): ignore all player-instigated noises while invisible.
 	if (const APSPlayerCharacter* ActivePlayer = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetWorld(), 0)))
 	{
 		if (ActivePlayer->IsGhostModeInvisible())
@@ -1165,14 +1165,13 @@ void APSRaptorAIController::TickSuspiciousLockOn(float DeltaTime)
 
 	const float Dist = FVector::Dist(Raptor->GetActorLocation(), Player->GetActorLocation());
 
-	// Immediate escalation to Chase if player stands up, moves, turns too fast, leaves deep shadow, or is <= 800 cm
+	// Immediate escalation to Chase if player moves, turns too fast, leaves deep shadow, or is <= LockOnMinDistance (650 cm)
 	const bool bPlayerMoved =
 		Snapshot.MoveSpeed >= StillnessMaxMoveSpeed ||
 		FVector::Dist(Player->GetActorLocation(), LockOnPlayerAnchorPos) > 25.f ||
 		Snapshot.RecentMouseDelta > StillnessMaxMouseDelta;
 
-	if (!Snapshot.bIsCrouched ||
-	    Snapshot.IlluminationScore >= DeepShadowIlluminationThreshold ||
+	if (Snapshot.IlluminationScore >= DeepShadowIlluminationThreshold ||
 	    Dist <= LockOnMinDistance ||
 	    bPlayerMoved)
 	{
@@ -1359,7 +1358,7 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 		}
 
 		const float DistToLastKnown = FVector::Dist2D(Raptor->GetActorLocation(), LastKnownPlayerLocation);
-		if (LostSightTimer > 3.5f && (DistToLastKnown < 160.f || GetMoveStatus() == EPathFollowingStatus::Idle))
+		if (LostSightTimer >= LostSightDuration && (DistToLastKnown < 160.f || GetMoveStatus() == EPathFollowingStatus::Idle))
 		{
 			TransitionToState(EPSRaptorState::Search);
 			return;
@@ -1648,7 +1647,6 @@ EPathFollowingRequestResult::Type APSRaptorAIController::MoveToActorSafe(AActor*
 bool APSRaptorAIController::ShouldEnterSuspiciousLockOn(const FPSPlayerStealthSnapshot& Snapshot, float Distance) const
 {
 	return Snapshot.IlluminationScore < DeepShadowIlluminationThreshold &&
-	       Snapshot.bIsCrouched &&
 	       Snapshot.MoveSpeed < StillnessMaxMoveSpeed &&
 	       Distance > LockOnMinDistance;
 }

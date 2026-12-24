@@ -137,10 +137,15 @@ protected:
 		float SpineYawDeg = 0.f;
 		float NeckPitchDeg = 0.f;
 		float NeckYawDeg = 0.f;
+		float HeadLevelCompPitchDeg = 0.f;
 		float HeadRollDeg = 0.f;
 		float JawOpenDeg = 4.f;
-		float ArmChaseAlpha = 0.f;
-		float FingerSplayAlpha = 0.25f;
+		float ArmSprintPumpAlpha = 0.f;
+		float RightArmGrabAlpha = 0.f;
+		float LeftArmGrabAlpha = 0.f;
+		float RightFingerSplayAlpha = 0.25f;
+		float LeftFingerSplayAlpha = 0.25f;
+		float ArmOrganicPhase = 0.f;
 		float CrouchStalkAlpha = 0.f;
 
 		// World-space 2-bone foot-locking IK targets
@@ -192,6 +197,7 @@ protected:
 	void UpdateProceduralAnimation(float DeltaTime);
 	void ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Pose);
 	void OnFootPlant(bool bIsRightFoot);
+	void TriggerJawRoarBurst(float Duration = 1.15f);
 	void UpdateAmbientVocalizations(float DeltaTime, EPSRaptorState State);
 	void UpdateBreathAudio(EPSRaptorState State);
 	void CheckCaptureOverlap();
@@ -323,20 +329,34 @@ protected:
 	int32 PatrolPostureMode = 0; // 0 = Normal Prowl, 1 = Low Stalking Crouch, 2 = Upright Bipedal Scan/Sniff
 	float SuspiciousTiltSign = 1.f;
 
-	// Intermittent ambient vocalizations & jaw pulse
+	// Intermittent ambient/chase vocalizations & jaw-roar burst envelope
 	float AmbientVocalTimer = 6.5f;
+	float ChaseVocalTimer = 5.0f;
 	float VocalJawPulseTimer = 0.f;
+	float JawRoarBurstTimer = 0.f;
+	float JawRoarBurstDuration = 1.15f;
+
+	// Intermittent chase lunge-grab bursts (randomized 0.8-1.5s every 2-4s)
+	float GrabBurstCooldownTimer = 2.5f;
+	float GrabBurstRemainingTime = 0.f;
+	bool bGrabRightArm = false;
+	bool bGrabLeftArm = false;
+	float ArmOrganicTime = 0.f;
 
 	float CurrentBodyPitch = 0.f;
 	float CurrentBodyYaw = 0.f;
 	float CurrentBodyRoll = 0.f;
 	float CurrentSpinePitch = 0.f;
 	float CurrentSpineYaw = 0.f;
+	float CurrentHeadLevelCompPitch = 0.f;
 	float CurrentLungeOffset = 0.f;
 	float CurrentJawOpen = 3.f;
 	float CurrentStrideWeight = 0.f;
-	float CurrentArmChaseAlpha = 0.f;
-	float CurrentFingerSplay = 0.25f;
+	float CurrentArmSprintPumpAlpha = 0.f;
+	float CurrentRightArmGrabAlpha = 0.f;
+	float CurrentLeftArmGrabAlpha = 0.f;
+	float CurrentRightFingerSplay = 0.25f;
+	float CurrentLeftFingerSplay = 0.25f;
 	float CurrentTailPitchBias = 0.f;
 	float TailWaveTime = 0.f;
 };

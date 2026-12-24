@@ -3,12 +3,14 @@
 #include "AI/PSPatrolWaypoint.h"
 #include "AI/PSRaptorCharacter.h"
 #include "Components/BoxComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Core/PSAudioDirector.h"
 #include "Core/PSGameMode.h"
 #include "Core/PSMaterialHelper.h"
+#include "Engine/DecalActor.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
@@ -24,6 +26,7 @@
 #include "Interactables/PSMouseDragDoor.h"
 #include "Interactables/PSSlamDoor.h"
 #include "Interactables/PSSlidingGlassDoor.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NavAreas/NavArea_Null.h"
@@ -117,10 +120,8 @@ APSSectorBWorldBuilder::APSSectorBWorldBuilder()
 	AmberScreenInstances = SetupISM(TEXT("AmberScreenInstances"), false);
 	RedBeaconInstances = SetupISM(TEXT("RedBeaconInstances"), false);
 	FluorescentTubeInstances = SetupISM(TEXT("FluorescentTubeInstances"), false);
-	BloodDecalInstances = SetupISM(TEXT("BloodDecalInstances"), false);
-	ClawSlashInstances = SetupISM(TEXT("ClawSlashInstances"), false);
 
-	// Decorative debris, glass shards, hazard stripes, decals, and emissive accents never snag player or Indoraptor NavMesh.
+	// Decorative debris, glass shards, hazard stripes, and emissive accents never snag player or Indoraptor NavMesh.
 	RubbleInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ObservationGlassInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ObservationGlassInstances->SetCastShadow(false);
@@ -133,10 +134,6 @@ APSSectorBWorldBuilder::APSSectorBWorldBuilder()
 	RedBeaconInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FluorescentTubeInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FluorescentTubeInstances->SetCastShadow(false);
-	BloodDecalInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	BloodDecalInstances->SetCastShadow(false);
-	ClawSlashInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ClawSlashInstances->SetCastShadow(false);
 
 	GlassCollisionInstances = SetupISM(TEXT("GlassCollisionInstances"));
 	GlassCollisionInstances->SetVisibility(false);
@@ -166,8 +163,6 @@ APSSectorBWorldBuilder::APSSectorBWorldBuilder()
 		AmberScreenInstances->SetStaticMesh(CubeMeshAsset.Object);
 		RedBeaconInstances->SetStaticMesh(CubeMeshAsset.Object);
 		FluorescentTubeInstances->SetStaticMesh(CubeMeshAsset.Object);
-		BloodDecalInstances->SetStaticMesh(CubeMeshAsset.Object);
-		ClawSlashInstances->SetStaticMesh(CubeMeshAsset.Object);
 	}
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMeshAsset(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -291,9 +286,20 @@ void APSSectorBWorldBuilder::ApplyPBRMaterials()
 	ApplyMat(RedBeaconInstances, PSMaterialPaths::EmissiveBeacon, FLinearColor(1.0f, 0.07f, 0.03f, 1.0f), 4.8f);
 	ApplyMat(FluorescentTubeInstances, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.80f, 0.90f, 0.98f, 1.0f), 3.6f);
 
-	// Storytelling decals: dark oxidized wet blood (WetConcrete glossy sheen) & deep charcoal claw gouges (RustedMetal)
-	ApplyMat(BloodDecalInstances, PSMaterialPaths::WetConcrete, FLinearColor(0.16f, 0.012f, 0.010f, 1.0f), 0.0f);
-	ApplyMat(ClawSlashInstances, PSMaterialPaths::RustedMetal, FLinearColor(0.025f, 0.022f, 0.022f, 1.0f), 0.0f);
+#if WITH_EDITOR
+	// Ensure UE 5.9 on-demand Deferred Decal shaders finish loading from Zen DDC before first draw / SceneCapture2D.
+	static const TCHAR* DecalMasterPaths[] = {
+		TEXT("/Game/Materials/Decals/M_Decal_Blood.M_Decal_Blood"),
+		TEXT("/Game/Materials/Decals/M_Decal_ClawGouge.M_Decal_ClawGouge"),
+	};
+	for (const TCHAR* DecalMasterPath : DecalMasterPaths)
+	{
+		if (UMaterialInterface* DecalMaster = LoadObject<UMaterialInterface>(nullptr, DecalMasterPath))
+		{
+			DecalMaster->EnsureIsComplete();
+		}
+	}
+#endif
 }
 
 void APSSectorBWorldBuilder::ClearSectorBLayout()
@@ -334,8 +340,6 @@ void APSSectorBWorldBuilder::ClearSectorBLayout()
 	ClearISM(AmberScreenInstances);
 	ClearISM(RedBeaconInstances);
 	ClearISM(FluorescentTubeInstances);
-	ClearISM(BloodDecalInstances);
-	ClearISM(ClawSlashInstances);
 
 	bHasBuiltGeometry = false;
 }
@@ -907,55 +911,90 @@ void APSSectorBWorldBuilder::AddOverheadPipeY(float X, float Z, float StartY, fl
 	AddCylinderInstance(PipeCylinderInstances, FVector(X, (StartY + EndY) * 0.5f, Z), Radius, Len, FRotator(0.0f, 0.0f, 90.0f));
 }
 
-void APSSectorBWorldBuilder::AddBloodSmearCluster(const FVector& FloorCenter, float YawDegrees, float Scale)
+void APSSectorBWorldBuilder::SpawnFloorDecal(
+	const FVector& FloorCenter,
+	float YawDegrees,
+	const FVector& DecalHalfSize,
+	const TCHAR* MaterialAssetPath,
+	const FString& Label,
+	int32 SortOrder)
 {
-	const FRotator BaseRot(0.0f, YawDegrees, 0.0f);
-	auto PlacePatch = [this, &FloorCenter, &BaseRot, Scale](const FVector& LocalOff, const FVector& Size, float ExtraYaw)
+	UMaterialInterface* DecalMat = LoadObject<UMaterialInterface>(nullptr, MaterialAssetPath);
+	if (!DecalMat)
 	{
-		const FVector WorldPos = FloorCenter + BaseRot.RotateVector(LocalOff * Scale) + FVector(0.0f, 0.0f, 0.9f);
-		AddRotatedBoxInstance(BloodDecalInstances, WorldPos, FVector(Size.X * Scale, Size.Y * Scale, 0.8f), FRotator(0.0f, BaseRot.Yaw + ExtraYaw, 0.0f));
-	};
+		UE_LOG(LogTemp, Warning, TEXT("PSSectorBWorldBuilder: Failed to load floor decal material %s"), MaterialAssetPath);
+		return;
+	}
+#if WITH_EDITOR
+	DecalMat->EnsureIsComplete();
+	if (UMaterial* BaseMat = DecalMat->GetMaterial())
+	{
+		BaseMat->EnsureIsComplete();
+	}
+#endif
 
-	// Main oxidized wet blood drag smear + secondary splatter trails (glossy dark crimson, zero collision)
-	PlacePatch(FVector(0.0f, 0.0f, 0.0f), FVector(118.0f, 44.0f, 0.8f), 0.0f);
-	PlacePatch(FVector(62.0f, 18.0f, 0.0f), FVector(72.0f, 22.0f, 0.8f), 14.0f);
-	PlacePatch(FVector(-54.0f, -14.0f, 0.0f), FVector(56.0f, 28.0f, 0.8f), -18.0f);
-	PlacePatch(FVector(96.0f, -12.0f, 0.0f), FVector(34.0f, 12.0f, 0.8f), 8.0f);
-	PlacePatch(FVector(-82.0f, 22.0f, 0.0f), FVector(22.0f, 16.0f, 0.8f), 32.0f);
+	// Spawn with Identity rotation and set exact world rotation on the actor/root DecalComponent
+	// so ADecalActor's CDO RelativeRotation(-90, 0, 0) never double-rotates the projection axis.
+	// Pitch = -90 projects local +X straight down (-Z) onto the concrete floor.
+	if (ADecalActor* DecalActor = SpawnSectorActor<ADecalActor>(FloorCenter, FRotator::ZeroRotator, Label))
+	{
+		const FRotator FloorRot(-90.0f, YawDegrees, 0.0f);
+		DecalActor->SetActorLocationAndRotation(FloorCenter, FloorRot);
+		if (UDecalComponent* DecalComp = DecalActor->GetDecal())
+		{
+			DecalComp->SetWorldRotation(FloorRot);
+			DecalComp->SetDecalMaterial(DecalMat);
+			DecalComp->DecalSize = DecalHalfSize;
+			DecalComp->SortOrder = SortOrder;
+			DecalComp->FadeScreenSize = 0.0005f;
+			DecalComp->MarkRenderStateDirty();
+		}
+	}
 }
 
-void APSSectorBWorldBuilder::AddWallBloodStreak(const FVector& WallSurfacePoint, const FVector& WallNormal, float Scale)
+void APSSectorBWorldBuilder::SpawnWallDecal(
+	const FVector& WallSurfacePoint,
+	const FVector& WallNormal,
+	float RollOffsetDeg,
+	const FVector& DecalHalfSize,
+	const TCHAR* MaterialAssetPath,
+	const FString& Label,
+	int32 SortOrder)
 {
-	const FVector Normal = WallNormal.GetSafeNormal();
-	const FVector Right = FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal();
-	const FRotator FacingRot = Normal.Rotation();
-
-	// Smudged palm/handprint base + 3 downward dried blood drip streaks slightly proud of wall/glass
-	const FVector BaseCenter = WallSurfacePoint + Normal * 1.4f;
-	AddRotatedBoxInstance(BloodDecalInstances, BaseCenter, FVector(1.0f, 24.0f * Scale, 22.0f * Scale), FacingRot);
-	AddRotatedBoxInstance(BloodDecalInstances, BaseCenter + Right * (-8.0f * Scale) + FVector(0.0f, 0.0f, -26.0f * Scale), FVector(1.0f, 5.0f * Scale, 42.0f * Scale), FacingRot);
-	AddRotatedBoxInstance(BloodDecalInstances, BaseCenter + Right * (1.0f * Scale) + FVector(0.0f, 0.0f, -34.0f * Scale), FVector(1.0f, 6.0f * Scale, 58.0f * Scale), FacingRot);
-	AddRotatedBoxInstance(BloodDecalInstances, BaseCenter + Right * (10.0f * Scale) + FVector(0.0f, 0.0f, -20.0f * Scale), FVector(1.0f, 4.5f * Scale, 32.0f * Scale), FacingRot);
-}
-
-void APSSectorBWorldBuilder::AddClawSlashMark(const FVector& SurfacePoint, const FVector& SurfaceNormal, float DiagonalAngleDeg, float Scale)
-{
-	const FVector Normal = SurfaceNormal.GetSafeNormal();
-	const FVector Right = FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal();
-	const FQuat BaseQuat = Normal.ToOrientationQuat();
-	const FQuat SlashRoll(Normal, FMath::DegreesToRadians(DiagonalAngleDeg));
-	const FRotator SlashRot = (SlashRoll * BaseQuat).Rotator();
-
-	// 3 parallel Indoraptor claw gouges (center claw slightly longer, deep charcoal-scarred metal)
-	const float Offsets[3] = { -10.5f, 0.0f, 10.5f };
-	const float Lengths[3] = { 74.0f, 92.0f, 78.0f };
-	const float Widths[3] = { 2.8f, 3.4f, 2.8f };
-
-	const FVector PerpDir = SlashRoll.RotateVector(Right);
-	for (int32 i = 0; i < 3; ++i)
+	UMaterialInterface* DecalMat = LoadObject<UMaterialInterface>(nullptr, MaterialAssetPath);
+	if (!DecalMat)
 	{
-		const FVector Center = SurfacePoint + Normal * 1.5f + PerpDir * (Offsets[i] * Scale);
-		AddRotatedBoxInstance(ClawSlashInstances, Center, FVector(1.4f, Widths[i] * Scale, Lengths[i] * Scale), SlashRot);
+		UE_LOG(LogTemp, Warning, TEXT("PSSectorBWorldBuilder: Failed to load wall decal material %s"), MaterialAssetPath);
+		return;
+	}
+#if WITH_EDITOR
+	DecalMat->EnsureIsComplete();
+	if (UMaterial* BaseMat = DecalMat->GetMaterial())
+	{
+		BaseMat->EnsureIsComplete();
+	}
+#endif
+
+	// Local +X projects INTO the wall (-WallNormal).
+	// In UE DeferredDecal.usf, DecalUV = (DecalVector.z, DecalVector.y), so a +90 deg Roll aligns
+	// texture V=0..1 top-to-bottom along world +Z..-Z (gravity drips & vertical claw slashes upright).
+	// Spawn with Identity rotation and explicitly SetWorldRotation to override ADecalActor's CDO (-90, 0, 0).
+	const FVector IntoWall = (-WallNormal).GetSafeNormal();
+	const FRotator BaseRot = IntoWall.Rotation();
+	const FRotator DecalRot(0.0f, BaseRot.Yaw, 90.0f + RollOffsetDeg);
+
+	if (ADecalActor* DecalActor = SpawnSectorActor<ADecalActor>(WallSurfacePoint, FRotator::ZeroRotator, Label))
+	{
+		DecalActor->SetActorLocationAndRotation(WallSurfacePoint, DecalRot);
+		if (UDecalComponent* DecalComp = DecalActor->GetDecal())
+		{
+			DecalComp->SetWorldRotation(DecalRot);
+			DecalComp->SetDecalMaterial(DecalMat);
+			DecalComp->DecalSize = DecalHalfSize;
+			DecalComp->SortOrder = SortOrder;
+			DecalComp->FadeScreenSize = 0.0005f;
+			DecalComp->MarkRenderStateDirty();
+		}
 	}
 }
 
@@ -1308,34 +1347,44 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddFloorHazardStripeY(7600.0f, 5040.0f, 6100.0f, 26.0f);
 
 	// =========================================================================
-	// STORYTELLING DECALS: Dark Oxidized Blood Smears & 3-Claw Parallel Gouges
+	// ORGANIC PBR DEFERRED DECALS: 1024x1024 Alpha-Masked Blood & Claw Gouges
 	// =========================================================================
-	// 1. Near NE Breached Specimen Vat (3900, 2950)
-	AddBloodSmearCluster(FVector(4040.0f, 3050.0f, 0.0f), 28.0f, 1.05f);
-	AddWallBloodStreak(FVector(3960.0f, 2515.0f, 152.0f), FVector(0.0f, 1.0f, 0.0f), 1.0f);
-	AddClawSlashMark(FVector(4285.0f, 3210.0f, 165.0f), FVector(-1.0f, 0.0f, 0.0f), -34.0f, 1.05f);
+	static const TCHAR* MatBloodA    = TEXT("/Game/Materials/Decals/M_Decal_BloodSplatter_A.M_Decal_BloodSplatter_A");
+	static const TCHAR* MatBloodB    = TEXT("/Game/Materials/Decals/M_Decal_BloodSplatter_B.M_Decal_BloodSplatter_B");
+	static const TCHAR* MatBloodDrag = TEXT("/Game/Materials/Decals/M_Decal_BloodDrag.M_Decal_BloodDrag");
+	static const TCHAR* MatClawA     = TEXT("/Game/Materials/Decals/M_Decal_ClawGouge_A.M_Decal_ClawGouge_A");
+	static const TCHAR* MatClawB     = TEXT("/Game/Materials/Decals/M_Decal_ClawGouge_B.M_Decal_ClawGouge_B");
 
-	// 2. Near SW Breached Specimen Vat (2900, 4450)
-	AddBloodSmearCluster(FVector(2760.0f, 4340.0f, 0.0f), -42.0f, 1.15f);
-	AddWallBloodStreak(FVector(2910.0f, 4885.0f, 146.0f), FVector(0.0f, -1.0f, 0.0f), 1.1f);
-	AddClawSlashMark(FVector(2515.0f, 4560.0f, 158.0f), FVector(1.0f, 0.0f, 0.0f), 30.0f, 1.0f);
+	// 1. Near NE Breached Specimen Vat (3900, 2950): blood splatter + drag trail leading away + wall drips & claw gouge
+	SpawnFloorDecal(FVector(4040.0f, 3050.0f, 0.0f), 28.0f, FVector(18.0f, 105.0f, 105.0f), MatBloodA, TEXT("PS_Decal_BloodSplatter_VatNE"), 1);
+	SpawnFloorDecal(FVector(4155.0f, 3260.0f, 0.0f), 55.0f, FVector(18.0f, 72.0f, 145.0f), MatBloodDrag, TEXT("PS_Decal_BloodDrag_VatNE"), 2);
+	SpawnWallDecal(FVector(3960.0f, 2515.0f, 152.0f), FVector(0.0f, 1.0f, 0.0f), 0.0f, FVector(12.0f, 68.0f, 68.0f), MatBloodB, TEXT("PS_Decal_WallBlood_VatNE"), 2);
+	SpawnWallDecal(FVector(4285.0f, 3210.0f, 165.0f), FVector(-1.0f, 0.0f, 0.0f), -34.0f, FVector(12.0f, 68.0f, 68.0f), MatClawA, TEXT("PS_Decal_ClawGouge_VatNE"), 3);
 
-	// 3. Zone 2 -> Zone 3 Central Archway (5200, 3700)
-	AddBloodSmearCluster(FVector(5140.0f, 3680.0f, 0.0f), 12.0f, 1.1f);
-	AddClawSlashMark(FVector(5185.0f, 3490.0f, 170.0f), FVector(-1.0f, 0.0f, 0.0f), -28.0f, 1.1f);
+	// 2. Near SW Breached Specimen Vat (2900, 4450): blood splatter + drag trail leading away + wall drips & 4-claw gouge
+	SpawnFloorDecal(FVector(2760.0f, 4340.0f, 0.0f), -42.0f, FVector(18.0f, 115.0f, 115.0f), MatBloodA, TEXT("PS_Decal_BloodSplatter_VatSW"), 1);
+	SpawnFloorDecal(FVector(2640.0f, 4120.0f, 0.0f), -125.0f, FVector(18.0f, 75.0f, 150.0f), MatBloodDrag, TEXT("PS_Decal_BloodDrag_VatSW"), 2);
+	SpawnWallDecal(FVector(2910.0f, 4885.0f, 146.0f), FVector(0.0f, -1.0f, 0.0f), 0.0f, FVector(12.0f, 72.0f, 72.0f), MatBloodB, TEXT("PS_Decal_WallBlood_VatSW"), 2);
+	SpawnWallDecal(FVector(2515.0f, 4560.0f, 158.0f), FVector(1.0f, 0.0f, 0.0f), 30.0f, FVector(12.0f, 70.0f, 70.0f), MatClawB, TEXT("PS_Decal_ClawGouge_VatSW"), 3);
+
+	// 3. Zone 2 -> Zone 3 Transition Archway (5200, 3700)
+	SpawnFloorDecal(FVector(5120.0f, 3680.0f, 0.0f), 12.0f, FVector(18.0f, 105.0f, 105.0f), MatBloodB, TEXT("PS_Decal_BloodSplatter_Z2Z3Arch"), 1);
+	SpawnFloorDecal(FVector(5260.0f, 3720.0f, 0.0f), 8.0f, FVector(18.0f, 68.0f, 140.0f), MatBloodDrag, TEXT("PS_Decal_BloodDrag_Z2Z3Arch"), 2);
+	SpawnWallDecal(FVector(5185.0f, 3490.0f, 170.0f), FVector(-1.0f, 0.0f, 0.0f), -28.0f, FVector(12.0f, 72.0f, 72.0f), MatClawB, TEXT("PS_Decal_ClawGouge_Z2Z3Arch"), 3);
 
 	// 4. Intake Shutter East Face (Zone 2 side of X=1600, Y=3700)
-	AddClawSlashMark(FVector(1615.0f, 3555.0f, 168.0f), FVector(1.0f, 0.0f, 0.0f), -36.0f, 1.0f);
-	AddClawSlashMark(FVector(1615.0f, 3845.0f, 148.0f), FVector(1.0f, 0.0f, 0.0f), 28.0f, 0.9f);
+	SpawnWallDecal(FVector(1615.0f, 3555.0f, 168.0f), FVector(1.0f, 0.0f, 0.0f), -36.0f, FVector(12.0f, 66.0f, 66.0f), MatClawA, TEXT("PS_Decal_ClawGouge_ShutterN"), 3);
+	SpawnWallDecal(FVector(1615.0f, 3845.0f, 148.0f), FVector(1.0f, 0.0f, 0.0f), 28.0f, FVector(12.0f, 62.0f, 62.0f), MatClawB, TEXT("PS_Decal_ClawGouge_ShutterS"), 3);
 
 	// 5. Zone 2 North & South Slam Doorframes (X=3400, Y=1900 & Y=5500)
-	AddClawSlashMark(FVector(3385.0f, 1740.0f, 172.0f), FVector(-1.0f, 0.0f, 0.0f), -32.0f, 1.05f);
-	AddClawSlashMark(FVector(3385.0f, 5660.0f, 172.0f), FVector(-1.0f, 0.0f, 0.0f), 32.0f, 1.05f);
+	SpawnWallDecal(FVector(3385.0f, 1740.0f, 172.0f), FVector(-1.0f, 0.0f, 0.0f), -32.0f, FVector(12.0f, 70.0f, 70.0f), MatClawA, TEXT("PS_Decal_ClawGouge_SlamNorth"), 3);
+	SpawnWallDecal(FVector(3385.0f, 5660.0f, 172.0f), FVector(-1.0f, 0.0f, 0.0f), 32.0f, FVector(12.0f, 70.0f, 70.0f), MatClawB, TEXT("PS_Decal_ClawGouge_SlamSouth"), 3);
 
-	// 6. Zone 2 North Side Lab Sliding Glass Door #1 (2250, 1300) — paired with broken glass trap in front
-	AddBloodSmearCluster(FVector(2335.0f, 1510.0f, 0.0f), -24.0f, 0.95f);
-	AddWallBloodStreak(FVector(2050.0f, 1315.0f, 142.0f), FVector(0.0f, 1.0f, 0.0f), 0.95f);
-	AddClawSlashMark(FVector(2445.0f, 1315.0f, 165.0f), FVector(0.0f, 1.0f, 0.0f), -34.0f, 1.05f);
+	// 6. Zone 2 North Side Lab Sliding Glass Door #1 (2250, 1300) — paired with broken glass trap for 09_Lab_Doors_Glass_Decals.png
+	SpawnFloorDecal(FVector(2325.0f, 1520.0f, 0.0f), -24.0f, FVector(18.0f, 105.0f, 105.0f), MatBloodA, TEXT("PS_Decal_BloodSplatter_NorthLab"), 1);
+	SpawnFloorDecal(FVector(2185.0f, 1545.0f, 0.0f), 68.0f, FVector(18.0f, 62.0f, 125.0f), MatBloodDrag, TEXT("PS_Decal_BloodDrag_NorthLab"), 2);
+	SpawnWallDecal(FVector(2045.0f, 1315.0f, 148.0f), FVector(0.0f, 1.0f, 0.0f), 0.0f, FVector(12.0f, 68.0f, 68.0f), MatBloodB, TEXT("PS_Decal_WallBlood_NorthLab"), 2);
+	SpawnWallDecal(FVector(2455.0f, 1315.0f, 162.0f), FVector(0.0f, 1.0f, 0.0f), -30.0f, FVector(12.0f, 72.0f, 72.0f), MatClawA, TEXT("PS_Decal_ClawGouge_NorthLab"), 3);
 }
 
 template <typename T>

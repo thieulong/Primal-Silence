@@ -193,13 +193,16 @@ protected:
 	float DeepShadowIlluminationThreshold = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LockOnMinDistance = 800.f;
+	float LockOnMinDistance = 650.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float LockOnDuration = 4.5f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float StillnessMaxMoveSpeed = 15.f;
+	float StillnessMaxMoveSpeed = 25.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LostSightDuration = 7.5f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float StillnessMaxMouseDelta = 1.5f;

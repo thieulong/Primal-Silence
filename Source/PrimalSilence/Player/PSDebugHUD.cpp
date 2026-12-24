@@ -73,7 +73,7 @@ void APSDebugHUD::DrawGhostModeBanner()
 	}
 
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
-	const FString BannerText = TEXT("[F4] GHOST MODE: INVISIBLE TO DINOSAUR");
+	const FString BannerText = TEXT("[I] GHOST MODE: INVISIBLE TO DINOSAUR");
 	float TextW = 0.0f;
 	float TextH = 0.0f;
 	GetTextSize(BannerText, TextW, TextH, Font, 1.05f);
@@ -205,7 +205,7 @@ void APSDebugHUD::DrawDebugOverlay()
 	const APSGameMode* GameMode = Cast<APSGameMode>(World->GetAuthGameMode());
 
 	TArray<FString> Lines;
-	Lines.Add(TEXT("=== PRIMAL SILENCE [F3 DEBUG] ==="));
+	Lines.Add(TEXT("=== PRIMAL SILENCE DEBUG [Tab] ==="));
 
 	// Player Stance, Stamina, Stealth, Flares
 	if (PlayerChar)
@@ -320,7 +320,7 @@ void APSDebugHUD::DrawDebugOverlay()
 
 	if (const APSPlayerController* PSController = Cast<APSPlayerController>(GetOwningPlayerController()))
 	{
-		Lines.Add(FString::Printf(TEXT("Lighting [F5]: %s (%+.1f EV)"),
+		Lines.Add(FString::Printf(TEXT("Lighting [B]: %s (%+.1f EV)"),
 			*PSController->GetBrightnessPresetName(),
 			PSController->GetBrightnessPresetBias()));
 	}

@@ -63,9 +63,9 @@ void APSPlayerController::BuildControllerInputMappings()
 	RestartRunAction = NewObject<UInputAction>(this, TEXT("IA_PSRestartRun"));
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
-	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::F3);
-	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::F4);
-	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::F5);
+	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::Tab);
+	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::I);
+	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::B);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
 }
 
@@ -102,7 +102,7 @@ void APSPlayerController::HandleToggleGhostMode()
 
 	PlayerChar->ToggleGhostMode();
 	const bool bNowGhost = PlayerChar->IsGhostModeInvisible();
-	UE_LOG(LogTemp, Log, TEXT("[Player] F4 Ghost Mode: %s"), bNowGhost ? TEXT("ENABLED (Invisible to Dinosaur)") : TEXT("DISABLED"));
+	UE_LOG(LogTemp, Log, TEXT("[Player] [I] Ghost Mode: %s"), bNowGhost ? TEXT("ENABLED (Invisible to Dinosaur)") : TEXT("DISABLED"));
 
 	if (bNowGhost && GetWorld())
 	{
@@ -169,7 +169,7 @@ void APSPlayerController::ApplyBrightnessPreset(bool bShowOnScreenMessage)
 		}
 	}
 
-	const FString Msg = FString::Printf(TEXT("[F5] Lighting Preset %d: %s (%+.1f EV)"), BrightnessPresetIndex, *PresetName, TargetBias);
+	const FString Msg = FString::Printf(TEXT("[B] Lighting Preset %d: %s (%+.1f EV)"), BrightnessPresetIndex, *PresetName, TargetBias);
 	UE_LOG(LogTemp, Log, TEXT("[Lighting] %s"), *Msg);
 	if (bShowOnScreenMessage && GEngine)
 	{

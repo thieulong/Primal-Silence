@@ -128,6 +128,9 @@ protected:
 	// Tick helpers
 	void UpdateMovementAndStamina(float DeltaTime);
 	void UpdateFootstepNoise(float DeltaTime);
+	bool IsInMetalCrawlspaceZone() const;
+	bool IsInWetFloorZone() const;
+	void PlaySurfaceAwareFootstep(const FVector& FeetLoc, bool bSprintStep, bool bCrouchStep, float Volume, float Pitch);
 	void UpdateFlareState(float DeltaTime);
 	void UpdateInteractFocus();
 	void UpdateCameraFeedback(float DeltaTime);

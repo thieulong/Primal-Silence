@@ -5,6 +5,8 @@
 #include "Player/PSFlareActor.h"
 #include "AI/PSRaptorCharacter.h"
 #include "Core/PSAudioHelper.h"
+#include "Interactables/PSBrokenGlassTrap.h"
+#include "Interactables/PSHidingSpot.h"
 #include "Interactables/PSInteractableInterface.h"
 
 #include "Camera/CameraComponent.h"
@@ -379,9 +381,10 @@ void APSPlayerCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
 
-	const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, 80.0f);
+	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 80.0f;
+	const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
 	const float Pitch = FMath::FRandRange(0.90f, 1.02f);
-	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Sprint, FeetLoc, 0.85f, Pitch);
+	PlaySurfaceAwareFootstep(FeetLoc, true, bIsCrouched, 0.85f, Pitch);
 	ReportNoiseEvent(PSNoiseTags::Footstep, 0.72f, 1800.0f);
 }
 
@@ -558,6 +561,120 @@ void APSPlayerCharacter::UpdateMovementAndStamina(float DeltaTime)
 	}
 }
 
+bool APSPlayerCharacter::IsInMetalCrawlspaceZone() const
+{
+	if (!bIsCrouched)
+	{
+		return false;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	// Check if concealed inside a Crawlspace / HVAC / Vent hiding spot
+	for (TActorIterator<APSHidingSpot> It(World); It; ++It)
+	{
+		const APSHidingSpot* Spot = *It;
+		if (Spot && Spot->IsPlayerConcealed())
+		{
+			const FString LabelStr = Spot->SpotLabel.ToString();
+			if (LabelStr.Contains(TEXT("Crawl"), ESearchCase::IgnoreCase) ||
+				LabelStr.Contains(TEXT("HVAC"), ESearchCase::IgnoreCase) ||
+				LabelStr.Contains(TEXT("Vent"), ESearchCase::IgnoreCase) ||
+				LabelStr.Contains(TEXT("Duct"), ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+		}
+	}
+
+	// Overhead ceiling trace from floor level: < 160 cm clearance while crouched indicates HVAC crawlspace
+	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 44.0f;
+	const FVector FloorLoc = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
+	const FVector TraceStart = FloorLoc + FVector(0.0f, 0.0f, 12.0f);
+	const FVector TraceEnd = FloorLoc + FVector(0.0f, 0.0f, 160.0f);
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(PSCrawlspaceCeilingTrace), false, this);
+	FHitResult Hit;
+	return World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params);
+}
+
+bool APSPlayerCharacter::IsInWetFloorZone() const
+{
+	const FVector PlayerLoc = GetActorLocation();
+
+	// Zone 2 breached specimen vat puddle zones (~420 cm radius)
+	static const FVector2D BreachedVatCenters[] = {
+		FVector2D(3900.0f, 2950.0f),
+		FVector2D(2900.0f, 4450.0f),
+	};
+	constexpr float VatPuddleRadiusSq = 420.0f * 420.0f;
+	const FVector2D PlayerXY(PlayerLoc.X, PlayerLoc.Y);
+
+	for (const FVector2D& VatXY : BreachedVatCenters)
+	{
+		if (FVector2D::DistSquared(PlayerXY, VatXY) <= VatPuddleRadiusSq)
+		{
+			return true;
+		}
+	}
+
+	// Wet containment spill / broken glass floor patches near APSBrokenGlassTrap actors
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<APSBrokenGlassTrap> It(World); It; ++It)
+		{
+			const APSBrokenGlassTrap* GlassTrap = *It;
+			if (!GlassTrap)
+			{
+				continue;
+			}
+
+			const FVector TrapLoc = GlassTrap->GetActorLocation();
+			const float Radius = FMath::Max(220.0f, FMath::Max(GlassTrap->TrapHalfExtent.X, GlassTrap->TrapHalfExtent.Y) + 60.0f);
+			if (FVector2D::DistSquared(PlayerXY, FVector2D(TrapLoc.X, TrapLoc.Y)) <= Radius * Radius &&
+				FMath::Abs(PlayerLoc.Z - TrapLoc.Z) <= 180.0f)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void APSPlayerCharacter::PlaySurfaceAwareFootstep(
+	const FVector& FeetLoc,
+	bool bSprintStep,
+	bool bCrouchStep,
+	float Volume,
+	float Pitch)
+{
+	if (bCrouchStep && IsInMetalCrawlspaceZone())
+	{
+		UPSAudioHelper::PlayRandomPlayerMetalCrawl(this, FeetLoc, Volume, Pitch);
+		return;
+	}
+
+	if (IsInWetFloorZone())
+	{
+		UPSAudioHelper::PlayRandomPlayerWaterStep(this, FeetLoc, bSprintStep, Volume, Pitch);
+		return;
+	}
+
+	if (bSprintStep)
+	{
+		UPSAudioHelper::PlayRandomPlayerRun(this, FeetLoc, Volume, Pitch);
+	}
+	else
+	{
+		UPSAudioHelper::PlayRandomPlayerWalk(this, FeetLoc, Volume, Pitch);
+	}
+}
+
 void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)
 {
 	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
@@ -576,24 +693,25 @@ void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)
 	FootstepTimer -= DeltaTime;
 	if (FootstepTimer <= 0.0f)
 	{
-		const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, 80.0f);
+		const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 80.0f;
+		const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
 		const float Pitch = FMath::FRandRange(0.94f, 1.06f);
 
 		if (bIsSprinting)
 		{
-			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Sprint, FeetLoc, 0.85f, Pitch);
+			PlaySurfaceAwareFootstep(FeetLoc, true, false, 0.85f, Pitch);
 			ReportNoiseEvent(PSNoiseTags::Footstep, 1.0f, 3200.0f);
 			FootstepTimer = 0.30f;
 		}
 		else if (bIsCrouched)
 		{
-			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Crouch, FeetLoc, 0.35f, Pitch);
+			PlaySurfaceAwareFootstep(FeetLoc, false, true, 0.42f, Pitch);
 			ReportNoiseEvent(PSNoiseTags::Footstep, 0.15f, 600.0f);
 			FootstepTimer = 0.65f;
 		}
 		else
 		{
-			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Walk, FeetLoc, 0.60f, Pitch);
+			PlaySurfaceAwareFootstep(FeetLoc, false, false, 0.65f, Pitch);
 			ReportNoiseEvent(PSNoiseTags::Footstep, 0.45f, 1600.0f);
 			FootstepTimer = 0.48f;
 		}
