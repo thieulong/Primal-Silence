@@ -1,16 +1,18 @@
 """
-Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 5).
+Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 6).
 
-Captures 6 inspection views of /Game/Maps/L_SectorB_Greybox into docs/screenshots/:
+Captures 8 inspection views of /Game/Maps/L_SectorB_Greybox into docs/screenshots/:
   1. 01_Map_TopDown.png            - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
-  2. 02_Zone1_Airlock.png          - First-person view from PlayerStart toward intake shutter & glass viewport
-  3. 03_Zone2_SpecimenHub.png      - Dark moody Cryo-Specimen Observation Hub (cracked tubes, sparse red/cyan lighting, Flare Box #1)
+  2. 02_Zone1_Airlock.png          - First-person view from PlayerStart toward intake shutter & neutral glass viewport
+  3. 03_Zone2_SpecimenHub.png      - Dark moody Cryo-Specimen Observation Hub (cracked tubes, locked 0.35 EV, Flare Box #1)
   4. 04_Zone3_Genetics_Breakers.png - Zone 3 wrecked server aisles, active Breaker Terminal, crawlspace entrance
   5. 05_Zone4_Extraction.png       - Extraction Bulkhead bay (reinforced ribs, cover crates, red beacons)
-  6. 06_Raptor_Closeup.png         - Well-lit close-up of the imported Indoraptor in the Zone 3 corridor
+  6. 06_Raptor_Closeup.png         - Well-lit close-up of the Indoraptor (zero mouth light, reptilian scale detail)
+  7. 07_Fixture_Glass_Detail.png   - Close-up of suspended CeilingFluorescent fixture + neutral reflective glass window
+  8. 08_Indoraptor_MidStride.png   - Side-three-quarter mid-stride pose via ApplyPreviewStridePose(0.35, True) in-memory
 
 IMPORTANT: This script NEVER saves L_SectorB_Greybox.umap. All temporary visibility
-toggles (CeilingMesh, fog) and temporary fill lights exist strictly in memory.
+toggles (CeilingMesh, fog), temporary fill lights, and preview stride pose exist strictly in memory.
 
 Usage:
   UnrealEditor-Cmd PrimalSilence.uproject -ExecutePythonScript=Scripts/capture_inspection_views.py
@@ -223,9 +225,9 @@ def capture_view(
     location,
     rotation,
     fov=85.0,
-    exposure_bias=0.6,
-    min_brightness=0.15,
-    max_brightness=1.6,
+    exposure_bias=0.0,
+    min_brightness=0.35,
+    max_brightness=0.35,
     warmup_frames=4,
 ):
     capture_actor.set_actor_location_and_rotation(location, rotation, False, False)
@@ -237,7 +239,7 @@ def capture_view(
     comp.always_persist_rendering_state = True
     comp.texture_target = render_target
 
-    # Configure clean, consistent exposure via PostProcessSettings
+    # Configure locked 0.35 EV exposure matching the level's PostProcessVolume
     pps = comp.post_process_settings
     pps.override_auto_exposure_method = True
     pps.auto_exposure_method = unreal.AutoExposureMethod.AEM_HISTOGRAM
@@ -247,6 +249,10 @@ def capture_view(
     pps.auto_exposure_min_brightness = min_brightness
     pps.override_auto_exposure_max_brightness = True
     pps.auto_exposure_max_brightness = max_brightness
+    pps.override_auto_exposure_speed_up = True
+    pps.auto_exposure_speed_up = 20.0
+    pps.override_auto_exposure_speed_down = True
+    pps.auto_exposure_speed_down = 20.0
     pps.override_bloom_intensity = True
     pps.bloom_intensity = 0.65
     comp.post_process_settings = pps
@@ -348,8 +354,8 @@ def main():
                 unreal.Rotator(-90.0, -90.0, 0.0),
                 fov=44.0,
                 exposure_bias=-0.1,
-                min_brightness=0.5,
-                max_brightness=2.0,
+                min_brightness=0.35,
+                max_brightness=0.35,
                 warmup_frames=4,
             )
         finally:
@@ -361,7 +367,7 @@ def main():
         # -----------------------------------------------------------------
         # 2. 02_Zone1_Airlock.png
         #    First-person view from PlayerStart eye height (420, 3700, 168)
-        #    looking at the rusty intake shutter & glass viewports into Zone 2.
+        #    looking at the rusty intake shutter & neutral glass viewports into Zone 2.
         # -----------------------------------------------------------------
         z1_loc = unreal.Vector(420.0, 3700.0, 168.0)
         z1_target = unreal.Vector(1600.0, 3660.0, 148.0)
@@ -373,9 +379,9 @@ def main():
             z1_loc,
             look_at_rotator(z1_loc, z1_target),
             fov=88.0,
-            exposure_bias=0.25,
-            min_brightness=-0.35,
-            max_brightness=0.65,
+            exposure_bias=0.0,
+            min_brightness=0.35,
+            max_brightness=0.35,
             warmup_frames=5,
         )
 
@@ -394,9 +400,9 @@ def main():
             z2_loc,
             look_at_rotator(z2_loc, z2_target),
             fov=92.0,
-            exposure_bias=0.25,
-            min_brightness=-0.35,
-            max_brightness=0.65,
+            exposure_bias=0.0,
+            min_brightness=0.35,
+            max_brightness=0.35,
             warmup_frames=5,
         )
 
@@ -416,9 +422,9 @@ def main():
             z3_loc,
             look_at_rotator(z3_loc, z3_target),
             fov=90.0,
-            exposure_bias=0.25,
-            min_brightness=-0.35,
-            max_brightness=0.65,
+            exposure_bias=0.0,
+            min_brightness=0.35,
+            max_brightness=0.35,
             warmup_frames=5,
         )
 
@@ -437,9 +443,9 @@ def main():
             z4_loc,
             look_at_rotator(z4_loc, z4_target),
             fov=82.0,
-            exposure_bias=0.25,
-            min_brightness=-0.35,
-            max_brightness=0.65,
+            exposure_bias=0.0,
+            min_brightness=0.35,
+            max_brightness=0.35,
             warmup_frames=5,
         )
 
@@ -461,13 +467,13 @@ def main():
             r_right = unreal.Vector(0.0, -1.0, 0.0)
 
         # Full-body three-quarter front close-up along the open Zone 3 South Server Aisle (framed for ~2.5m tall Indoraptor)
-        cam_loc = r_loc + (r_fwd * 550.0) + (r_right * 185.0) + unreal.Vector(0.0, 0.0, 60.0)
-        look_target = r_loc + (r_fwd * 45.0) + unreal.Vector(0.0, 0.0, 55.0)
+        cam_loc = r_loc + (r_fwd * 470.0) + (r_right * 175.0) + unreal.Vector(0.0, 0.0, 58.0)
+        look_target = r_loc + (r_fwd * 45.0) + unreal.Vector(0.0, 0.0, 58.0)
 
         raptor_fill = spawn_temp_point_light(
             world,
             r_loc + (r_fwd * 320.0) + (r_right * 170.0) + unreal.Vector(0.0, 0.0, 195.0),
-            intensity=1.2,
+            intensity=1.6,
             radius=850.0,
             color=(0.88, 0.90, 0.94),
             cast_shadows=False,
@@ -475,7 +481,7 @@ def main():
         raptor_rim = spawn_temp_point_light(
             world,
             r_loc - (r_fwd * 160.0) - (r_right * 120.0) + unreal.Vector(0.0, 0.0, 210.0),
-            intensity=2.4,
+            intensity=2.8,
             radius=700.0,
             color=(0.95, 0.22, 0.16),
             cast_shadows=False,
@@ -488,15 +494,84 @@ def main():
                 "06_Raptor_Closeup.png",
                 cam_loc,
                 look_at_rotator(cam_loc, look_target),
-                fov=56.0,
-                exposure_bias=0.15,
-                min_brightness=-0.35,
-                max_brightness=0.65,
+                fov=54.0,
+                exposure_bias=0.0,
+                min_brightness=0.35,
+                max_brightness=0.35,
                 warmup_frames=5,
             )
         finally:
             raptor_fill.destroy_actor()
             raptor_rim.destroy_actor()
+
+        # -----------------------------------------------------------------
+        # 7. 07_Fixture_Glass_Detail.png
+        #    Close-up of suspended CeilingFluorescent fixture
+        #    (PS_Light_Z2_WestPromenadeFill at 2050, 3700, 345) flanked by
+        #    neutral reflective observation glass windows at X=2500.
+        # -----------------------------------------------------------------
+        fg_loc = unreal.Vector(1880.0, 3150.0, 235.0)
+        fg_target = unreal.Vector(2200.0, 3700.0, 290.0)
+        capture_view(
+            world,
+            capture_actor,
+            render_target,
+            "07_Fixture_Glass_Detail.png",
+            fg_loc,
+            look_at_rotator(fg_loc, fg_target),
+            fov=78.0,
+            exposure_bias=0.0,
+            min_brightness=0.35,
+            max_brightness=0.35,
+            warmup_frames=5,
+        )
+
+        # -----------------------------------------------------------------
+        # 8. 08_Indoraptor_MidStride.png
+        #    Apply ApplyPreviewStridePose(0.35, True) in-memory ONLY so we
+        #    capture real per-bone leg lift, knee bend, tail wave, open jaw,
+        #    zero mouth light, and crisp reptilian scale detail.
+        # -----------------------------------------------------------------
+        if raptor:
+            raptor.call_method("ApplyPreviewStridePose", (0.35, True))
+            unreal.log("[Screenshots] Applied in-memory ApplyPreviewStridePose(0.35, True) on Indoraptor.")
+
+        stride_cam_loc = r_loc + (r_fwd * 310.0) + (r_right * 370.0) + unreal.Vector(0.0, 0.0, 50.0)
+        stride_look_target = r_loc + (r_fwd * 15.0) + unreal.Vector(0.0, 0.0, 62.0)
+
+        stride_fill = spawn_temp_point_light(
+            world,
+            r_loc + (r_fwd * 240.0) + (r_right * 260.0) + unreal.Vector(0.0, 0.0, 190.0),
+            intensity=1.8,
+            radius=900.0,
+            color=(0.90, 0.92, 0.96),
+            cast_shadows=False,
+        )
+        stride_rim = spawn_temp_point_light(
+            world,
+            r_loc - (r_fwd * 220.0) - (r_right * 140.0) + unreal.Vector(0.0, 0.0, 210.0),
+            intensity=3.0,
+            radius=750.0,
+            color=(0.95, 0.24, 0.16),
+            cast_shadows=False,
+        )
+        try:
+            capture_view(
+                world,
+                capture_actor,
+                render_target,
+                "08_Indoraptor_MidStride.png",
+                stride_cam_loc,
+                look_at_rotator(stride_cam_loc, stride_look_target),
+                fov=56.0,
+                exposure_bias=0.0,
+                min_brightness=0.35,
+                max_brightness=0.35,
+                warmup_frames=5,
+            )
+        finally:
+            stride_fill.destroy_actor()
+            stride_rim.destroy_actor()
 
     finally:
         for actor in temp_actors:

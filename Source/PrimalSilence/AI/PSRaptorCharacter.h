@@ -8,6 +8,7 @@
 class UAudioComponent;
 class UStaticMeshComponent;
 class USkeletalMeshComponent;
+class UPoseableMeshComponent;
 class USkeletalMesh;
 class UPointLightComponent;
 class UMaterialInstanceDynamic;
@@ -59,6 +60,10 @@ public:
 
 	/** Plays visual/audio thud feedback when ramming a slammed door. */
 	void PlayDoorRamFeedback();
+
+	/** Applies an immediate in-memory mid-stride skeletal pose for editor/verification inspection. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void ApplyPreviewStridePose(float GaitPhase = 0.35f, bool bOpenJaw = true);
 
 	/** Capture distance threshold during Chase. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
@@ -118,6 +123,17 @@ protected:
 	void HideProxyGeometry();
 	void ApplyDynamicProxyMaterials();
 	void UpdateProceduralAnimation(float DeltaTime);
+	void ApplySkeletalBonePose(
+		float GaitPhaseRad,
+		float StrideWeight,
+		float TailAmpDeg,
+		float TailWavePhaseRad,
+		float SpinePitchDeg,
+		float NeckPitchDeg,
+		float NeckYawDeg,
+		float HeadRollDeg,
+		float JawOpenDeg,
+		float ArmReachDeg);
 	void UpdateFootstepAudio(float DeltaTime);
 	void UpdateBreathAudio(EPSRaptorState State);
 	void CheckCaptureOverlap();
@@ -127,7 +143,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
 	TObjectPtr<USceneComponent> IndoraptorPivot;
 
-	/** Companion skeletal mesh for the Indoraptor eyes (follows GetMesh() pose and transform). */
+	/** Poseable skeletal mesh for real per-bone procedural animation of Object_178. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UPoseableMeshComponent> IndoraptorPoseableMesh;
+
+	/** Companion skeletal mesh for the Indoraptor eyes (Object_180, follows IndoraptorPoseableMesh pose). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
 	TObjectPtr<USkeletalMeshComponent> IndoraptorEyesMesh;
 
@@ -213,4 +233,7 @@ protected:
 	float CurrentBodyYaw = 0.f;
 	float CurrentBodyRoll = 0.f;
 	float CurrentLungeOffset = 0.f;
+	float CurrentJawOpen = 3.f;
+	float CurrentStrideWeight = 0.f;
+	float TailWaveTime = 0.f;
 };

@@ -5,7 +5,7 @@ Creates and saves 6 compiled PBR Material assets in /Game/Materials/:
   1. M_PS_WetConcrete      - Dark grimy slate-concrete with wet low-roughness puddles
   2. M_PS_DarkLabWall      - Stained industrial concrete wall panels with vertical grime
   3. M_PS_RustedMetal      - Oxidized dark steel & rust patches for doors/pipes/racks
-  4. M_PS_ContainmentGlass - Translucent tinted cyan-green specimen glass with faint rim
+  4. M_PS_ContainmentGlass - Neutral smoked reflective architectural glass with SSR & Fresnel
   5. M_PS_HazardStripe     - Procedural weathered diagonal warning stripes
   6. M_PS_EmissiveBeacon   - Clean emissive material (BaseTint * EmissiveStrength)
 
@@ -272,46 +272,44 @@ def build_rusted_metal():
 # 4. M_PS_ContainmentGlass
 # ---------------------------------------------------------------------------
 def build_containment_glass():
-    mat, path = get_or_create_material("M_PS_ContainmentGlass")
+    mat, asset_path = get_or_create_material("M_PS_ContainmentGlass")
+
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
-    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    mat.set_editor_property("screen_space_reflections", True)
     mat.set_editor_property("two_sided", True)
 
     wpos = make_expr(mat, unreal.MaterialExpressionWorldPosition, -1000, -60)
-    base_tint = make_vec_param(mat, "BaseTint", 0.08, 0.32, 0.34, 1.0, -720, -280)
-    emissive_strength = make_scalar_param(mat, "EmissiveStrength", 0.35, -720, 140)
+    # Neutral dark smoked architectural glass (no green/cyan tint)
+    base_tint = make_vec_param(mat, "BaseTint", 0.08, 0.09, 0.10, 1.0, -720, -280)
+    emissive_strength = make_scalar_param(mat, "EmissiveStrength", 0.0, -720, 140)
 
-    # Subtle condensation / crack noise
-    glass_noise = make_noise(mat, wpos, scale=0.035, levels=4, x=-780, y=-60)
-    noise_mod = make_lerp(mat, make_const(mat, 0.75, -560, -100), make_const(mat, 1.2, -560, -30), glass_noise, -380, -80)
+    # Subtle micro-variation across large panes
+    glass_noise = make_noise(mat, wpos, scale=0.03, levels=3, x=-780, y=-60)
+    noise_mod = make_lerp(mat, make_const(mat, 0.90, -560, -100), make_const(mat, 1.10, -560, -30), glass_noise, -380, -80)
     base_color = make_mul(mat, base_tint, noise_mod, -180, -220)
 
-    # Fresnel for faint cyan emissive rim and grazing opacity boost
+    # Fresnel for grazing opacity boost (0.22 -> 0.42) and eerie reflections
     fresnel = make_expr(mat, unreal.MaterialExpressionFresnel, -720, 260)
     fresnel.set_editor_property("exponent", 3.0)
-    fresnel.set_editor_property("base_reflect_fraction", 0.06)
+    fresnel.set_editor_property("base_reflect_fraction", 0.04)
 
-    rim_factor = make_add(
-        mat,
-        make_mul(mat, fresnel, make_const(mat, 0.85, -540, 320), -440, 260),
-        make_const(mat, 0.15, -440, 340),
-        -300,
-        260,
-    )
-    emissive_tint = make_mul(mat, base_tint, rim_factor, -200, 100)
+    emissive_tint = make_mul(mat, base_tint, fresnel, -240, 120)
     emissive_color = make_mul(mat, emissive_tint, emissive_strength, -60, 120)
 
-    roughness = make_lerp(mat, make_const(mat, 0.06, -380, 20), make_const(mat, 0.14, -380, 80), glass_noise, -160, 20)
-    opacity = make_lerp(mat, make_const(mat, 0.26, -380, 400), make_const(mat, 0.52, -380, 460), fresnel, -160, 400)
-    metallic = make_const(mat, 0.0, -160, -60)
+    metallic = make_const(mat, 0.0, -160, -80)
+    specular = make_const(mat, 0.95, -160, -10)
+    roughness = make_const(mat, 0.05, -160, 60)
+    opacity = make_lerp(mat, make_const(mat, 0.22, -380, 400), make_const(mat, 0.42, -380, 460), fresnel, -160, 400)
 
     MEL.connect_material_property(base_color, "", MP.MP_BASE_COLOR)
     MEL.connect_material_property(metallic, "", MP.MP_METALLIC)
+    MEL.connect_material_property(specular, "", MP.MP_SPECULAR)
     MEL.connect_material_property(roughness, "", MP.MP_ROUGHNESS)
     MEL.connect_material_property(emissive_color, "", MP.MP_EMISSIVE_COLOR)
     MEL.connect_material_property(opacity, "", MP.MP_OPACITY)
 
-    finalize_material(mat, path)
+    finalize_material(mat, asset_path)
 
 
 # ---------------------------------------------------------------------------

@@ -10,6 +10,14 @@ class UInstancedStaticMeshComponent;
 class UNavModifierComponent;
 class UStaticMesh;
 
+enum class EPSLightFixtureType : uint8
+{
+	CeilingFluorescent,
+	EmergencyStrobe,
+	SpecimenCap,
+	WallMonitorSconce
+};
+
 /**
  * Lightweight NavMesh exclusion actor placed over Zone 3 maintenance crawlspaces
  * so the Indoraptor AI never pathfinds into low-ceiling player-only ducts.
@@ -79,10 +87,10 @@ protected:
 	void AddRotatedBoxInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& Center, const FVector& Size, const FRotator& Rotation);
 	void AddCylinderInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& Center, float Radius, float Height, const FRotator& Rotation = FRotator::ZeroRotator);
 	void AddWallSegment(const FVector& MinCorner, const FVector& MaxCorner);
-	void AddWallWithDoorwayX(float WallY, float StartX, float EndX, float DoorCenterX, float DoorWidth = 200.0f, float DoorHeight = 260.0f, float Thickness = 30.0f);
-	void AddWallWithDoorwayY(float WallX, float StartY, float EndY, float DoorCenterY, float DoorWidth = 200.0f, float DoorHeight = 260.0f, float Thickness = 30.0f);
-	void AddObservationGlassWallX(float WallY, float StartX, float EndX, float Thickness = 24.0f);
-	void AddObservationGlassWallY(float WallX, float StartY, float EndY, float Thickness = 24.0f);
+	void AddWallWithDoorwayX(float WallY, float StartX, float EndX, float DoorCenterX, float DoorWidth = 200.0f, float DoorHeight = 292.0f, float Thickness = 30.0f);
+	void AddWallWithDoorwayY(float WallX, float StartY, float EndY, float DoorCenterY, float DoorWidth = 200.0f, float DoorHeight = 292.0f, float Thickness = 30.0f);
+	void AddObservationGlassWallX(float WallY, float StartX, float EndX, float Thickness = 30.0f);
+	void AddObservationGlassWallY(float WallX, float StartY, float EndY, float Thickness = 30.0f);
 
 	// Prop & wrecked-lab builders
 	void AddLabDesk(const FVector& CenterBottom, float YawDegrees);
@@ -96,6 +104,10 @@ protected:
 	void AddBrokenHangingPipe(const FVector& TopAnchor, float DropLength, float TiltPitch = 14.0f, float TiltYaw = 25.0f, float Radius = 13.0f);
 	void AddFloorCableRun(const FVector& Start, const FVector& End, float Radius = 4.5f);
 	void AddEmergencyBeaconHousing(const FVector& Location);
+	void AddCeilingFluorescentFixture(const FVector& LightLocation, bool bAlignY, bool bAmberTube, bool bCyanTube = false);
+	void AddEmergencyStrobeFixture(const FVector& LightLocation);
+	void AddSpecimenCapFixture(const FVector& LightLocation, bool bBreached);
+	void AddWallMonitorSconceFixture(const FVector& LightLocation, const FVector& WallAttachNormal);
 	void AddFloorHazardStripeX(float CenterY, float StartX, float EndX, float Width = 22.0f);
 	void AddFloorHazardStripeY(float CenterX, float StartY, float EndY, float Width = 22.0f);
 	void AddOverheadPipeX(float Y, float Z, float StartX, float EndX, float Radius = 14.0f);
@@ -155,6 +167,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> RedBeaconInstances;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> FluorescentTubeInstances;
 
 	UPROPERTY(VisibleAnywhere, Category = "PrimalSilence|SectorB")
 	TArray<TWeakObjectPtr<AActor>> SpawnedActors;

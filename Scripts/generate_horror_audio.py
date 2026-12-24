@@ -83,6 +83,139 @@ def bandpass(samples, low_hz, high_hz):
     return lowpass(highpass(samples, low_hz), high_hz)
 
 
+def biquad_bandpass(samples, center_hz, q=4.0):
+    """2nd-order constant-peak-gain biquad bandpass filter for vocal tract formants."""
+    w0 = TWO_PI * clamp(center_hz, 20.0, SAMPLE_RATE * 0.45) / SAMPLE_RATE
+    cos_w0 = math.cos(w0)
+    sin_w0 = math.sin(w0)
+    alpha = sin_w0 / (2.0 * max(0.25, q))
+    b0 = alpha
+    b2 = -alpha
+    a0 = 1.0 + alpha
+    a1 = -2.0 * cos_w0
+    a2 = 1.0 - alpha
+    ib0 = b0 / a0
+    ib2 = b2 / a0
+    ia1 = a1 / a0
+    ia2 = a2 / a0
+
+    n = len(samples)
+    out = [0.0] * n
+    x1 = x2 = y1 = y2 = 0.0
+    for i in range(n):
+        x0 = samples[i]
+        y0 = ib0 * x0 + ib2 * x2 - ia1 * y1 - ia2 * y2
+        out[i] = y0
+        x2 = x1
+        x1 = x0
+        y2 = y1
+        y1 = y0
+    return out
+
+
+def svf_bandpass_dynamic(samples, freq_fn, q=3.5):
+    """Time-varying TPT state-variable bandpass filter for sweeping vocal formants."""
+    n = len(samples)
+    out = [0.0] * n
+    ic1eq = 0.0
+    ic2eq = 0.0
+    k = 1.0 / max(0.3, q)
+    inv_sr = 1.0 / SAMPLE_RATE
+    for i in range(n):
+        t = i * inv_sr
+        fc = clamp(freq_fn(t), 35.0, SAMPLE_RATE * 0.42)
+        g = math.tan(math.pi * fc * inv_sr)
+        a1 = 1.0 / (1.0 + g * (g + k))
+        a2 = g * a1
+        a3 = g * a2
+        v3 = samples[i] - ic2eq
+        v1 = a1 * ic1eq + a2 * v3
+        v2 = ic2eq + a2 * ic1eq + a3 * v3
+        ic1eq = 2.0 * v1 - ic1eq
+        ic2eq = 2.0 * v2 - ic2eq
+        # Normalized bandpass output (k * v1 gives 0 dB peak gain at resonance)
+        out[i] = v1 * k
+    return out
+
+
+def formant_bank(samples, formants):
+    """Parallel trachea & chest cavity formant filter bank: [(freq_hz, q, gain), ...]."""
+    n = len(samples)
+    out = [0.0] * n
+    for freq_hz, q, gain in formants:
+        band = biquad_bandpass(samples, freq_hz, q)
+        for i in range(n):
+            out[i] += band[i] * gain
+    return out
+
+
+def glottal_pulse_train(n, f0_fn, jitter=0.055, shimmer=0.18, subharmonic=0.28, drive=2.2):
+    """
+    Organic sub-bass vocal fold pulse train (Rosenberg-like asymmetric glottal wave).
+    Includes cycle-to-cycle pitch jitter, amplitude shimmer, subharmonic roughness,
+    and nonlinear glottal waveshaping -- zero pure sine waves.
+    """
+    out = [0.0] * n
+    phase = random.random()
+    inv_sr = 1.0 / SAMPLE_RATE
+    cycle_jitter = 1.0
+    cycle_shimmer = 1.0
+    cycle_idx = 0
+    open_ratio = 0.44
+    peak_ratio = 0.30
+    dc_est = 0.0
+
+    for i in range(n):
+        t = i * inv_sr
+        f0 = max(25.0, f0_fn(t)) * cycle_jitter
+        phase += f0 * inv_sr
+        if phase >= 1.0:
+            phase -= int(phase)
+            cycle_idx += 1
+            # Organic cycle-to-cycle pitch jitter and shimmer
+            cycle_jitter = 1.0 + random.uniform(-jitter, jitter)
+            alt = 1.0 if (cycle_idx & 1) == 0 else (1.0 - subharmonic)
+            cycle_shimmer = alt * (1.0 + random.uniform(-shimmer, shimmer))
+            open_ratio = clamp(0.44 + random.uniform(-0.06, 0.06), 0.32, 0.58)
+            peak_ratio = open_ratio * 0.68
+
+        if phase < peak_ratio:
+            u = phase / peak_ratio
+            # Smooth glottal opening
+            val = 0.5 * (1.0 - math.cos(math.pi * u))
+        elif phase < open_ratio:
+            u = (phase - peak_ratio) / max(1e-4, (open_ratio - peak_ratio))
+            # Steep glottal closure (generates rich harmonic bite)
+            val = math.cos(0.5 * math.pi * u) ** 1.4
+        else:
+            val = 0.0
+
+        # Remove slow DC offset and apply harsh glottal waveshaping
+        dc_est += 0.002 * (val - dc_est)
+        shaped = math.tanh((val - dc_est) * drive * cycle_shimmer)
+        out[i] = shaped
+    return out
+
+
+def make_rattle_mod(n, rate_fn, depth=0.55, jitter=0.14):
+    """Organic 18-35 Hz glottal rattle / guttural chuff amplitude modulator."""
+    out = [1.0] * n
+    phase = random.random()
+    inv_sr = 1.0 / SAMPLE_RATE
+    rate_jit = 1.0
+    for i in range(n):
+        t = i * inv_sr
+        r = max(5.0, rate_fn(t)) * rate_jit
+        phase += r * inv_sr
+        if phase >= 1.0:
+            phase -= int(phase)
+            rate_jit = 1.0 + random.uniform(-jitter, jitter)
+        # Asymmetric guttural chuff pulse
+        pulse = (0.5 - 0.5 * math.cos(TWO_PI * phase)) ** 1.5
+        out[i] = (1.0 - depth) + depth * pulse
+    return out
+
+
 def add_reverb(samples, taps, decay=0.35):
     n = len(samples)
     out = list(samples)
@@ -479,66 +612,260 @@ def gen_raptor_breath_sniff():
 
 
 def gen_raptor_lockon_hiss():
-    n = int(SAMPLE_RATE * 1.6)
-    noise = [0.0] * n
-    growl = [0.0] * n
+    """
+    ~1.8s: Low guttural chest rumble (70-110 Hz) layered with raspy breathy air-hiss
+    bursts and subtle organic clicking throat clicks -- eerie, menacing, zero whistle.
+    """
+    dur = 1.8
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # 1. Sub-bass vocal fold chest rumble (72-108 Hz) with organic pitch jitter
+    glottal = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 102.0 - 24.0 * (t / dur) + 7.5 * math.sin(TWO_PI * 1.9 * t),
+        jitter=0.065,
+        shimmer=0.22,
+        subharmonic=0.34,
+        drive=2.4,
+    )
+    rattle = make_rattle_mod(n, lambda t: 21.0 + 7.0 * (t / dur), depth=0.58, jitter=0.18)
+
+    chest_src = [0.0] * n
+    breath_src = [0.0] * n
+    click_src = [0.0] * n
+
+    # Throat click onset times (subtle organic cartilaginous clicks before & during hiss)
+    click_times = (0.04, 0.11, 0.19, 0.42, 0.96, 1.38)
+
     for i in range(n):
-        t = i / SAMPLE_RATE
-        # Initial predatory throat click (0..0.08s)
-        click = math.sin(TWO_PI * 1150.0 * t) * math.exp(-t * 55.0) * 0.7
-        # Sibilant rising-then-fading hiss
-        env = (1.0 - math.exp(-t * 14.0)) * math.exp(-max(0.0, t - 0.85) * 3.8)
-        mod = 0.75 + 0.25 * math.sin(TWO_PI * 22.0 * t)
-        noise[i] = random.uniform(-1.0, 1.0) * env * mod + click
-        growl[i] = math.sin(TWO_PI * (118.0 - 25.0 * t) * t + 1.8 * math.sin(TWO_PI * 34.0 * t)) * env * 0.55
-    sibilant = bandpass(noise, 1800.0, 6200.0)
-    mid = bandpass(noise, 650.0, 1900.0)
-    mix = [sibilant[i] * 0.85 + mid[i] * 0.55 + growl[i] * 0.50 for i in range(n)]
-    mix = add_reverb(mix, [(29, 0.35), (67, 0.22)], decay=0.6)
-    return normalize(apply_fade(soft_clip(mix, 1.9), 0.004, 0.10), 0.92)
+        t = i * inv_sr
+        u = t / dur
+        # Swelling predatory chest rumble envelope
+        rumble_env = (1.0 - math.exp(-t * 9.0)) * math.exp(-max(0.0, t - 1.15) * 3.4)
+        chest_src[i] = (glottal[i] * 0.85 + random.uniform(-0.35, 0.35)) * rumble_env * rattle[i]
+
+        # Two overlapping raspy breathy air-hiss bursts (0.14..0.85s and 0.72..1.65s)
+        b1 = math.sin(math.pi * clamp((t - 0.14) / 0.72, 0.0, 1.0)) ** 1.2 if 0.14 <= t <= 0.86 else 0.0
+        b2 = math.sin(math.pi * clamp((t - 0.68) / 0.96, 0.0, 1.0)) ** 0.95 if 0.68 <= t <= 1.64 else 0.0
+        hiss_env = clamp(b1 * 0.85 + b2 * 1.0, 0.0, 1.0)
+        # Turbulent air rush modulated by glottal chuff
+        breath_src[i] = random.uniform(-1.0, 1.0) * hiss_env * (0.55 + 0.45 * rattle[i])
+
+        # Subtle organic throat clicks (short damped broadband noise impulses, zero sine whistle)
+        c_val = 0.0
+        for ct in click_times:
+            dt = t - ct
+            if 0.0 <= dt < 0.016:
+                c_val += random.uniform(-1.0, 1.0) * math.exp(-dt * 260.0) * (1.0 - math.exp(-dt * 1800.0))
+        click_src[i] = c_val
+
+    # Shape vocal fold rumble through trachea & chest cavity formants
+    chest_formants = formant_bank(chest_src, [
+        (140.0, 2.8, 1.35),
+        (380.0, 3.2, 0.85),
+        (820.0, 3.6, 0.42),
+    ])
+    sub_body = lowpass(chest_src, 130.0)
+
+    # Shape breath turbulence through throat/mouth formants + high-passed air rush
+    hiss_formants = formant_bank(breath_src, [
+        (380.0, 2.2, 0.35),
+        (820.0, 2.6, 0.72),
+        (2100.0, 2.4, 0.88),
+    ])
+    air_rush = bandpass(breath_src, 2200.0, 5600.0)
+
+    # Shape throat clicks through cartilaginous trachea resonance (no high whistle)
+    clicks = formant_bank(click_src, [
+        (680.0, 4.5, 0.75),
+        (1450.0, 5.0, 0.55),
+    ])
+
+    mix = [
+        sub_body[i] * 0.42
+        + chest_formants[i] * 0.85
+        + hiss_formants[i] * 1.45
+        + air_rush[i] * 0.95
+        + clicks[i] * 1.10
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(29, 0.34), (67, 0.22), (118, 0.12)], decay=0.58)
+    return normalize(apply_fade(soft_clip(mix, 1.9), 0.006, 0.12), 0.92)
 
 
 def gen_raptor_chase_shriek():
-    n = int(SAMPLE_RATE * 1.5)
-    out = [0.0] * n
-    phase = 0.0
+    """
+    ~1.4s: Explosive deep throaty predator snarl/roar-bark -- sudden sub-bass chest punch
+    (65-140 Hz) + harsh raspy mid-growl (300-900 Hz formant sweep downward) + ragged
+    breathy hiss tail. Zero electronic siren.
+    """
+    dur = 1.4
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Primary sub-bass vocal fold pulse train (bursting at ~132 Hz, plunging to ~66 Hz)
+    glottal_main = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 66.0 + 68.0 * math.exp(-t * 2.8) + 8.0 * math.sin(TWO_PI * 5.2 * t),
+        jitter=0.075,
+        shimmer=0.25,
+        subharmonic=0.42,
+        drive=2.8,
+    )
+    # Ventricular / false vocal fold sub-growl layer (55-92 Hz) for thick predatory roar
+    glottal_sub = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 56.0 + 36.0 * math.exp(-t * 2.4),
+        jitter=0.09,
+        shimmer=0.28,
+        subharmonic=0.48,
+        drive=2.5,
+    )
+    rattle = make_rattle_mod(n, lambda t: 32.0 - 11.0 * (t / dur), depth=0.62, jitter=0.20)
+
+    roar_src = [0.0] * n
+    punch_src = [0.0] * n
+    breath_src = [0.0] * n
+
     for i in range(n):
-        t = i / SAMPLE_RATE
-        u = t / 1.5
-        # Piercing bird-of-prey / velociraptor FM shriek sweeping down into a guttural snarl
-        base_f = 1350.0 * math.exp(-u * 1.35) + 320.0 + 180.0 * math.sin(TWO_PI * 8.5 * t)
-        phase += TWO_PI * base_f / SAMPLE_RATE
-        fm = math.sin(TWO_PI * (base_f * 0.47) * t) * (2.6 - 1.2 * u)
-        rasp = 0.7 + 0.3 * math.sin(TWO_PI * 64.0 * t)
-        env = (1.0 - math.exp(-t * 32.0)) * math.exp(-max(0.0, t - 0.85) * 4.2)
-        scream = math.sin(phase + fm) * rasp * 0.75
-        breath = random.uniform(-0.55, 0.55) * env
-        out[i] = (scream + breath) * env
-    out = bandpass(out, 280.0, 5800.0)
-    out = add_reverb(out, [(33, 0.42), (74, 0.30), (138, 0.20)], decay=0.7)
-    return normalize(apply_fade(soft_clip(out, 2.5), 0.004, 0.12), 0.96)
+        t = i * inv_sr
+        # Explosive bark/roar attack, sustained snarl body, rapid vocal cutoff around 0.95s
+        roar_env = (1.0 - math.exp(-t * 55.0)) * math.exp(-max(0.0, t - 0.62) * 3.8)
+        # Sudden chest punch transient at onset (0..0.22s)
+        punch_env = (1.0 - math.exp(-t * 140.0)) * math.exp(-t * 11.5)
+        punch_src[i] = (glottal_sub[i] * 1.1 + random.uniform(-0.85, 0.85)) * punch_env
+
+        # Harsh vocal fold + turbulent throat noise mixture
+        vocal = (glottal_main[i] * 0.72 + glottal_sub[i] * 0.48 + random.uniform(-0.48, 0.48))
+        roar_src[i] = vocal * roar_env * rattle[i]
+
+        # Ragged breathy hiss tail carrying from mid-roar through 1.4s
+        hiss_env = (1.0 - math.exp(-t * 18.0)) * math.exp(-max(0.0, t - 0.85) * 3.6)
+        tail_boost = 0.55 + 0.65 * clamp((t - 0.45) / 0.45, 0.0, 1.0)
+        breath_src[i] = random.uniform(-1.0, 1.0) * hiss_env * tail_boost * (0.5 + 0.5 * rattle[i])
+
+    # Dynamic downward formant sweep (880 Hz -> 310 Hz) simulating jaw opening into deep snarl
+    mid_growl_sweep = svf_bandpass_dynamic(
+        roar_src,
+        freq_fn=lambda t: 310.0 + 580.0 * math.exp(-t * 2.3),
+        q=3.2,
+    )
+    # Secondary rasp formant sweep (2100 Hz -> 820 Hz)
+    rasp_sweep = svf_bandpass_dynamic(
+        roar_src,
+        freq_fn=lambda t: 820.0 + 1300.0 * math.exp(-t * 2.6),
+        q=2.8,
+    )
+    # Fixed chest & trachea cavity resonance
+    chest_cav = formant_bank(roar_src, [
+        (140.0, 2.6, 1.45),
+        (380.0, 3.0, 0.90),
+        (820.0, 3.4, 0.55),
+    ])
+    chest_punch = lowpass(punch_src, 145.0)
+
+    # Breath tail formants + high-passed air rush
+    breath_body = formant_bank(breath_src, [
+        (820.0, 2.2, 0.65),
+        (2100.0, 2.0, 0.82),
+    ])
+    breath_air = bandpass(breath_src, 2200.0, 5400.0)
+
+    mix = [
+        chest_punch[i] * 0.65
+        + chest_cav[i] * 0.85
+        + mid_growl_sweep[i] * 1.75
+        + rasp_sweep[i] * 1.35
+        + breath_body[i] * 1.25
+        + breath_air[i] * 0.85
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(31, 0.40), (71, 0.28), (132, 0.18)], decay=0.65)
+    return normalize(apply_fade(soft_clip(mix, 2.4), 0.003, 0.10), 0.96)
 
 
 def gen_raptor_flinch_recoil():
-    n = int(SAMPLE_RATE * 1.2)
-    out = [0.0] * n
-    phase = 0.0
+    """
+    ~1.1s: Sharp startled guttural snort/hiss-grunt recoiling downward in pitch
+    with heavy breath expulsion.
+    """
+    dur = 1.1
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Startled vocal fold grunt plunging rapidly from 134 Hz -> 58 Hz
+    glottal = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 58.0 + 76.0 * math.exp(-t * 5.2),
+        jitter=0.085,
+        shimmer=0.26,
+        subharmonic=0.40,
+        drive=2.6,
+    )
+    rattle = make_rattle_mod(n, lambda t: 34.0 - 14.0 * (t / dur), depth=0.64, jitter=0.22)
+
+    grunt_src = [0.0] * n
+    snort_breath = [0.0] * n
+    scuff_src = [0.0] * n
+
     for i in range(n):
-        t = i / SAMPLE_RATE
-        # Startled high yelp dropping rapidly + frantic claw skitter
-        f = 1120.0 * math.exp(-t * 3.8) + 210.0 + 90.0 * math.sin(TWO_PI * 24.0 * t)
-        phase += TWO_PI * f / SAMPLE_RATE
-        env = (1.0 - math.exp(-t * 40.0)) * math.exp(-t * 2.9)
-        yelp = math.sin(phase + 1.8 * math.sin(TWO_PI * 85.0 * t)) * env * 0.8
-        # 4 quick claw skitters
-        skitter = 0.0
-        for st in (0.18, 0.34, 0.52, 0.74):
+        t = i * inv_sr
+        # Sharp startled guttural grunt (0..0.48s)
+        g_env = (1.0 - math.exp(-t * 85.0)) * math.exp(-t * 5.4)
+        grunt_src[i] = (glottal[i] * 0.85 + random.uniform(-0.55, 0.55)) * g_env * rattle[i]
+
+        # Heavy startled breath expulsion / snort-hiss (two bursts: sharp initial snort + recoil exhale)
+        b1 = (1.0 - math.exp(-t * 90.0)) * math.exp(-t * 7.0)
+        b2 = (
+            math.sin(math.pi * clamp((t - 0.18) / 0.78, 0.0, 1.0)) ** 1.15
+            if 0.18 <= t <= 0.96
+            else 0.0
+        )
+        snort_breath[i] = random.uniform(-1.0, 1.0) * (b1 * 0.95 + b2 * 0.80) * (0.52 + 0.48 * rattle[i])
+
+        # Heavy scrambling claw/foot recoil scuffs (dull concrete grit, no tonal pings)
+        sc = 0.0
+        for st, amp in ((0.20, 0.75), (0.41, 0.62), (0.64, 0.45)):
             dt = t - st
-            if 0.0 <= dt < 0.06:
-                skitter += random.uniform(-0.8, 0.8) * math.exp(-dt * 55.0) * 0.55
-        out[i] = yelp + skitter
-    out = add_reverb(out, [(24, 0.32), (55, 0.20)], decay=0.55)
-    return normalize(apply_fade(soft_clip(out, 2.1), 0.003, 0.08), 0.92)
+            if 0.0 <= dt < 0.075:
+                sc += random.uniform(-1.0, 1.0) * math.exp(-dt * 42.0) * amp
+        scuff_src[i] = sc
+
+    # Downward vocal tract sweep for startled recoil grunt
+    grunt_sweep = svf_bandpass_dynamic(
+        grunt_src,
+        freq_fn=lambda t: 320.0 + 600.0 * math.exp(-t * 4.5),
+        q=3.0,
+    )
+    grunt_chest = formant_bank(grunt_src, [
+        (140.0, 2.6, 1.30),
+        (380.0, 3.0, 0.85),
+        (820.0, 3.2, 0.55),
+    ])
+
+    # Heavy breath expulsion through nasal/throat formants + high-passed air rush
+    breath_formants = formant_bank(snort_breath, [
+        (380.0, 2.2, 0.45),
+        (820.0, 2.5, 0.80),
+        (2100.0, 2.2, 0.92),
+    ])
+    breath_air = bandpass(snort_breath, 2100.0, 5500.0)
+
+    scuff_low = lowpass(scuff_src, 320.0)
+    scuff_grit = bandpass(scuff_src, 900.0, 3400.0)
+
+    mix = [
+        grunt_chest[i] * 0.95
+        + grunt_sweep[i] * 0.95
+        + breath_formants[i] * 0.82
+        + breath_air[i] * 0.52
+        + scuff_low[i] * 0.50
+        + scuff_grit[i] * 0.35
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(24, 0.30), (54, 0.19)], decay=0.52)
+    return normalize(apply_fade(soft_clip(mix, 2.1), 0.003, 0.09), 0.92)
 
 
 def gen_raptor_door_ram():
@@ -563,24 +890,112 @@ def gen_raptor_door_ram():
 
 
 def gen_raptor_capture_jumpscare():
-    n = int(SAMPLE_RATE * 1.8)
-    out = [0.0] * n
-    p1 = 0.0
-    p2 = 0.0
+    """
+    ~1.6s: Visceral close-range deep predator lunge-roar & jaw snap -- heavy sub-bass
+    impact (55-120 Hz), layered raspy snarl, wet jaw-snap transient, and terrifying
+    low resonant growl.
+    """
+    dur = 1.6
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Primary deep lunge-roar vocal fold pulse train (118 Hz plunging to 58 Hz)
+    glottal_a = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 58.0 + 60.0 * math.exp(-t * 2.1) + 6.5 * math.sin(TWO_PI * 4.3 * t),
+        jitter=0.08,
+        shimmer=0.28,
+        subharmonic=0.45,
+        drive=3.0,
+    )
+    # Deeper sub-harmonic ventricular growl (55-82 Hz) for overwhelming close-range dread
+    glottal_b = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 55.0 + 27.0 * math.exp(-t * 1.8),
+        jitter=0.095,
+        shimmer=0.30,
+        subharmonic=0.50,
+        drive=2.8,
+    )
+    rattle = make_rattle_mod(n, lambda t: 28.0 - 9.0 * (t / dur), depth=0.65, jitter=0.22)
+
+    impact_src = [0.0] * n
+    snarl_src = [0.0] * n
+    jaw_bone = [0.0] * n
+    jaw_wet = [0.0] * n
+    breath_src = [0.0] * n
+
     for i in range(n):
-        t = i / SAMPLE_RATE
-        # Massive sub-bass impact + dissonant tritone horror brass/shriek + feral lunge roar
-        sub = math.sin(TWO_PI * (88.0 * math.exp(-t * 6.0) + 26.0) * t) * math.exp(-t * 3.2) * 1.3
-        f1 = 980.0 * math.exp(-t * 0.9) + 290.0 + 140.0 * math.sin(TWO_PI * 19.0 * t)
-        f2 = f1 * 1.414  # dissonant tritone
-        p1 += TWO_PI * f1 / SAMPLE_RATE
-        p2 += TWO_PI * f2 / SAMPLE_RATE
-        env = (1.0 - math.exp(-t * 65.0)) * math.exp(-max(0.0, t - 0.95) * 3.8)
-        shriek = (math.sin(p1 + 3.0 * math.sin(p2 * 0.5)) + 0.65 * math.sin(p2)) * env * 0.85
-        crunch = random.uniform(-1.0, 1.0) * math.exp(-t * 5.0) * 0.75
-        out[i] = sub + shriek + crunch
-    out = add_reverb(out, [(29, 0.45), (67, 0.35), (131, 0.25)], decay=0.75)
-    return normalize(apply_fade(soft_clip(out, 3.0), 0.001, 0.14), 0.98)
+        t = i * inv_sr
+        # 1. Heavy sub-bass lunge impact (0..0.45s)
+        imp_env = (1.0 - math.exp(-t * 180.0)) * math.exp(-t * 6.5)
+        impact_src[i] = (glottal_b[i] * 1.2 + random.uniform(-0.9, 0.9)) * imp_env
+
+        # 2. Layered ferocious raspy snarl + terrifying low resonant growl tail
+        snarl_env = (1.0 - math.exp(-t * 65.0)) * math.exp(-max(0.0, t - 0.92) * 3.4)
+        snarl_src[i] = (
+            glottal_a[i] * 0.70
+            + glottal_b[i] * 0.58
+            + random.uniform(-0.55, 0.55)
+        ) * snarl_env * rattle[i]
+
+        # 3. Wet jaw-snap transient at t=0.13s (main bite) + t=0.168s (tooth clack)
+        jb = 0.0
+        jw = 0.0
+        for jt, amp in ((0.13, 1.35), (0.168, 0.72)):
+            dt = t - jt
+            if 0.0 <= dt < 0.06:
+                jb += random.uniform(-1.0, 1.0) * math.exp(-dt * 95.0) * amp
+            if 0.0 <= dt < 0.14:
+                # Rapid wet splatter micro-transients
+                splat = 1.8 if random.random() < 0.09 else 0.65
+                jw += random.uniform(-1.0, 1.0) * math.exp(-dt * 26.0) * splat * amp
+        jaw_bone[i] = jb
+        jaw_wet[i] = jw
+
+        # 4. Close-range ragged predatory breath rush
+        b_env = (1.0 - math.exp(-t * 24.0)) * math.exp(-max(0.0, t - 0.95) * 3.2)
+        breath_src[i] = random.uniform(-1.0, 1.0) * b_env * (0.48 + 0.52 * rattle[i])
+
+    # Sub-bass chest impact & low resonant floor
+    sub_impact = lowpass(impact_src, 125.0)
+    sub_growl = lowpass(snarl_src, 145.0)
+
+    # Full trachea & chest cavity formant bank
+    snarl_formants = formant_bank(snarl_src, [
+        (140.0, 2.4, 1.55),
+        (380.0, 2.8, 1.05),
+        (820.0, 3.0, 0.78),
+        (2100.0, 2.6, 0.45),
+    ])
+    # Sweeping jaw/mouth cavity roar (920 Hz -> 290 Hz)
+    roar_sweep = svf_bandpass_dynamic(
+        snarl_src,
+        freq_fn=lambda t: 290.0 + 630.0 * math.exp(-t * 2.0),
+        q=3.0,
+    )
+
+    # Jaw-snap bone crack + wet fleshy snap
+    snap_crack = bandpass(jaw_bone, 480.0, 3100.0)
+    snap_thud = lowpass(jaw_bone, 280.0)
+    snap_wet = bandpass(jaw_wet, 1600.0, 5600.0)
+
+    # Breath turbulence
+    breath_air = bandpass(breath_src, 1800.0, 5200.0)
+
+    mix = [
+        sub_impact[i] * 0.55
+        + sub_growl[i] * 0.35
+        + snarl_formants[i] * 1.15
+        + roar_sweep[i] * 1.85
+        + snap_crack[i] * 2.60
+        + snap_thud[i] * 1.00
+        + snap_wet[i] * 1.80
+        + breath_air[i] * 1.10
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(27, 0.42), (63, 0.30), (124, 0.20)], decay=0.68)
+    return normalize(apply_fade(soft_clip(mix, 2.2), 0.001, 0.12), 0.98)
 
 
 def gen_amb_lab_hum_drone():
@@ -627,7 +1042,7 @@ def gen_amb_distant_drip():
     return normalize(apply_fade(out, 0.001, 0.08), 0.85)
 
 
-def synthesize_all_wavs(output_dir=STAGING_DIR):
+def synthesize_all_wavs(output_dir=STAGING_DIR, only_names=None):
     random.seed(42)
     os.makedirs(output_dir, exist_ok=True)
 
@@ -657,16 +1072,21 @@ def synthesize_all_wavs(output_dir=STAGING_DIR):
         "AMB_Distant_Drip": gen_amb_distant_drip,
     }
 
+    target_set = set(only_names) if only_names else None
     total_bytes = 0
+    count = 0
     for name, fn in generators.items():
+        if target_set is not None and name not in target_set:
+            continue
         wav_path = os.path.join(output_dir, f"{name}.wav")
         samples = fn()
         write_wav(wav_path, samples)
         sz = os.path.getsize(wav_path)
         total_bytes += sz
+        count += 1
         print(f"[Synth] {name}.wav ({len(samples)/SAMPLE_RATE:.2f}s, {sz/1024:.1f} KB)")
 
-    print(f"[Synth] Done: {len(generators)} WAVs in {output_dir} ({total_bytes / (1024*1024):.2f} MB total)")
+    print(f"[Synth] Done: {count} WAVs in {output_dir} ({total_bytes / (1024*1024):.2f} MB total)")
 
 
 # ---------------------------------------------------------------------------
@@ -686,8 +1106,10 @@ def import_into_unreal(staging_dir=STAGING_DIR):
 
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     tasks = []
+    imported_names = []
     for wf in wav_files:
         asset_name = os.path.splitext(wf)[0]
+        imported_names.append(asset_name)
         task = unreal.AssetImportTask()
         task.filename = os.path.join(staging_dir, wf)
         task.destination_path = dest_path
@@ -699,57 +1121,70 @@ def import_into_unreal(staging_dir=STAGING_DIR):
 
     asset_tools.import_asset_tasks(tasks)
 
-    # Configure looping flag on looping SoundWaves
-    for name in sorted(LOOPING_ASSETS):
+    # Explicitly configure bLooping on every imported SoundWave
+    for name in imported_names:
         asset_path = f"{dest_path}/{name}"
         sw = unreal.EditorAssetLibrary.load_asset(asset_path)
         if sw:
-            sw.set_editor_property("looping", True)
+            should_loop = name in LOOPING_ASSETS
+            sw.set_editor_property("looping", should_loop)
             unreal.EditorAssetLibrary.save_loaded_asset(sw, only_if_is_dirty=False)
-            unreal.log(f"[PSAudioImport] Set bLooping=True on {asset_path}")
+            unreal.log(f"[PSAudioImport] Set bLooping={should_loop} on {asset_path}")
         else:
-            unreal.log_warning(f"[PSAudioImport] Failed to load looping SoundWave: {asset_path}")
+            unreal.log_warning(f"[PSAudioImport] Failed to load SoundWave: {asset_path}")
 
-    # Create or update SA_PS_Spatial3D SoundAttenuation asset
+    # Create or update SA_PS_Spatial3D SoundAttenuation asset (skip re-saving if doing a targeted subset re-import and it already exists)
     sa_name = "SA_PS_Spatial3D"
     sa_path = f"{dest_path}/{sa_name}"
-    if unreal.EditorAssetLibrary.does_asset_exist(sa_path):
-        sa = unreal.EditorAssetLibrary.load_asset(sa_path)
-    else:
-        factory = unreal.SoundAttenuationFactory()
-        sa = asset_tools.create_asset(sa_name, dest_path, unreal.SoundAttenuation, factory)
+    sa_exists = unreal.EditorAssetLibrary.does_asset_exist(sa_path)
+    if (not sa_exists) or len(wav_files) >= 10:
+        if sa_exists:
+            sa = unreal.EditorAssetLibrary.load_asset(sa_path)
+        else:
+            factory = unreal.SoundAttenuationFactory()
+            sa = asset_tools.create_asset(sa_name, dest_path, unreal.SoundAttenuation, factory)
 
-    if not sa:
-        raise RuntimeError(f"Failed to create/load {sa_path}")
+        if not sa:
+            raise RuntimeError(f"Failed to create/load {sa_path}")
 
-    settings = sa.get_editor_property("attenuation")
-    settings.set_editor_property("attenuate", True)
-    settings.set_editor_property("spatialize", True)
-    settings.set_editor_property("distance_algorithm", unreal.AttenuationDistanceModel.NATURAL_SOUND)
-    settings.set_editor_property("attenuation_shape", unreal.AttenuationShape.SPHERE)
-    settings.set_editor_property("attenuation_shape_extents", unreal.Vector(300.0, 0.0, 0.0))
-    settings.set_editor_property("falloff_distance", 3200.0)
-    settings.set_editor_property("enable_occlusion", True)
-    settings.set_editor_property("use_complex_collision_for_occlusion", False)
-    settings.set_editor_property("occlusion_low_pass_filter_frequency", 1800.0)
-    settings.set_editor_property("occlusion_volume_attenuation", 0.45)
-    settings.set_editor_property("occlusion_interpolation_time", 0.15)
-    sa.set_editor_property("attenuation", settings)
-    unreal.EditorAssetLibrary.save_loaded_asset(sa, only_if_is_dirty=False)
+        settings = sa.get_editor_property("attenuation")
+        settings.set_editor_property("attenuate", True)
+        settings.set_editor_property("spatialize", True)
+        settings.set_editor_property("distance_algorithm", unreal.AttenuationDistanceModel.NATURAL_SOUND)
+        settings.set_editor_property("attenuation_shape", unreal.AttenuationShape.SPHERE)
+        settings.set_editor_property("attenuation_shape_extents", unreal.Vector(300.0, 0.0, 0.0))
+        settings.set_editor_property("falloff_distance", 3200.0)
+        settings.set_editor_property("enable_occlusion", True)
+        settings.set_editor_property("use_complex_collision_for_occlusion", False)
+        settings.set_editor_property("occlusion_low_pass_filter_frequency", 1800.0)
+        settings.set_editor_property("occlusion_volume_attenuation", 0.45)
+        settings.set_editor_property("occlusion_interpolation_time", 0.15)
+        sa.set_editor_property("attenuation", settings)
+        unreal.EditorAssetLibrary.save_loaded_asset(sa, only_if_is_dirty=False)
+        unreal.log(f"[PSAudioImport] Saved {sa_path}")
 
-    unreal.log(f"[PSAudioImport] Imported {len(wav_files)} SoundWaves and saved {sa_path}")
+    unreal.log(f"[PSAudioImport] Imported {len(wav_files)} SoundWaves into {dest_path}")
 
 
 if __name__ == "__main__":
+    import sys
+
     try:
         import unreal  # noqa: F401
         IS_UNREAL = True
     except ImportError:
         IS_UNREAL = False
 
+    only_arg = None
+    if "--only" in sys.argv:
+        idx = sys.argv.index("--only")
+        only_arg = [a for a in sys.argv[idx + 1:] if not a.startswith("-")]
+    elif os.environ.get("PS_AUDIO_ONLY"):
+        only_arg = [x.strip() for x in os.environ["PS_AUDIO_ONLY"].split(",") if x.strip()]
+
     if IS_UNREAL:
         if not os.path.isdir(STAGING_DIR) or not any(f.endswith(".wav") for f in os.listdir(STAGING_DIR)):
-            synthesize_all_wavs(STAGING_DIR)
+            synthesize_all_wavs(STAGING_DIR, only_names=only_arg)
         import_into_unreal(STAGING_DIR)
     else:
-        synthesize_all_wavs(STAGING_DIR)
+        synthesize_all_wavs(STAGING_DIR, only_names=only_arg)
