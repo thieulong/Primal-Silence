@@ -108,9 +108,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float DoorRamShakeRadius = 1200.f;
 
-	/** Uniform scale applied to the imported Indoraptor skeletal mesh (~1.60 -> ~1.96m tall, clears 240cm doorways). */
+	/** Uniform scale applied to the imported Indoraptor skeletal mesh (~1.96 -> ~2.50m tall, clears 290cm doorways). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 1.60f;
+	float IndoraptorMeshScale = 1.96f;
 
 protected:
 	void SetupIndoraptorMesh();

@@ -20,7 +20,7 @@ DEST_PATH = "/Game/Characters/Indoraptor"
 TEXTURE_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/Textures/indoraptor_jwe_texture_0"
 BODY_MESH_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_178"
 EYES_MESH_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_180"
-BODY_MAT_NAME = "M_Indoraptor_Body"
+BODY_MAT_NAME = "M_Indoraptor_Body_Obsidian"
 EYES_MAT_NAME = "M_Indoraptor_Eyes"
 
 
@@ -30,6 +30,8 @@ def log(msg: str) -> None:
 
 def create_or_update_material(mat_name: str, texture: unreal.Texture2D, is_eyes: bool) -> unreal.Material:
     mat_path = f"{DEST_PATH}/{mat_name}"
+    mel = unreal.MaterialEditingLibrary
+
     if unreal.EditorAssetLibrary.does_asset_exist(mat_path):
         mat = unreal.EditorAssetLibrary.load_asset(mat_path)
         if mat:
@@ -43,30 +45,38 @@ def create_or_update_material(mat_name: str, texture: unreal.Texture2D, is_eyes:
         unreal.log_error(f"[ImportIndoraptor] Failed to create/load material {mat_path}")
         return None
 
-    mel = unreal.MaterialEditingLibrary
-
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mat.set_editor_property("two_sided", not is_eyes)
 
     # Sample the obsidian-black & gold scale texture directly
-    tex_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -420, 0)
+    tex_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -520, 0)
     tex_node.set_editor_property("texture", texture)
     tex_node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    mel.connect_material_property(tex_node, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    # Roughness
-    rough_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 220)
-    rough_node.set_editor_property("r", 0.14 if is_eyes else 0.38)
+    if is_eyes:
+        mel.connect_material_property(tex_node, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    else:
+        # Darken albedo into deep obsidian-black so scales stay menacing & non-washed-out under lifted lab lighting
+        tint_mult = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, 0)
+        tint_const = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -460, 120)
+        tint_const.set_editor_property("constant", unreal.LinearColor(0.22, 0.22, 0.25, 1.0))
+        mel.connect_material_expressions(tex_node, "RGB", tint_mult, "A")
+        mel.connect_material_expressions(tint_const, "", tint_mult, "B")
+        mel.connect_material_property(tint_mult, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    # Roughness (0.56 matte-organic hide to eliminate glossy plastic sheen)
+    rough_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 240)
+    rough_node.set_editor_property("r", 0.14 if is_eyes else 0.56)
     mel.connect_material_property(rough_node, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
-    # Specular
-    spec_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 320)
-    spec_node.set_editor_property("r", 0.85 if is_eyes else 0.65)
+    # Specular (subtle organic sheen, not plastic)
+    spec_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 340)
+    spec_node.set_editor_property("r", 0.85 if is_eyes else 0.28)
     mel.connect_material_property(spec_node, "", unreal.MaterialProperty.MP_SPECULAR)
 
     # Metallic
-    metal_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 120)
-    metal_node.set_editor_property("r", 0.0 if is_eyes else 0.06)
+    metal_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 140)
+    metal_node.set_editor_property("r", 0.0 if is_eyes else 0.02)
     mel.connect_material_property(metal_node, "", unreal.MaterialProperty.MP_METALLIC)
 
     if is_eyes:

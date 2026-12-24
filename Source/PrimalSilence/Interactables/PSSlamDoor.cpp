@@ -24,13 +24,13 @@ APSSlamDoor::APSSlamDoor()
 
 	FrameTopMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrameTopMesh"));
 	FrameTopMesh->SetupAttachment(SceneRoot);
-	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 270.0f));
+	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 295.0f));
 	FrameTopMesh->SetRelativeScale3D(FVector(0.45f, 2.4f, 0.30f));
 
 	ControlJambPostMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ControlJambPostMesh"));
 	ControlJambPostMesh->SetupAttachment(SceneRoot);
-	ControlJambPostMesh->SetRelativeLocation(FVector(0.0f, -118.0f, 135.0f));
-	ControlJambPostMesh->SetRelativeScale3D(FVector(0.46f, 0.22f, 2.70f));
+	ControlJambPostMesh->SetRelativeLocation(FVector(0.0f, -118.0f, 147.5f));
+	ControlJambPostMesh->SetRelativeScale3D(FVector(0.46f, 0.22f, 2.95f));
 	ControlJambPostMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	FrontControlPanelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrontControlPanelMesh"));
@@ -70,7 +70,7 @@ APSSlamDoor::APSSlamDoor()
 		UStaticMeshComponent* StripeMesh = CreateDefaultSubobject<UStaticMeshComponent>(StripeName);
 		StripeMesh->SetupAttachment(SceneRoot);
 		const float OffsetY = -96.0f + (Index * 48.0f);
-		StripeMesh->SetRelativeLocation(FVector(0.0f, OffsetY, 270.0f));
+		StripeMesh->SetRelativeLocation(FVector(0.0f, OffsetY, 295.0f));
 		StripeMesh->SetRelativeScale3D(FVector(0.48f, 0.24f, 0.22f));
 		StripeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		HazardStripeMeshes.Add(StripeMesh);
@@ -79,18 +79,18 @@ APSSlamDoor::APSSlamDoor()
 	DoorPanelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DoorPanelMesh"));
 	DoorPanelMesh->SetupAttachment(SceneRoot);
 	DoorPanelMesh->SetRelativeLocation(OpenPanelRelativeLocation);
-	DoorPanelMesh->SetRelativeScale3D(FVector(0.28f, 2.1f, 2.6f));
+	DoorPanelMesh->SetRelativeScale3D(FVector(0.28f, 2.1f, 2.90f));
 	DoorPanelMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	NavBlockVolume = CreateDefaultSubobject<UBoxComponent>(TEXT("NavBlockVolume"));
 	NavBlockVolume->SetupAttachment(SceneRoot);
-	NavBlockVolume->SetRelativeLocation(FVector(0.0f, 0.0f, 130.0f));
-	NavBlockVolume->SetBoxExtent(FVector(40.0f, 110.0f, 130.0f));
+	NavBlockVolume->SetRelativeLocation(FVector(0.0f, 0.0f, 145.0f));
+	NavBlockVolume->SetBoxExtent(FVector(40.0f, 110.0f, 145.0f));
 	NavBlockVolume->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	NavBlockVolume->SetCanEverAffectNavigation(true);
 
 	NavModifier = CreateDefaultSubobject<UNavModifierComponent>(TEXT("NavModifier"));
-	NavModifier->FailsafeExtent = FVector(45.0f, 115.0f, 135.0f);
+	NavModifier->FailsafeExtent = FVector(45.0f, 115.0f, 148.0f);
 	NavModifier->SetAreaClass(UNavArea_Default::StaticClass());
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));

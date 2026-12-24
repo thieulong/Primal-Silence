@@ -55,11 +55,33 @@ void APSDebugHUD::DrawHUD()
 	}
 
 	DrawCaptureFlash();
+	DrawGhostModeBanner();
 
 	if (bShowDebugOverlay)
 	{
 		DrawDebugOverlay();
 	}
+}
+
+void APSDebugHUD::DrawGhostModeBanner()
+{
+	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
+	if (!PlayerChar || !PlayerChar->IsGhostModeInvisible())
+	{
+		return;
+	}
+
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	const FString BannerText = TEXT("[F4] GHOST MODE: INVISIBLE TO DINOSAUR");
+	float TextW = 0.0f;
+	float TextH = 0.0f;
+	GetTextSize(BannerText, TextW, TextH, Font, 1.05f);
+
+	const float X = 18.0f;
+	const float Y = 18.0f;
+	DrawRect(FLinearColor(0.04f, 0.14f, 0.18f, 0.78f), X - 10.0f, Y - 6.0f, TextW + 20.0f, TextH + 12.0f);
+	DrawRect(FLinearColor(0.20f, 0.90f, 0.85f, 0.95f), X - 10.0f, Y - 6.0f, 4.0f, TextH + 12.0f);
+	DrawText(BannerText, FLinearColor(0.35f, 0.96f, 0.92f, 1.0f), X, Y, Font, 1.05f);
 }
 
 void APSDebugHUD::DrawCrosshairAndPrompt()

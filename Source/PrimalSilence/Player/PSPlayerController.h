@@ -21,6 +21,7 @@ public:
 protected:
 	void BuildControllerInputMappings();
 	void HandleToggleDebugHUD();
+	void HandleToggleGhostMode();
 	void HandleRestartRun();
 
 	UPROPERTY(Transient)
@@ -28,6 +29,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ToggleDebugHUDAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ToggleGhostModeAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> RestartRunAction;

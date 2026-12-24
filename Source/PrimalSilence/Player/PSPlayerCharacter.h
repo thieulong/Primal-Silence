@@ -95,6 +95,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	float MouseLookSensitivity = 0.45f;
 
+	/** Playtest Ghost Mode (toggled via F4): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bGhostModeInvisible = false;
+
+	UFUNCTION(BlueprintPure, Category = "Debug")
+	bool IsGhostModeInvisible() const { return bGhostModeInvisible; }
+
+	UFUNCTION(BlueprintCallable, Category = "Debug")
+	void ToggleGhostMode() { bGhostModeInvisible = !bGhostModeInvisible; }
+
 protected:
 	void BuildInputMappings();
 	void RegisterInputMappingContext();

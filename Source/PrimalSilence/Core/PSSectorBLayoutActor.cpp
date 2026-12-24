@@ -757,7 +757,7 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	// - Y=[5100..7200]: Solid West wall of Zone 2 South Side Lab
 	AddWallSegment(FVector(1600.0f - 15.0f, 300.0f, 0.0f), FVector(1600.0f + 15.0f, 2300.0f, CeilingZ));
 	AddObservationGlassWallY(1600.0f, 2300.0f, 3520.0f);
-	AddWallWithDoorwayY(1600.0f, 3520.0f, 3880.0f, 3700.0f, 200.0f, 260.0f, InnerWallThickness);
+	AddWallWithDoorwayY(1600.0f, 3520.0f, 3880.0f, 3700.0f, 200.0f, 292.0f, InnerWallThickness);
 	AddObservationGlassWallY(1600.0f, 3880.0f, 5100.0f);
 	AddWallSegment(FVector(1600.0f - 15.0f, 5100.0f, 0.0f), FVector(1600.0f + 15.0f, 7200.0f, CeilingZ));
 
@@ -774,11 +774,11 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	AddObservationGlassWallX(4900.0f, 2500.0f, 4300.0f);
 	// West wall (X=2500): Glass flanking an open 300cm central archway at Y=3700
 	AddObservationGlassWallY(2500.0f, 2500.0f, 3510.0f);
-	AddWallWithDoorwayY(2500.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 285.0f, InnerWallThickness);
+	AddWallWithDoorwayY(2500.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 295.0f, InnerWallThickness);
 	AddObservationGlassWallY(2500.0f, 3890.0f, 4900.0f);
 	// East wall (X=4300): Glass flanking an open 300cm central archway at Y=3700
 	AddObservationGlassWallY(4300.0f, 2500.0f, 3510.0f);
-	AddWallWithDoorwayY(4300.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 285.0f, InnerWallThickness);
+	AddWallWithDoorwayY(4300.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 295.0f, InnerWallThickness);
 	AddObservationGlassWallY(4300.0f, 3890.0f, 4900.0f);
 
 	// Central Specimen Pillar at (3400, 3700) holding Emergency Flare Box #1 on West face
@@ -786,18 +786,18 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	AddBoxInstance(HazardAccentInstances, FVector(3306.0f, 3606.0f, 185.0f), FVector(3494.0f, 3794.0f, 205.0f));
 
 	// North Side Lab Flanking Partition (Y=1300, X=[1600..5200]) with TWO 280cm open doorways at X=2250 & X=4550
-	AddWallWithDoorwayX(1300.0f, 1600.0f, 2850.0f, 2250.0f, 280.0f, 280.0f, InnerWallThickness);
+	AddWallWithDoorwayX(1300.0f, 1600.0f, 2850.0f, 2250.0f, 280.0f, 292.0f, InnerWallThickness);
 	AddObservationGlassWallX(1300.0f, 2850.0f, 3950.0f);
-	AddWallWithDoorwayX(1300.0f, 3950.0f, 5200.0f, 4550.0f, 280.0f, 280.0f, InnerWallThickness);
+	AddWallWithDoorwayX(1300.0f, 3950.0f, 5200.0f, 4550.0f, 280.0f, 292.0f, InnerWallThickness);
 
 	// South Side Lab Flanking Partition (Y=6100, X=[1600..5200]) with TWO 280cm open doorways at X=2250 & X=4550
-	AddWallWithDoorwayX(6100.0f, 1600.0f, 2850.0f, 2250.0f, 280.0f, 280.0f, InnerWallThickness);
+	AddWallWithDoorwayX(6100.0f, 1600.0f, 2850.0f, 2250.0f, 280.0f, 292.0f, InnerWallThickness);
 	AddObservationGlassWallX(6100.0f, 2850.0f, 3950.0f);
-	AddWallWithDoorwayX(6100.0f, 3950.0f, 5200.0f, 4550.0f, 280.0f, 280.0f, InnerWallThickness);
+	AddWallWithDoorwayX(6100.0f, 3950.0f, 5200.0f, 4550.0f, 280.0f, 292.0f, InnerWallThickness);
 
 	// Two Main Loop Choke-Point Bulkhead Partitions for APSSlamDoor #1 (North) and #2 (South)
-	AddWallWithDoorwayY(3400.0f, 1300.0f, 2500.0f, 1900.0f, 210.0f, 265.0f, InnerWallThickness);
-	AddWallWithDoorwayY(3400.0f, 4900.0f, 6100.0f, 5500.0f, 210.0f, 265.0f, InnerWallThickness);
+	AddWallWithDoorwayY(3400.0f, 1300.0f, 2500.0f, 1900.0f, 210.0f, 292.0f, InnerWallThickness);
+	AddWallWithDoorwayY(3400.0f, 4900.0f, 6100.0f, 5500.0f, 210.0f, 292.0f, InnerWallThickness);
 
 	// =========================================================================
 	// 4. ZONE 2 <-> ZONE 3 DIVIDING WALL (X = 5200, Y = [300..7200])
@@ -807,11 +807,11 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	//    - South Main crossing (Y=5500): Secondary MouseDragDoor #2
 	//    - South Side Lab crossing (Y=6650): Always-open 280cm archway
 	// =========================================================================
-	AddWallWithDoorwayY(5200.0f, 300.0f, 1300.0f, 800.0f, 280.0f, 285.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 1300.0f, 2500.0f, 1900.0f, 200.0f, 260.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 2500.0f, 4900.0f, 3700.0f, 300.0f, 290.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 4900.0f, 6100.0f, 5500.0f, 200.0f, 260.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 6100.0f, 7200.0f, 6650.0f, 280.0f, 285.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 300.0f, 1300.0f, 800.0f, 280.0f, 292.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 1300.0f, 2500.0f, 1900.0f, 200.0f, 292.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 2500.0f, 4900.0f, 3700.0f, 300.0f, 295.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 4900.0f, 6100.0f, 5500.0f, 200.0f, 292.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 6100.0f, 7200.0f, 6650.0f, 280.0f, 292.0f, InnerWallThickness);
 
 	// =========================================================================
 	// 5. ZONE 3: GENETICS, SERVER WING & DUAL MAINTENANCE CRAWLSPACES
@@ -828,11 +828,11 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 
 	// Genetics Lab Core (X=[5900..7900], Y=[2300..3750])
 	// - North wall (Y=2300): Secondary MouseDragDoor #3 at X=6900
-	AddWallWithDoorwayX(2300.0f, 5900.0f, 7900.0f, 6900.0f, 200.0f, 260.0f, InnerWallThickness);
+	AddWallWithDoorwayX(2300.0f, 5900.0f, 7900.0f, 6900.0f, 200.0f, 292.0f, InnerWallThickness);
 	// - West wall (X=5900): Always-open 280cm archway at Y=3025
-	AddWallWithDoorwayY(5900.0f, 2300.0f, 3750.0f, 3025.0f, 280.0f, 285.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5900.0f, 2300.0f, 3750.0f, 3025.0f, 280.0f, 292.0f, InnerWallThickness);
 	// - East wall (X=7900): Secondary MouseDragDoor #4 at Y=3025
-	AddWallWithDoorwayY(7900.0f, 2300.0f, 3750.0f, 3025.0f, 200.0f, 260.0f, InnerWallThickness);
+	AddWallWithDoorwayY(7900.0f, 2300.0f, 3750.0f, 3025.0f, 200.0f, 292.0f, InnerWallThickness);
 	// - South wall (Y=3750): Solid wall separating Genetics Core from Crawlspace #1
 	AddWallSegment(FVector(5900.0f, 3750.0f - 15.0f, 0.0f), FVector(7900.0f, 3750.0f + 15.0f, CeilingZ));
 
@@ -1125,7 +1125,7 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 	}
 
 	// 10. Indoraptor Predator (spawned in Zone 3 open Server Wing corridor so Zone 1 start is always safe)
-	SpawnSectorActor<APSRaptorCharacter>(FVector(7050.0f, 1950.0f, 100.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Indoraptor_Zone3"));
+	SpawnSectorActor<APSRaptorCharacter>(FVector(7050.0f, 1950.0f, 115.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Indoraptor_Zone3"));
 
 	// 11. Sector B Horror Audio Director (2D hum bed, Uneasy Silence ducking, pipe drip emitters)
 	SpawnSectorActor<APSAudioDirector>(FVector(4750.0f, 3750.0f, 360.0f), FRotator::ZeroRotator, TEXT("PS_AudioDirector"));
@@ -1133,7 +1133,7 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 
 void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 {
-	// 1. Locked Pitch-Dark Horror Exposure (Unbound PostProcessVolume so dark corridors NEVER wash out to beige!)
+	// 1. Moody Horror Exposure (Unbound PostProcessVolume: readable wrecked props & corridors without pitch-black washout)
 	if (APostProcessVolume* PPV = SpawnSectorActor<APostProcessVolume>(FVector(4750.0f, 3750.0f, 210.0f), FRotator::ZeroRotator, TEXT("PS_SectorB_HorrorPostProcess")))
 	{
 		PPV->bUnbound = true;
@@ -1144,27 +1144,27 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 		PP.bOverride_AutoExposureMethod = true;
 		PP.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
 		PP.bOverride_AutoExposureMinBrightness = true;
-		PP.AutoExposureMinBrightness = 0.25f;
+		PP.AutoExposureMinBrightness = -0.35f;
 		PP.bOverride_AutoExposureMaxBrightness = true;
 		PP.AutoExposureMaxBrightness = 0.65f;
 		PP.bOverride_AutoExposureBias = true;
-		PP.AutoExposureBias = -0.8f;
+		PP.AutoExposureBias = 0.25f;
 		PP.bOverride_VignetteIntensity = true;
-		PP.VignetteIntensity = 0.45f;
+		PP.VignetteIntensity = 0.35f;
 		PP.bOverride_ColorSaturation = true;
-		PP.ColorSaturation = FVector4(0.82f, 0.85f, 0.90f, 1.0f);
+		PP.ColorSaturation = FVector4(0.86f, 0.88f, 0.92f, 1.0f);
 	}
 
-	// 2. Deep Dark Slate-Blue Atmospheric Exponential Height Fog
+	// 2. Softened Dark Slate-Blue Atmospheric Exponential Height Fog (depth without blacking out at 5m)
 	if (AExponentialHeightFog* Fog = SpawnSectorActor<AExponentialHeightFog>(FVector(4750.0f, 3750.0f, 150.0f), FRotator::ZeroRotator, TEXT("PS_SectorB_DarkFog")))
 	{
 		if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
 		{
-			FogComp->SetFogDensity(0.045f);
+			FogComp->SetFogDensity(0.026f);
 			FogComp->SetFogHeightFalloff(0.14f);
-			FogComp->SetFogInscatteringColor(FLinearColor(0.008f, 0.012f, 0.018f, 1.0f));
-			FogComp->SetFogMaxOpacity(0.88f);
-			FogComp->SetStartDistance(220.0f);
+			FogComp->SetFogInscatteringColor(FLinearColor(0.015f, 0.022f, 0.032f, 1.0f));
+			FogComp->SetFogMaxOpacity(0.72f);
+			FogComp->SetStartDistance(300.0f);
 		}
 	}
 
@@ -1189,33 +1189,40 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 		}
 	};
 
-	// Sparse horror palette: NO bright white corridor floods! Players MUST rely on flares in dark corridors.
-	const FLinearColor DimEmergencyWhite(0.58f, 0.72f, 0.86f, 1.0f);
+	// Moody abandoned-lab palette: readable dim cold-white/amber corridor fills + prominent wet reflections, cyan tubes & red beacons.
+	const FLinearColor DimEmergencyWhite(0.66f, 0.78f, 0.90f, 1.0f);
 	const FLinearColor EmergencyRed(1.0f, 0.06f, 0.03f, 1.0f);
-	const FLinearColor DimAmber(1.0f, 0.48f, 0.10f, 1.0f);
-	const FLinearColor CryoCyan(0.14f, 0.86f, 0.80f, 1.0f);
+	const FLinearColor DimAmber(1.0f, 0.56f, 0.16f, 1.0f);
+	const FLinearColor CryoCyan(0.14f, 0.88f, 0.82f, 1.0f);
 
-	// Zone 1: Minimal vestibule worklight + faint security monitor glow + flickering red shutter warning beacon
-	SpawnLabLight(FVector(520.0f, 3700.0f, 345.0f), DimEmergencyWhite, 420.0f, 650.0f, false, TEXT("PS_Light_Z1_AirlockDim"));
-	SpawnLabLight(FVector(880.0f, 2450.0f, 235.0f), CryoCyan, 320.0f, 440.0f, false, TEXT("PS_Light_Z1_SecurityMonitors"), false);
-	SpawnLabLight(FVector(1510.0f, 3700.0f, 315.0f), EmergencyRed, 850.0f, 680.0f, true, TEXT("PS_Light_Z1_ShutterWarningBeacon"));
+	// Zone 1: Readable vestibule worklight + security monitor glow + flickering red shutter warning beacon
+	SpawnLabLight(FVector(580.0f, 3700.0f, 345.0f), DimEmergencyWhite, 1100.0f, 1150.0f, false, TEXT("PS_Light_Z1_AirlockDim"));
+	SpawnLabLight(FVector(880.0f, 2450.0f, 235.0f), CryoCyan, 480.0f, 620.0f, false, TEXT("PS_Light_Z1_SecurityMonitors"), false);
+	SpawnLabLight(FVector(1510.0f, 3700.0f, 315.0f), EmergencyRed, 1100.0f, 780.0f, true, TEXT("PS_Light_Z1_ShutterWarningBeacon"));
 
-	// Zone 2: Dark corridors; ONLY dim cyan intact specimen vats, flickering amber fault on 2 broken vats, and red slam beacons
-	SpawnLabLight(FVector(2900.0f, 2950.0f, 220.0f), CryoCyan, 780.0f, 520.0f, false, TEXT("PS_Light_Z2_CryoVat_NW"), false);
-	SpawnLabLight(FVector(3900.0f, 2950.0f, 165.0f), DimAmber, 420.0f, 400.0f, true, TEXT("PS_Light_Z2_CryoVat_NE_Breached"), false);
-	SpawnLabLight(FVector(2900.0f, 4450.0f, 165.0f), DimAmber, 420.0f, 400.0f, true, TEXT("PS_Light_Z2_CryoVat_SW_Breached"), false);
-	SpawnLabLight(FVector(3900.0f, 4450.0f, 220.0f), CryoCyan, 780.0f, 520.0f, false, TEXT("PS_Light_Z2_CryoVat_SE"), false);
-	SpawnLabLight(FVector(3400.0f, 1900.0f, 325.0f), EmergencyRed, 820.0f, 700.0f, true, TEXT("PS_Light_Z2_RedSlamNorth"));
-	SpawnLabLight(FVector(3400.0f, 5500.0f, 325.0f), EmergencyRed, 820.0f, 700.0f, true, TEXT("PS_Light_Z2_RedSlamSouth"));
+	// Zone 2: Cyan intact specimen vats, amber fault on breached vats, red slam beacons + balanced corridor fills
+	SpawnLabLight(FVector(2900.0f, 2950.0f, 220.0f), CryoCyan, 1150.0f, 740.0f, false, TEXT("PS_Light_Z2_CryoVat_NW"), false);
+	SpawnLabLight(FVector(3900.0f, 2950.0f, 165.0f), DimAmber, 680.0f, 580.0f, true, TEXT("PS_Light_Z2_CryoVat_NE_Breached"), false);
+	SpawnLabLight(FVector(2900.0f, 4450.0f, 165.0f), DimAmber, 680.0f, 580.0f, true, TEXT("PS_Light_Z2_CryoVat_SW_Breached"), false);
+	SpawnLabLight(FVector(3900.0f, 4450.0f, 220.0f), CryoCyan, 1150.0f, 740.0f, false, TEXT("PS_Light_Z2_CryoVat_SE"), false);
+	SpawnLabLight(FVector(3400.0f, 1900.0f, 325.0f), EmergencyRed, 1050.0f, 820.0f, true, TEXT("PS_Light_Z2_RedSlamNorth"));
+	SpawnLabLight(FVector(3400.0f, 5500.0f, 325.0f), EmergencyRed, 1050.0f, 820.0f, true, TEXT("PS_Light_Z2_RedSlamSouth"));
+	SpawnLabLight(FVector(2050.0f, 3700.0f, 345.0f), DimEmergencyWhite, 950.0f, 1250.0f, false, TEXT("PS_Light_Z2_WestPromenadeFill"), false);
+	SpawnLabLight(FVector(4750.0f, 3700.0f, 345.0f), DimEmergencyWhite, 950.0f, 1250.0f, false, TEXT("PS_Light_Z2_EastPromenadeFill"), false);
+	SpawnLabLight(FVector(3400.0f, 800.0f, 335.0f), DimAmber, 820.0f, 1150.0f, false, TEXT("PS_Light_Z2_NorthSideLabFill"), false);
+	SpawnLabLight(FVector(3400.0f, 6650.0f, 335.0f), DimAmber, 820.0f, 1150.0f, false, TEXT("PS_Light_Z2_SouthSideLabFill"), false);
 
-	// Zone 3: Pitch-dark server aisles & side vents; sparse flickering red beacons + faint broken server/console glow
-	SpawnLabLight(FVector(6300.0f, 1260.0f, 210.0f), DimAmber, 340.0f, 480.0f, false, TEXT("PS_Light_Z3_ServerFaultGlow"), false);
-	SpawnLabLight(FVector(8450.0f, 1200.0f, 340.0f), EmergencyRed, 820.0f, 740.0f, true, TEXT("PS_Light_Z3_RedMaintenanceNE"));
-	SpawnLabLight(FVector(6900.0f, 3025.0f, 295.0f), CryoCyan, 380.0f, 520.0f, false, TEXT("PS_Light_Z3_GeneticsConsoleGlow"), false);
-	SpawnLabLight(FVector(6900.0f, 4500.0f, 335.0f), EmergencyRed, 780.0f, 720.0f, true, TEXT("PS_Light_Z3_RedMaintenanceSouth"));
+	// Zone 3: Server aisles & genetics core fills + flickering red beacons + console glow
+	SpawnLabLight(FVector(6300.0f, 1260.0f, 260.0f), DimAmber, 920.0f, 1250.0f, false, TEXT("PS_Light_Z3_ServerFaultGlow"), false);
+	SpawnLabLight(FVector(7450.0f, 1950.0f, 340.0f), DimEmergencyWhite, 960.0f, 1250.0f, false, TEXT("PS_Light_Z3_ServerSouthAisleFill"), false);
+	SpawnLabLight(FVector(8450.0f, 1200.0f, 340.0f), EmergencyRed, 1050.0f, 860.0f, true, TEXT("PS_Light_Z3_RedMaintenanceNE"));
+	SpawnLabLight(FVector(6900.0f, 3025.0f, 315.0f), CryoCyan, 900.0f, 1050.0f, false, TEXT("PS_Light_Z3_GeneticsConsoleGlow"), false);
+	SpawnLabLight(FVector(6900.0f, 4500.0f, 335.0f), EmergencyRed, 980.0f, 860.0f, true, TEXT("PS_Light_Z3_RedMaintenanceSouth"));
+	SpawnLabLight(FVector(8260.0f, 3025.0f, 340.0f), DimEmergencyWhite, 860.0f, 1150.0f, false, TEXT("PS_Light_Z3_EastCatwalkFill"), false);
 
-	// Zone 4: Dramatic pulsing red extraction beacons flanking bulkhead + faint cold console pool
-	SpawnLabLight(FVector(8800.0f, 6100.0f, 310.0f), DimEmergencyWhite, 360.0f, 580.0f, false, TEXT("PS_Light_Z4_BulkheadConsoleDim"));
-	SpawnLabLight(FVector(8650.0f, 5450.0f, 325.0f), EmergencyRed, 1020.0f, 840.0f, true, TEXT("PS_Light_Z4_RedBeaconNorth"));
-	SpawnLabLight(FVector(8650.0f, 6750.0f, 325.0f), EmergencyRed, 1020.0f, 840.0f, true, TEXT("PS_Light_Z4_RedBeaconSouth"));
+	// Zone 4: Dramatic pulsing red extraction beacons flanking bulkhead + readable bay fill
+	SpawnLabLight(FVector(7400.0f, 6100.0f, 345.0f), DimEmergencyWhite, 960.0f, 1300.0f, false, TEXT("PS_Light_Z4_BayCenterFill"), false);
+	SpawnLabLight(FVector(8800.0f, 6100.0f, 310.0f), DimEmergencyWhite, 760.0f, 880.0f, false, TEXT("PS_Light_Z4_BulkheadConsoleDim"));
+	SpawnLabLight(FVector(8650.0f, 5450.0f, 325.0f), EmergencyRed, 1250.0f, 940.0f, true, TEXT("PS_Light_Z4_RedBeaconNorth"));
+	SpawnLabLight(FVector(8650.0f, 6750.0f, 325.0f), EmergencyRed, 1250.0f, 940.0f, true, TEXT("PS_Light_Z4_RedBeaconSouth"));
 }

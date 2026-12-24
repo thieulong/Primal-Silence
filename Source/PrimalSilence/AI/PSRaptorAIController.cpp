@@ -366,6 +366,16 @@ void APSRaptorAIController::HandleSightStimulus(AActor* Actor, const FAIStimulus
 		return;
 	}
 
+	if (Player->IsGhostModeInvisible())
+	{
+		bCurrentlySeesPlayer = false;
+		if (CurrentState == EPSRaptorState::Chase || CurrentState == EPSRaptorState::SuspiciousLockOn)
+		{
+			TransitionToState(EPSRaptorState::Patrol);
+		}
+		return;
+	}
+
 	TrackedPlayer = Player;
 
 	if (!Stimulus.WasSuccessfullySensed())
@@ -416,6 +426,19 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	if (!Stimulus.WasSuccessfullySensed())
 	{
 		return;
+	}
+
+	// Playtest Ghost Mode (F4): ignore all player-instigated noises while invisible.
+	if (const APSPlayerCharacter* ActivePlayer = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetWorld(), 0)))
+	{
+		if (ActivePlayer->IsGhostModeInvisible())
+		{
+			if (CurrentState == EPSRaptorState::Chase || CurrentState == EPSRaptorState::SuspiciousLockOn)
+			{
+				TransitionToState(EPSRaptorState::Patrol);
+			}
+			return;
+		}
 	}
 
 	const FName Tag = Stimulus.Tag;
@@ -558,6 +581,18 @@ void APSRaptorAIController::Tick(float DeltaTime)
 
 	if (AActor* Player = TrackedPlayer.Get())
 	{
+		if (const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Player))
+		{
+			if (PlayerChar->IsGhostModeInvisible())
+			{
+				bCurrentlySeesPlayer = false;
+				if (CurrentState == EPSRaptorState::Chase || CurrentState == EPSRaptorState::SuspiciousLockOn)
+				{
+					TransitionToState(EPSRaptorState::Patrol);
+				}
+			}
+		}
+
 		FPSPlayerStealthSnapshot Snapshot;
 		QueryPlayerStealth(Player, Snapshot);
 
@@ -911,6 +946,14 @@ bool APSRaptorAIController::EvaluateSightDetection(AActor* PlayerActor, const FP
 	if (!Raptor || !PlayerActor)
 	{
 		return false;
+	}
+
+	if (const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(PlayerActor))
+	{
+		if (PlayerChar->IsGhostModeInvisible())
+		{
+			return false;
+		}
 	}
 
 	// Hidden unseen players cannot be spotted from afar

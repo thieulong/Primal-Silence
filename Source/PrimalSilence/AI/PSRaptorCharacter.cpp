@@ -28,7 +28,7 @@ APSRaptorCharacter::APSRaptorCharacter()
 	AIControllerClass = APSRaptorAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
-	GetCapsuleComponent()->InitCapsuleSize(42.f, 82.f);
+	GetCapsuleComponent()->InitCapsuleSize(48.f, 105.f);
 
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
@@ -648,6 +648,14 @@ void APSRaptorCharacter::CheckCaptureOverlap()
 		return;
 	}
 
+	if (const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(PlayerPawn))
+	{
+		if (PlayerChar->IsGhostModeInvisible())
+		{
+			return;
+		}
+	}
+
 	const float Dist = FVector::Dist(GetActorLocation(), PlayerPawn->GetActorLocation());
 	if (Dist > CaptureRadius)
 	{
@@ -666,7 +674,7 @@ void APSRaptorCharacter::CheckCaptureOverlap()
 
 	// CRITICAL: Prevent biting through solid walls, closed shutters, or closed slam doors.
 	// Require a verified unobstructed visibility line-of-sight from the raptor's head to the player's chest.
-	const FVector CaptureTraceStart = GetActorLocation() + FVector(0.f, 0.f, 120.f);
+	const FVector CaptureTraceStart = GetActorLocation() + FVector(0.f, 0.f, 140.f);
 	const FVector CaptureTraceEnd = PlayerPawn->GetActorLocation() + FVector(0.f, 0.f, 35.f);
 	if (!UPSEQSHelper::HasLineOfSight(World, CaptureTraceStart, CaptureTraceEnd, this, PlayerPawn))
 	{
@@ -747,7 +755,7 @@ bool APSRaptorCharacter::HasLineOfSightToActor(const AActor* TargetActor) const
 
 	// Keep the trace origin safely inside the capsule so the Indoraptor's long snout never pokes past thin walls/doors.
 	const FVector EyePos = bHasIndoraptorMesh
-		? (GetActorLocation() + FVector(0.f, 0.f, 120.f))
+		? (GetActorLocation() + FVector(0.f, 0.f, 140.f))
 		: (HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f)));
 	const FVector TargetPos = TargetActor->GetActorLocation() + FVector(0.f, 0.f, 40.f);
 	const FVector ToTarget = TargetPos - EyePos;

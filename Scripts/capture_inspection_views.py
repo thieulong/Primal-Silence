@@ -373,16 +373,16 @@ def main():
             z1_loc,
             look_at_rotator(z1_loc, z1_target),
             fov=88.0,
-            exposure_bias=-0.65,
-            min_brightness=0.25,
+            exposure_bias=0.25,
+            min_brightness=-0.35,
             max_brightness=0.65,
             warmup_frames=5,
         )
 
         # -----------------------------------------------------------------
         # 3. 03_Zone2_SpecimenHub.png
-        #    Dark moody Specimen Hub showing intact + cracked/tilted
-        #    containment tubes, sparse red/cyan lighting, and Flare Box #1.
+        #    Moody Specimen Hub showing intact + cracked/tilted
+        #    containment tubes, wet concrete reflections, and Flare Box #1.
         # -----------------------------------------------------------------
         z2_loc = unreal.Vector(2600.0, 3700.0, 175.0)
         z2_target = unreal.Vector(3600.0, 3950.0, 130.0)
@@ -394,8 +394,8 @@ def main():
             z2_loc,
             look_at_rotator(z2_loc, z2_target),
             fov=92.0,
-            exposure_bias=-0.65,
-            min_brightness=0.25,
+            exposure_bias=0.25,
+            min_brightness=-0.35,
             max_brightness=0.65,
             warmup_frames=5,
         )
@@ -416,8 +416,8 @@ def main():
             z3_loc,
             look_at_rotator(z3_loc, z3_target),
             fov=90.0,
-            exposure_bias=-0.45,
-            min_brightness=0.25,
+            exposure_bias=0.25,
+            min_brightness=-0.35,
             max_brightness=0.65,
             warmup_frames=5,
         )
@@ -437,8 +437,8 @@ def main():
             z4_loc,
             look_at_rotator(z4_loc, z4_target),
             fov=82.0,
-            exposure_bias=-0.65,
-            min_brightness=0.25,
+            exposure_bias=0.25,
+            min_brightness=-0.35,
             max_brightness=0.65,
             warmup_frames=5,
         )
@@ -460,24 +460,24 @@ def main():
             r_fwd = unreal.Vector(-1.0, 0.0, 0.0)
             r_right = unreal.Vector(0.0, -1.0, 0.0)
 
-        # Full-body three-quarter front close-up along the open Zone 3 South Server Aisle
-        cam_loc = r_loc + (r_fwd * 490.0) + (r_right * 165.0) + unreal.Vector(0.0, 0.0, 50.0)
-        look_target = r_loc + (r_fwd * 45.0) + unreal.Vector(0.0, 0.0, 38.0)
+        # Full-body three-quarter front close-up along the open Zone 3 South Server Aisle (framed for ~2.5m tall Indoraptor)
+        cam_loc = r_loc + (r_fwd * 550.0) + (r_right * 185.0) + unreal.Vector(0.0, 0.0, 60.0)
+        look_target = r_loc + (r_fwd * 45.0) + unreal.Vector(0.0, 0.0, 55.0)
 
         raptor_fill = spawn_temp_point_light(
             world,
-            r_loc + (r_fwd * 280.0) + (r_right * 160.0) + unreal.Vector(0.0, 0.0, 175.0),
-            intensity=4.5,
-            radius=800.0,
-            color=(0.95, 0.93, 0.90),
+            r_loc + (r_fwd * 320.0) + (r_right * 170.0) + unreal.Vector(0.0, 0.0, 195.0),
+            intensity=1.2,
+            radius=850.0,
+            color=(0.88, 0.90, 0.94),
             cast_shadows=False,
         )
         raptor_rim = spawn_temp_point_light(
             world,
-            r_loc - (r_fwd * 150.0) - (r_right * 120.0) + unreal.Vector(0.0, 0.0, 190.0),
-            intensity=5.5,
-            radius=650.0,
-            color=(0.95, 0.28, 0.20),
+            r_loc - (r_fwd * 160.0) - (r_right * 120.0) + unreal.Vector(0.0, 0.0, 210.0),
+            intensity=2.4,
+            radius=700.0,
+            color=(0.95, 0.22, 0.16),
             cast_shadows=False,
         )
         try:
@@ -488,10 +488,10 @@ def main():
                 "06_Raptor_Closeup.png",
                 cam_loc,
                 look_at_rotator(cam_loc, look_target),
-                fov=54.0,
+                fov=56.0,
                 exposure_bias=0.15,
-                min_brightness=0.20,
-                max_brightness=1.20,
+                min_brightness=-0.35,
+                max_brightness=0.65,
                 warmup_frames=5,
             )
         finally:

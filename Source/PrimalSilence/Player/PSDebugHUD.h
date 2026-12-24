@@ -26,6 +26,7 @@ public:
 
 protected:
 	void DrawCrosshairAndPrompt();
+	void DrawGhostModeBanner();
 	void DrawMatchStateBanner(EPSMatchState MatchState);
 	void DrawCaptureFlash();
 	void DrawDebugOverlay();

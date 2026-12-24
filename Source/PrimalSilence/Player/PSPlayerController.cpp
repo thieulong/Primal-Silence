@@ -1,10 +1,13 @@
 #include "Player/PSPlayerController.h"
 #include "Player/PSDebugHUD.h"
+#include "Player/PSPlayerCharacter.h"
+#include "AI/PSRaptorAIController.h"
 #include "Core/PSGameMode.h"
 #include "Core/PSTypes.h"
 
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputAction.h"
@@ -49,10 +52,14 @@ void APSPlayerController::BuildControllerInputMappings()
 	ToggleDebugHUDAction = NewObject<UInputAction>(this, TEXT("IA_PSToggleDebugHUD"));
 	ToggleDebugHUDAction->ValueType = EInputActionValueType::Boolean;
 
+	ToggleGhostModeAction = NewObject<UInputAction>(this, TEXT("IA_PSToggleGhostMode"));
+	ToggleGhostModeAction->ValueType = EInputActionValueType::Boolean;
+
 	RestartRunAction = NewObject<UInputAction>(this, TEXT("IA_PSRestartRun"));
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::F3);
+	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::F4);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
 }
 
@@ -65,6 +72,7 @@ void APSPlayerController::SetupInputComponent()
 	if (UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
 	{
 		EnhancedInput->BindAction(ToggleDebugHUDAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleDebugHUD);
+		EnhancedInput->BindAction(ToggleGhostModeAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleGhostMode);
 		EnhancedInput->BindAction(RestartRunAction, ETriggerEvent::Started, this, &APSPlayerController::HandleRestartRun);
 	}
 }
@@ -74,6 +82,34 @@ void APSPlayerController::HandleToggleDebugHUD()
 	if (APSDebugHUD* DebugHUD = Cast<APSDebugHUD>(GetHUD()))
 	{
 		DebugHUD->ToggleDebugOverlay();
+	}
+}
+
+void APSPlayerController::HandleToggleGhostMode()
+{
+	APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetPawn());
+	if (!PlayerChar)
+	{
+		return;
+	}
+
+	PlayerChar->ToggleGhostMode();
+	const bool bNowGhost = PlayerChar->IsGhostModeInvisible();
+	UE_LOG(LogTemp, Log, TEXT("[Player] F4 Ghost Mode: %s"), bNowGhost ? TEXT("ENABLED (Invisible to Dinosaur)") : TEXT("DISABLED"));
+
+	if (bNowGhost && GetWorld())
+	{
+		for (TActorIterator<APSRaptorAIController> It(GetWorld()); It; ++It)
+		{
+			if (APSRaptorAIController* RaptorAI = *It)
+			{
+				const EPSRaptorState State = RaptorAI->GetCurrentState();
+				if (State == EPSRaptorState::Chase || State == EPSRaptorState::SuspiciousLockOn)
+				{
+					RaptorAI->TransitionToState(EPSRaptorState::Patrol);
+				}
+			}
+		}
 	}
 }
 
