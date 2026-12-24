@@ -1,5 +1,6 @@
 #include "Interactables/PSMouseDragDoor.h"
 #include "Core/PSAudioHelper.h"
+#include "Core/PSMaterialHelper.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/StaticMeshComponent.h"
@@ -43,24 +44,86 @@ APSMouseDragDoor::APSMouseDragDoor()
 	}
 }
 
+void APSMouseDragDoor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	if (UMaterialInterface* MetalMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
+	{
+		if (DoorPanelMesh)
+		{
+			DoorPanelMesh->SetMaterial(0, MetalMat);
+		}
+		if (FrameTopMesh)
+		{
+			FrameTopMesh->SetMaterial(0, MetalMat);
+		}
+	}
+
+	if (UMaterialInterface* HazardMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::HazardStripe))
+	{
+		if (JamBarMesh)
+		{
+			JamBarMesh->SetMaterial(0, HazardMat);
+		}
+	}
+}
+
 void APSMouseDragDoor::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInstanceDynamic* PanelMat = DoorPanelMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (DoorPanelMesh)
 	{
-		PanelMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.28f, 0.22f, 0.18f, 1.0f));
+		if (UMaterialInstanceDynamic* PanelMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.32f, 0.24f, 0.18f, 1.0f)))
+		{
+			DoorPanelMesh->SetMaterial(0, PanelMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* FrameMat = FrameTopMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (FrameTopMesh)
 	{
-		FrameMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.12f, 0.13f, 0.14f, 1.0f));
+		if (UMaterialInstanceDynamic* FrameMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.16f, 0.17f, 0.19f, 1.0f)))
+		{
+			FrameTopMesh->SetMaterial(0, FrameMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* JamMat = JamBarMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (JamBarMesh)
 	{
-		JamMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.65f, 0.12f, 0.08f, 1.0f));
+		if (UMaterialInstanceDynamic* JamMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::HazardStripe, FLinearColor(0.85f, 0.22f, 0.12f, 1.0f)))
+		{
+			JamBarMesh->SetMaterial(0, JamMat);
+		}
 	}
 
 	UpdateDoorVisuals();
+}
+
+void APSMouseDragDoor::EmitLatchClickNoise(AActor* Interactor)
+{
+	if (UWorld* World = GetWorld())
+	{
+		constexpr float LatchLoudness = 0.35f;
+		constexpr float LatchMaxRange = 700.0f;
+
+		UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), LatchLoudness, Interactor ? Interactor : this, LatchMaxRange, PSNoiseTags::DoorDrag);
+
+		APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor);
+		if (!PlayerChar)
+		{
+			PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+		}
+		if (PlayerChar)
+		{
+			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorDrag, LatchLoudness);
+		}
+
+		UPSAudioHelper::PlaySpatialSound(
+			World,
+			PSAudioPaths::SFX_Shutter_CreakSlow,
+			GetActorLocation(),
+			0.35f,
+			FMath::RandRange(0.96f, 1.04f));
+	}
 }
 
 void APSMouseDragDoor::OnInteract(AActor* Interactor)
@@ -96,11 +159,18 @@ void APSMouseDragDoor::OnInteract(AActor* Interactor)
 	}
 
 	bIsBeingDragged = true;
+	EmitLatchClickNoise(Interactor);
 }
 
 void APSMouseDragDoor::OnInteractRelease(AActor* Interactor)
 {
+	const bool bWasDragging = bIsBeingDragged;
 	bIsBeingDragged = false;
+
+	if (!bIsJammed && bWasDragging)
+	{
+		EmitLatchClickNoise(Interactor);
+	}
 }
 
 void APSMouseDragDoor::OnMouseDragDelta(AActor* Interactor, float DeltaX, float DeltaY)
@@ -163,18 +233,18 @@ void APSMouseDragDoor::OnMouseDragDelta(AActor* Interactor, float DeltaX, float 
 		{
 			LastNoiseEmitTime = Now;
 
-			float ReportedLoudness = 0.08f;
+			float ReportedLoudness = 0.35f;
 			if (DragSpeed >= QuietDeltaThreshold)
 			{
 				const float Alpha = FMath::Clamp((DragSpeed - QuietDeltaThreshold) / FMath::Max(0.1f, LoudDeltaThreshold - QuietDeltaThreshold), 0.0f, 1.0f);
-				ReportedLoudness = FMath::Lerp(0.25f, 1.0f, Alpha);
-				const float MaxRange = FMath::Lerp(700.0f, 2800.0f, Alpha);
+				ReportedLoudness = FMath::Lerp(0.35f, 1.0f, Alpha);
+				const float MaxRange = FMath::Lerp(850.0f, 3000.0f, Alpha);
 				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), ReportedLoudness, Interactor ? Interactor : this, MaxRange, PSNoiseTags::DoorDrag);
 			}
 			else
 			{
-				// Very slow, deliberate drag keeps acoustic signature minimal.
-				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), ReportedLoudness, Interactor ? Interactor : this, 300.0f, PSNoiseTags::DoorDrag);
+				// Slow, deliberate drag still emits audible nearby metallic scrape (850 cm).
+				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), ReportedLoudness, Interactor ? Interactor : this, 850.0f, PSNoiseTags::DoorDrag);
 			}
 
 			APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor);

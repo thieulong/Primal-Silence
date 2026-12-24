@@ -11,8 +11,8 @@ class UNavModifierComponent;
 class UStaticMesh;
 
 /**
- * Lightweight NavMesh exclusion actor placed over the Zone 3 maintenance crawlspace
- * so the Velociraptor AI never pathfinds into the low-ceiling player-only duct.
+ * Lightweight NavMesh exclusion actor placed over Zone 3 maintenance crawlspaces
+ * so the Indoraptor AI never pathfinds into low-ceiling player-only ducts.
  */
 UCLASS()
 class PRIMALSILENCE_API APSCrawlspaceNavBlocker : public AActor
@@ -33,8 +33,8 @@ protected:
 };
 
 /**
- * Procedural greybox & prop-rich world builder for Sector B: Specimen & Genetics Wing
- * (~80m x 65m, 8000x6500 cm, ceiling 420 cm, 4 zones, continuous multi-loop layout with zero long dead ends).
+ * Procedural PBR & wrecked-lab world builder for Sector B: Specimen & Genetics Wing
+ * (~95m x 75m, 9500x7500 cm, ceiling 420 cm, 4 zones, interconnected multi-loop layout with zero dead ends).
  *
  * Call BuildSectorBLayout() in Editor (via Details button or Python) to populate and save
  * L_SectorB_Greybox.umap, with a BeginPlay safety fallback if played unbuilt.
@@ -51,7 +51,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
-	/** Builds all Sector B architecture, props, lighting, fog, audio director, doors, interactables, waypoints, and Velociraptor. */
+	/** Builds all Sector B architecture, wrecked props, PBR materials, locked horror exposure, lighting, fog, audio director, doors, interactables, waypoints, and Indoraptor. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "PrimalSilence|SectorB")
 	void BuildSectorBLayout();
 
@@ -67,11 +67,12 @@ public:
 	bool bHasBuiltGeometry = false;
 
 protected:
-	void ApplyGreyboxMaterials();
+	void ApplyPBRMaterials();
 	void BuildArchitecture();
 	void BuildPropsAndDetails();
 	void BuildGameplayActors();
 	void BuildAtmosphereAndLighting();
+	void UpdateNavMeshBounds();
 
 	// Helper methods to place axis-aligned or oriented primitives in world coordinates.
 	void AddBoxInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& MinCorner, const FVector& MaxCorner);
@@ -83,12 +84,18 @@ protected:
 	void AddObservationGlassWallX(float WallY, float StartX, float EndX, float Thickness = 24.0f);
 	void AddObservationGlassWallY(float WallX, float StartY, float EndY, float Thickness = 24.0f);
 
-	// Prop builders
+	// Prop & wrecked-lab builders
 	void AddLabDesk(const FVector& CenterBottom, float YawDegrees);
+	void AddOverturnedLabTable(const FVector& CenterBottom, float YawDegrees);
 	void AddServerRack(const FVector& CenterBottom, float YawDegrees, bool bAmberLED = false);
+	void AddCollapsedServerRack(const FVector& CenterBottom, float YawDegrees, float TiltPitch = 28.0f, float TiltRoll = -52.0f);
 	void AddSpecimenCylinder(const FVector& CenterBottom, bool bBreached);
 	void AddCargoCrate(const FVector& CenterBottom, const FVector& Size, float YawDegrees = 0.0f);
 	void AddOverturnedCart(const FVector& CenterBottom, float YawDegrees);
+	void AddRubblePile(const FVector& CenterBottom, float Scale = 1.0f, float YawDegrees = 0.0f);
+	void AddBrokenHangingPipe(const FVector& TopAnchor, float DropLength, float TiltPitch = 14.0f, float TiltYaw = 25.0f, float Radius = 13.0f);
+	void AddFloorCableRun(const FVector& Start, const FVector& End, float Radius = 4.5f);
+	void AddEmergencyBeaconHousing(const FVector& Location);
 	void AddFloorHazardStripeX(float CenterY, float StartX, float EndX, float Width = 22.0f);
 	void AddFloorHazardStripeY(float CenterX, float StartY, float EndY, float Width = 22.0f);
 	void AddOverheadPipeX(float Y, float Z, float StartX, float EndX, float Radius = 14.0f);
@@ -111,10 +118,16 @@ protected:
 	TObjectPtr<UInstancedStaticMeshComponent> CeilingMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> RubbleInstances;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> TrimPillarInstances;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> GlassMullionInstances;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> ObservationGlassInstances;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> GlassCollisionInstances;
@@ -132,10 +145,16 @@ protected:
 	TObjectPtr<UInstancedStaticMeshComponent> SpecimenGlassInstances;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> GlassShardInstances;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> CyanScreenInstances;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> AmberScreenInstances;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> RedBeaconInstances;
 
 	UPROPERTY(VisibleAnywhere, Category = "PrimalSilence|SectorB")
 	TArray<TWeakObjectPtr<AActor>> SpawnedActors;

@@ -8,9 +8,12 @@
 #include "Components/PointLightComponent.h"
 #include "Core/PSAudioDirector.h"
 #include "Core/PSGameMode.h"
+#include "Core/PSMaterialHelper.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Interactables/PSBreakerTerminal.h"
 #include "Interactables/PSExtractionBulkhead.h"
@@ -21,12 +24,15 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NavAreas/NavArea_Null.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavModifierComponent.h"
 #include "NavigationSystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace SectorBConsts
 {
+	constexpr float MapSizeX = 9500.0f;
+	constexpr float MapSizeY = 7500.0f;
 	constexpr float CeilingZ = 420.0f;
 	constexpr float FloorThickness = 50.0f;
 	constexpr float CeilingThickness = 50.0f;
@@ -45,12 +51,12 @@ APSCrawlspaceNavBlocker::APSCrawlspaceNavBlocker()
 
 	NavExclusionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("NavExclusionBox"));
 	SetRootComponent(NavExclusionBox);
-	NavExclusionBox->SetBoxExtent(FVector(730.0f, 118.0f, 70.0f));
+	NavExclusionBox->SetBoxExtent(FVector(930.0f, 125.0f, 70.0f));
 	NavExclusionBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	NavExclusionBox->SetCanEverAffectNavigation(true);
 
 	NavModifier = CreateDefaultSubobject<UNavModifierComponent>(TEXT("NavModifier"));
-	NavModifier->FailsafeExtent = FVector(730.0f, 118.0f, 70.0f);
+	NavModifier->FailsafeExtent = FVector(930.0f, 125.0f, 70.0f);
 	NavModifier->SetAreaClass(UNavArea_Null::StaticClass());
 }
 
@@ -95,27 +101,38 @@ APSSectorBWorldBuilder::APSSectorBWorldBuilder()
 	CeilingMesh = SetupISM(TEXT("CeilingMesh"), false);
 	CeilingMesh->ComponentTags.Add(FName(TEXT("CeilingMesh")));
 
+	RubbleInstances = SetupISM(TEXT("RubbleInstances"), false);
 	TrimPillarInstances = SetupISM(TEXT("TrimPillarInstances"));
 	GlassMullionInstances = SetupISM(TEXT("GlassMullionInstances"));
+	ObservationGlassInstances = SetupISM(TEXT("ObservationGlassInstances"), false);
 	HazardAccentInstances = SetupISM(TEXT("HazardAccentInstances"), false);
 	HazardRedInstances = SetupISM(TEXT("HazardRedInstances"), false);
 	PipeCylinderInstances = SetupISM(TEXT("PipeCylinderInstances"), false);
 	SpecimenGlassInstances = SetupISM(TEXT("SpecimenGlassInstances"));
+	GlassShardInstances = SetupISM(TEXT("GlassShardInstances"), false);
 	CyanScreenInstances = SetupISM(TEXT("CyanScreenInstances"), false);
 	AmberScreenInstances = SetupISM(TEXT("AmberScreenInstances"), false);
+	RedBeaconInstances = SetupISM(TEXT("RedBeaconInstances"), false);
 
-	// Floor hazard stripes & ceiling pipes shouldn't snag movement/navigation.
+	// Decorative debris, glass shards, hazard stripes, and emissive accents never snag player or Indoraptor NavMesh.
+	RubbleInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ObservationGlassInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ObservationGlassInstances->SetCastShadow(false);
+	GlassShardInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GlassShardInstances->SetCastShadow(false);
 	HazardAccentInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HazardRedInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CyanScreenInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AmberScreenInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RedBeaconInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	GlassCollisionInstances = SetupISM(TEXT("GlassCollisionInstances"));
 	GlassCollisionInstances->SetVisibility(false);
+	GlassCollisionInstances->SetHiddenInGame(true);
 	GlassCollisionInstances->SetCastShadow(false);
 	GlassCollisionInstances->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GlassCollisionInstances->SetCollisionResponseToAllChannels(ECR_Block);
-	// Let player & Velociraptor sight lines pass cleanly through specimen & vestibule observation windows.
+	// Let player & Indoraptor sight lines pass cleanly through specimen & vestibule observation windows.
 	GlassCollisionInstances->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	GlassCollisionInstances->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
@@ -125,13 +142,17 @@ APSSectorBWorldBuilder::APSSectorBWorldBuilder()
 		WallInstances->SetStaticMesh(CubeMeshAsset.Object);
 		FloorInstances->SetStaticMesh(CubeMeshAsset.Object);
 		CeilingMesh->SetStaticMesh(CubeMeshAsset.Object);
+		RubbleInstances->SetStaticMesh(CubeMeshAsset.Object);
 		TrimPillarInstances->SetStaticMesh(CubeMeshAsset.Object);
 		GlassMullionInstances->SetStaticMesh(CubeMeshAsset.Object);
+		ObservationGlassInstances->SetStaticMesh(CubeMeshAsset.Object);
 		GlassCollisionInstances->SetStaticMesh(CubeMeshAsset.Object);
 		HazardAccentInstances->SetStaticMesh(CubeMeshAsset.Object);
 		HazardRedInstances->SetStaticMesh(CubeMeshAsset.Object);
+		GlassShardInstances->SetStaticMesh(CubeMeshAsset.Object);
 		CyanScreenInstances->SetStaticMesh(CubeMeshAsset.Object);
 		AmberScreenInstances->SetStaticMesh(CubeMeshAsset.Object);
+		RedBeaconInstances->SetStaticMesh(CubeMeshAsset.Object);
 	}
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMeshAsset(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -145,14 +166,14 @@ APSSectorBWorldBuilder::APSSectorBWorldBuilder()
 void APSSectorBWorldBuilder::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	ApplyGreyboxMaterials();
+	ApplyPBRMaterials();
 }
 
 void APSSectorBWorldBuilder::BeginPlay()
 {
 	Super::BeginPlay();
 
-	ApplyGreyboxMaterials();
+	ApplyPBRMaterials();
 
 	if (bAutoBuildOnBeginPlayIfEmpty && !bHasBuiltGeometry && WallInstances->GetInstanceCount() == 0)
 	{
@@ -173,7 +194,7 @@ void APSSectorBWorldBuilder::BeginPlay()
 	EmergencyLightBaseIntensities.Reset();
 	for (const TWeakObjectPtr<APointLight>& LightPtr : EmergencyRedLights)
 	{
-		float BaseIntensity = 900.0f;
+		float BaseIntensity = 800.0f;
 		if (APointLight* Light = LightPtr.Get())
 		{
 			if (UPointLightComponent* PLC = Cast<UPointLightComponent>(Light->GetLightComponent()))
@@ -205,44 +226,54 @@ void APSSectorBWorldBuilder::Tick(float DeltaTime)
 			continue;
 		}
 
-		const float BaseIntensity = EmergencyLightBaseIntensities.IsValidIndex(i) ? EmergencyLightBaseIntensities[i] : 900.0f;
-		const float Phase = FlickerElapsed * (3.2f + (i % 4) * 1.15f) + static_cast<float>(i) * 1.73f;
-		const float Wave = 0.78f + 0.16f * FMath::Sin(Phase) + 0.06f * FMath::Sin(Phase * 5.7f);
-		const float Dip = (FMath::Sin(Phase * 0.43f) > 0.94f) ? 0.32f : 1.0f;
+		const float BaseIntensity = EmergencyLightBaseIntensities.IsValidIndex(i) ? EmergencyLightBaseIntensities[i] : 800.0f;
+		const float Phase = FlickerElapsed * (3.1f + (i % 4) * 1.15f) + static_cast<float>(i) * 1.73f;
+		const float Wave = 0.76f + 0.17f * FMath::Sin(Phase) + 0.07f * FMath::Sin(Phase * 5.7f);
+		const float Dip = (FMath::Sin(Phase * 0.43f) > 0.92f) ? 0.28f : 1.0f;
 		PLC->SetIntensity(BaseIntensity * Wave * Dip);
 	}
 }
 
-void APSSectorBWorldBuilder::ApplyGreyboxMaterials()
+void APSSectorBWorldBuilder::ApplyPBRMaterials()
 {
-	auto ApplyColor = [](UInstancedStaticMeshComponent* Comp, const FLinearColor& Color)
+	auto ApplyMat = [this](UInstancedStaticMeshComponent* Comp, const TCHAR* AssetPath, const FLinearColor& Tint, float Emissive = 0.0f)
 	{
 		if (!Comp)
 		{
 			return;
 		}
-		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(0));
-		if (!MID)
+		if (UMaterialInstanceDynamic* MID = UPSMaterialHelper::CreateDynamicMaterial(this, AssetPath, Tint, Emissive))
 		{
-			MID = Comp->CreateAndSetMaterialInstanceDynamic(0);
-		}
-		if (MID)
-		{
-			MID->SetVectorParameterValue(TEXT("Color"), Color);
+			Comp->SetMaterial(0, MID);
 		}
 	};
 
-	ApplyColor(WallInstances, FLinearColor(0.085f, 0.095f, 0.105f, 1.0f));          // Dark lab concrete
-	ApplyColor(FloorInstances, FLinearColor(0.05f, 0.055f, 0.062f, 1.0f));          // Industrial slate floor
-	ApplyColor(CeilingMesh, FLinearColor(0.04f, 0.045f, 0.052f, 1.0f));             // Enclosed dark ceiling
-	ApplyColor(TrimPillarInstances, FLinearColor(0.14f, 0.16f, 0.18f, 1.0f));       // Gunmetal steel, desks, racks, crates
-	ApplyColor(GlassMullionInstances, FLinearColor(0.15f, 0.36f, 0.44f, 1.0f));     // Observation cyan-steel mullions
-	ApplyColor(HazardAccentInstances, FLinearColor(0.82f, 0.60f, 0.05f, 1.0f));     // Industrial yellow hazard stripes
-	ApplyColor(HazardRedInstances, FLinearColor(0.55f, 0.08f, 0.06f, 1.0f));        // Containment red warning trim
-	ApplyColor(PipeCylinderInstances, FLinearColor(0.17f, 0.19f, 0.22f, 1.0f));     // Overhead ductwork & metallic cylinder caps
-	ApplyColor(SpecimenGlassInstances, FLinearColor(0.14f, 0.62f, 0.56f, 1.0f));    // Illuminated cryo-specimen vat glass
-	ApplyColor(CyanScreenInstances, FLinearColor(0.15f, 0.85f, 0.95f, 1.0f));       // Emissive-style cyan security/server screens
-	ApplyColor(AmberScreenInstances, FLinearColor(0.95f, 0.55f, 0.08f, 1.0f));      // Amber warning monitor & LED strips
+	// Floor & Concrete Rubble -> WetConcrete
+	ApplyMat(FloorInstances, PSMaterialPaths::WetConcrete, FLinearColor(0.052f, 0.058f, 0.066f, 1.0f), 0.0f);
+	ApplyMat(RubbleInstances, PSMaterialPaths::WetConcrete, FLinearColor(0.072f, 0.076f, 0.082f, 1.0f), 0.0f);
+
+	// Walls & Ceiling -> DarkLabWall
+	ApplyMat(WallInstances, PSMaterialPaths::DarkLabWall, FLinearColor(0.072f, 0.080f, 0.088f, 1.0f), 0.0f);
+	ApplyMat(CeilingMesh, PSMaterialPaths::DarkLabWall, FLinearColor(0.042f, 0.048f, 0.056f, 1.0f), 0.0f);
+
+	// Rusted metal frames, desks, server racks, overturned carts, pipes, cables, crates, ribs -> RustedMetal
+	ApplyMat(TrimPillarInstances, PSMaterialPaths::RustedMetal, FLinearColor(0.14f, 0.12f, 0.11f, 1.0f), 0.0f);
+	ApplyMat(PipeCylinderInstances, PSMaterialPaths::RustedMetal, FLinearColor(0.15f, 0.13f, 0.12f, 1.0f), 0.0f);
+	ApplyMat(GlassMullionInstances, PSMaterialPaths::RustedMetal, FLinearColor(0.11f, 0.14f, 0.16f, 1.0f), 0.0f);
+
+	// Observation windows, containment cylinders, scattered glass shards -> ContainmentGlass
+	ApplyMat(ObservationGlassInstances, PSMaterialPaths::ContainmentGlass, FLinearColor(0.10f, 0.42f, 0.46f, 1.0f), 0.35f);
+	ApplyMat(SpecimenGlassInstances, PSMaterialPaths::ContainmentGlass, FLinearColor(0.12f, 0.58f, 0.54f, 1.0f), 1.4f);
+	ApplyMat(GlassShardInstances, PSMaterialPaths::ContainmentGlass, FLinearColor(0.14f, 0.60f, 0.56f, 1.0f), 0.6f);
+
+	// Hazard stripes & crawlspace framing -> HazardStripe
+	ApplyMat(HazardAccentInstances, PSMaterialPaths::HazardStripe, FLinearColor(0.76f, 0.54f, 0.05f, 1.0f), 0.0f);
+	ApplyMat(HazardRedInstances, PSMaterialPaths::HazardStripe, FLinearColor(0.55f, 0.08f, 0.05f, 1.0f), 0.0f);
+
+	// Monitor screens, LED strips, beacon housings -> EmissiveBeacon
+	ApplyMat(CyanScreenInstances, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.12f, 0.72f, 0.85f, 1.0f), 2.2f);
+	ApplyMat(AmberScreenInstances, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.95f, 0.48f, 0.06f, 1.0f), 2.5f);
+	ApplyMat(RedBeaconInstances, PSMaterialPaths::EmissiveBeacon, FLinearColor(1.0f, 0.07f, 0.03f, 1.0f), 4.8f);
 }
 
 void APSSectorBWorldBuilder::ClearSectorBLayout()
@@ -269,17 +300,52 @@ void APSSectorBWorldBuilder::ClearSectorBLayout()
 	ClearISM(WallInstances);
 	ClearISM(FloorInstances);
 	ClearISM(CeilingMesh);
+	ClearISM(RubbleInstances);
 	ClearISM(TrimPillarInstances);
 	ClearISM(GlassMullionInstances);
+	ClearISM(ObservationGlassInstances);
 	ClearISM(GlassCollisionInstances);
 	ClearISM(HazardAccentInstances);
 	ClearISM(HazardRedInstances);
 	ClearISM(PipeCylinderInstances);
 	ClearISM(SpecimenGlassInstances);
+	ClearISM(GlassShardInstances);
 	ClearISM(CyanScreenInstances);
 	ClearISM(AmberScreenInstances);
+	ClearISM(RedBeaconInstances);
 
 	bHasBuiltGeometry = false;
+}
+
+void APSSectorBWorldBuilder::UpdateNavMeshBounds()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const FVector TargetOrigin(4750.0f, 3750.0f, 220.0f);
+	const FVector TargetExtent(4950.0f, 3950.0f, 420.0f);
+
+	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+	{
+		ANavMeshBoundsVolume* NavVol = *It;
+		if (!NavVol)
+		{
+			continue;
+		}
+
+		NavVol->SetActorLocationAndRotation(TargetOrigin, FRotator::ZeroRotator);
+		// Standard UE brush cube is 200x200x200 cm (half-extent 100cm per 1.0 scale).
+		NavVol->SetActorScale3D(TargetExtent / 100.0f);
+
+		if (NavSys)
+		{
+			NavSys->OnNavigationBoundsUpdated(NavVol);
+		}
+	}
 }
 
 void APSSectorBWorldBuilder::BuildSectorBLayout()
@@ -293,7 +359,8 @@ void APSSectorBWorldBuilder::BuildSectorBLayout()
 	BuildPropsAndDetails();
 	BuildGameplayActors();
 	BuildAtmosphereAndLighting();
-	ApplyGreyboxMaterials();
+	ApplyPBRMaterials();
+	UpdateNavMeshBounds();
 
 	bHasBuiltGeometry = true;
 
@@ -305,10 +372,12 @@ void APSSectorBWorldBuilder::BuildSectorBLayout()
 		}
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("PSSectorBWorldBuilder: Built 80m x 65m Sector B (%d walls, %d trim/props, %d pipes, %d spawned actors)."),
+	UE_LOG(LogTemp, Log, TEXT("PSSectorBWorldBuilder: Built 95m x 75m wrecked Sector B (%d walls, %d trim/props, %d rubble, %d pipes, %d glass shards, %d spawned actors)."),
 		WallInstances ? WallInstances->GetInstanceCount() : 0,
 		TrimPillarInstances ? TrimPillarInstances->GetInstanceCount() : 0,
+		RubbleInstances ? RubbleInstances->GetInstanceCount() : 0,
 		PipeCylinderInstances ? PipeCylinderInstances->GetInstanceCount() : 0,
+		GlassShardInstances ? GlassShardInstances->GetInstanceCount() : 0,
 		SpawnedActors.Num());
 }
 
@@ -326,7 +395,6 @@ void APSSectorBWorldBuilder::AddBoxInstance(UInstancedStaticMeshComponent* Targe
 	}
 
 	const FVector Center = (MinCorner + MaxCorner) * 0.5f;
-	// /Engine/BasicShapes/Cube is 100x100x100 cm.
 	const FVector Scale = Size / 100.0f;
 	TargetISM->AddInstance(FTransform(FRotator::ZeroRotator, Center, Scale));
 }
@@ -346,7 +414,6 @@ void APSSectorBWorldBuilder::AddCylinderInstance(UInstancedStaticMeshComponent* 
 	{
 		return;
 	}
-	// /Engine/BasicShapes/Cylinder has diameter 100cm (radius 50cm) and height 100cm along local Z.
 	const FVector Scale(Radius / 50.0f, Radius / 50.0f, Height / 100.0f);
 	TargetISM->AddInstance(FTransform(Rotation, Center, Scale));
 }
@@ -370,9 +437,7 @@ void APSSectorBWorldBuilder::AddWallWithDoorwayX(float WallY, float StartX, floa
 	{
 		AddWallSegment(FVector(DoorMaxX, WallY - HalfT, 0.0f), FVector(EndX, WallY + HalfT, SectorBConsts::CeilingZ));
 	}
-	// Door lintel above opening
 	AddWallSegment(FVector(DoorMinX, WallY - HalfT, DoorHeight), FVector(DoorMaxX, WallY + HalfT, SectorBConsts::CeilingZ));
-	// Hazard stripe above lintel
 	AddBoxInstance(HazardRedInstances, FVector(DoorMinX, WallY - HalfT - 4.0f, DoorHeight + 8.0f), FVector(DoorMaxX, WallY + HalfT + 4.0f, DoorHeight + 24.0f));
 }
 
@@ -390,27 +455,26 @@ void APSSectorBWorldBuilder::AddWallWithDoorwayY(float WallX, float StartY, floa
 	{
 		AddWallSegment(FVector(WallX - HalfT, DoorMaxY, 0.0f), FVector(WallX + HalfT, EndY, SectorBConsts::CeilingZ));
 	}
-	// Door lintel above opening
 	AddWallSegment(FVector(WallX - HalfT, DoorMinY, DoorHeight), FVector(WallX + HalfT, DoorMaxY, SectorBConsts::CeilingZ));
-	// Hazard stripe above lintel
 	AddBoxInstance(HazardRedInstances, FVector(WallX - HalfT - 4.0f, DoorMinY, DoorHeight + 8.0f), FVector(WallX + HalfT + 4.0f, DoorMaxY, DoorHeight + 24.0f));
 }
 
 void APSSectorBWorldBuilder::AddObservationGlassWallX(float WallY, float StartX, float EndX, float Thickness)
 {
 	const float HalfT = Thickness * 0.5f;
-	// Solid waist-high base (0..100cm) and upper soffit (305..420cm)
 	AddWallSegment(FVector(StartX, WallY - HalfT, 0.0f), FVector(EndX, WallY + HalfT, 100.0f));
 	AddWallSegment(FVector(StartX, WallY - HalfT, 305.0f), FVector(EndX, WallY + HalfT, SectorBConsts::CeilingZ));
 
 	// Invisible glass collision pane (blocks Pawns/Physics, ignores Visibility/Camera so LOS works!)
 	AddBoxInstance(GlassCollisionInstances, FVector(StartX, WallY - 6.0f, 100.0f), FVector(EndX, WallY + 6.0f, 305.0f));
+	// Translucent PBR ContainmentGlass visual pane (no collision)
+	AddBoxInstance(ObservationGlassInstances, FVector(StartX, WallY - 3.0f, 104.0f), FVector(EndX, WallY + 3.0f, 301.0f));
 
-	// Cyan-tinted steel observation mullions every 250cm + top/bottom sills
+	// Rusted steel observation mullions every 260cm + top/bottom sills
 	AddBoxInstance(GlassMullionInstances, FVector(StartX, WallY - HalfT - 2.0f, 96.0f), FVector(EndX, WallY + HalfT + 2.0f, 108.0f));
 	AddBoxInstance(GlassMullionInstances, FVector(StartX, WallY - HalfT - 2.0f, 297.0f), FVector(EndX, WallY + HalfT + 2.0f, 309.0f));
 
-	for (float X = StartX; X <= EndX + 1.0f; X += 250.0f)
+	for (float X = StartX; X <= EndX + 1.0f; X += 260.0f)
 	{
 		const float ClampedX = FMath::Min(X, EndX);
 		AddBoxInstance(GlassMullionInstances, FVector(ClampedX - 8.0f, WallY - 10.0f, 100.0f), FVector(ClampedX + 8.0f, WallY + 10.0f, 305.0f));
@@ -420,18 +484,19 @@ void APSSectorBWorldBuilder::AddObservationGlassWallX(float WallY, float StartX,
 void APSSectorBWorldBuilder::AddObservationGlassWallY(float WallX, float StartY, float EndY, float Thickness)
 {
 	const float HalfT = Thickness * 0.5f;
-	// Solid waist-high base (0..100cm) and upper soffit (305..420cm)
 	AddWallSegment(FVector(WallX - HalfT, StartY, 0.0f), FVector(WallX + HalfT, EndY, 100.0f));
 	AddWallSegment(FVector(WallX - HalfT, StartY, 305.0f), FVector(WallX + HalfT, EndY, SectorBConsts::CeilingZ));
 
 	// Invisible glass collision pane (blocks Pawns/Physics, ignores Visibility/Camera so LOS works!)
 	AddBoxInstance(GlassCollisionInstances, FVector(WallX - 6.0f, StartY, 100.0f), FVector(WallX + 6.0f, EndY, 305.0f));
+	// Translucent PBR ContainmentGlass visual pane (no collision)
+	AddBoxInstance(ObservationGlassInstances, FVector(WallX - 3.0f, StartY, 104.0f), FVector(WallX + 3.0f, EndY, 301.0f));
 
-	// Cyan-tinted steel observation mullions every 240cm + top/bottom sills
+	// Rusted steel observation mullions every 260cm + top/bottom sills
 	AddBoxInstance(GlassMullionInstances, FVector(WallX - HalfT - 2.0f, StartY, 96.0f), FVector(WallX + HalfT + 2.0f, EndY, 108.0f));
 	AddBoxInstance(GlassMullionInstances, FVector(WallX - HalfT - 2.0f, StartY, 297.0f), FVector(WallX + HalfT + 2.0f, EndY, 309.0f));
 
-	for (float Y = StartY; Y <= EndY + 1.0f; Y += 240.0f)
+	for (float Y = StartY; Y <= EndY + 1.0f; Y += 260.0f)
 	{
 		const float ClampedY = FMath::Min(Y, EndY);
 		AddBoxInstance(GlassMullionInstances, FVector(WallX - 10.0f, ClampedY - 8.0f, 100.0f), FVector(WallX + 10.0f, ClampedY + 8.0f, 305.0f));
@@ -440,19 +505,16 @@ void APSSectorBWorldBuilder::AddObservationGlassWallY(float WallX, float StartY,
 
 void APSSectorBWorldBuilder::AddLabDesk(const FVector& CenterBottom, float YawDegrees)
 {
-	// 230cm wide x 110cm deep x 112cm clear underside height (crouched player fits easily underneath)
 	const bool bRotated = FMath::Abs(FMath::Fmod(YawDegrees, 180.0f)) > 45.0f;
 	const float HalfX = bRotated ? 55.0f : 115.0f;
 	const float HalfY = bRotated ? 115.0f : 55.0f;
 	const float TopMinZ = 112.0f;
 	const float TopMaxZ = 124.0f;
 
-	// Tabletop
 	AddBoxInstance(TrimPillarInstances,
 		FVector(CenterBottom.X - HalfX, CenterBottom.Y - HalfY, TopMinZ),
 		FVector(CenterBottom.X + HalfX, CenterBottom.Y + HalfY, TopMaxZ));
 
-	// Corner legs
 	const float LegSize = 14.0f;
 	const float OffX = HalfX - LegSize;
 	const float OffY = HalfY - LegSize;
@@ -461,18 +523,41 @@ void APSSectorBWorldBuilder::AddLabDesk(const FVector& CenterBottom, float YawDe
 	AddBoxInstance(TrimPillarInstances, FVector(CenterBottom.X - OffX - LegSize, CenterBottom.Y + OffY, 0.0f), FVector(CenterBottom.X - OffX, CenterBottom.Y + OffY + LegSize, TopMinZ));
 	AddBoxInstance(TrimPillarInstances, FVector(CenterBottom.X + OffX, CenterBottom.Y + OffY, 0.0f), FVector(CenterBottom.X + OffX + LegSize, CenterBottom.Y + OffY + LegSize, TopMinZ));
 
-	// Small lab monitor prop on top of the desk
-	AddBoxInstance(TrimPillarInstances,
-		FVector(CenterBottom.X - 24.0f, CenterBottom.Y - 12.0f, TopMaxZ),
-		FVector(CenterBottom.X + 24.0f, CenterBottom.Y + 12.0f, TopMaxZ + 38.0f));
-	AddBoxInstance(CyanScreenInstances,
-		FVector(CenterBottom.X - 20.0f, CenterBottom.Y - 14.0f, TopMaxZ + 6.0f),
-		FVector(CenterBottom.X + 20.0f, CenterBottom.Y + 14.0f, TopMaxZ + 34.0f));
+	// Slightly askew broken lab monitor on top of the desk
+	AddRotatedBoxInstance(TrimPillarInstances,
+		FVector(CenterBottom.X + 12.0f, CenterBottom.Y, TopMaxZ + 19.0f),
+		FVector(46.0f, 22.0f, 36.0f),
+		FRotator(0.0f, YawDegrees + 14.0f, -6.0f));
+	AddRotatedBoxInstance(CyanScreenInstances,
+		FVector(CenterBottom.X + 12.0f, CenterBottom.Y, TopMaxZ + 20.0f),
+		FVector(40.0f, 25.0f, 28.0f),
+		FRotator(0.0f, YawDegrees + 14.0f, -6.0f));
+}
+
+void APSSectorBWorldBuilder::AddOverturnedLabTable(const FVector& CenterBottom, float YawDegrees)
+{
+	// Knocked-over steel lab table on its side for wrecked silhouette & crouch cover
+	AddRotatedBoxInstance(TrimPillarInstances,
+		CenterBottom + FVector(0.0f, 0.0f, 52.0f),
+		FVector(190.0f, 95.0f, 14.0f),
+		FRotator(10.0f, YawDegrees, 78.0f));
+	AddRotatedBoxInstance(TrimPillarInstances,
+		CenterBottom + FVector(-48.0f, 24.0f, 36.0f),
+		FVector(14.0f, 14.0f, 96.0f),
+		FRotator(10.0f, YawDegrees, -12.0f));
+	AddRotatedBoxInstance(TrimPillarInstances,
+		CenterBottom + FVector(48.0f, 24.0f, 36.0f),
+		FVector(14.0f, 14.0f, 96.0f),
+		FRotator(10.0f, YawDegrees, -12.0f));
+	// Fallen cracked monitor beside overturned table
+	AddRotatedBoxInstance(AmberScreenInstances,
+		CenterBottom + FVector(65.0f, -45.0f, 12.0f),
+		FVector(36.0f, 28.0f, 14.0f),
+		FRotator(8.0f, YawDegrees + 38.0f, 12.0f));
 }
 
 void APSSectorBWorldBuilder::AddServerRack(const FVector& CenterBottom, float YawDegrees, bool bAmberLED)
 {
-	// 180cm wide x 100cm deep x 225cm tall industrial server cabinet
 	const bool bRotated = FMath::Abs(FMath::Fmod(YawDegrees, 180.0f)) > 45.0f;
 	const float HalfX = bRotated ? 50.0f : 90.0f;
 	const float HalfY = bRotated ? 90.0f : 50.0f;
@@ -481,7 +566,6 @@ void APSSectorBWorldBuilder::AddServerRack(const FVector& CenterBottom, float Ya
 		FVector(CenterBottom.X - HalfX, CenterBottom.Y - HalfY, 0.0f),
 		FVector(CenterBottom.X + HalfX, CenterBottom.Y + HalfY, 225.0f));
 
-	// Blinking-style LED status strips on both long faces
 	UInstancedStaticMeshComponent* LEDTarget = bAmberLED ? AmberScreenInstances.Get() : CyanScreenInstances.Get();
 	for (int32 Slot = 0; Slot < 3; ++Slot)
 	{
@@ -501,11 +585,26 @@ void APSSectorBWorldBuilder::AddServerRack(const FVector& CenterBottom, float Ya
 	}
 }
 
+void APSSectorBWorldBuilder::AddCollapsedServerRack(const FVector& CenterBottom, float YawDegrees, float TiltPitch, float TiltRoll)
+{
+	// Heavy toppled/leaning server cabinet resting at a dramatic angle
+	AddRotatedBoxInstance(TrimPillarInstances,
+		CenterBottom + FVector(0.0f, 0.0f, 88.0f),
+		FVector(175.0f, 96.0f, 215.0f),
+		FRotator(TiltPitch, YawDegrees, TiltRoll));
+	// Faulty amber LED strip still glowing on the tilted rack
+	AddRotatedBoxInstance(AmberScreenInstances,
+		CenterBottom + FVector(0.0f, 0.0f, 94.0f),
+		FVector(135.0f, 102.0f, 8.0f),
+		FRotator(TiltPitch, YawDegrees, TiltRoll));
+	// Scattered concrete & metal debris around collapsed rack base
+	AddRubblePile(CenterBottom + FVector(65.0f, 55.0f, 0.0f), 0.85f, YawDegrees + 22.0f);
+}
+
 void APSSectorBWorldBuilder::AddSpecimenCylinder(const FVector& CenterBottom, bool bBreached)
 {
 	// Heavy metallic base pedestal (Z = 0..55, radius 85cm)
 	AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 27.5f), 85.0f, 55.0f);
-	// Hazard collar ring around base
 	AddBoxInstance(HazardAccentInstances,
 		CenterBottom + FVector(-88.0f, -88.0f, 44.0f),
 		CenterBottom + FVector(88.0f, 88.0f, 54.0f));
@@ -514,22 +613,22 @@ void APSSectorBWorldBuilder::AddSpecimenCylinder(const FVector& CenterBottom, bo
 	{
 		// Intact tall illuminated glass containment vat (Z = 55..335, radius 68cm)
 		AddCylinderInstance(SpecimenGlassInstances, CenterBottom + FVector(0.0f, 0.0f, 195.0f), 68.0f, 280.0f);
-		// Upper metallic cap + ceiling cryo-feed conduit (Z = 335..420)
 		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 360.0f), 86.0f, 50.0f);
 		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 400.0f), 32.0f, 40.0f);
 	}
 	else
 	{
-		// Breached & empty specimen cylinder: jagged lower glass rim, tilted cap & debris on floor!
-		AddCylinderInstance(SpecimenGlassInstances, CenterBottom + FVector(0.0f, 0.0f, 75.0f), 68.0f, 40.0f);
-		// Hanging ceiling cryo-feed pipe
-		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 390.0f), 32.0f, 60.0f);
-		// Heavy top cap knocked onto the floor and tilted at an angle
-		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(-125.0f, 95.0f, 36.0f), 82.0f, 42.0f, FRotator(22.0f, 35.0f, -18.0f));
-		// Shattered cyan glass shard debris around base
-		AddRotatedBoxInstance(SpecimenGlassInstances, CenterBottom + FVector(-95.0f, -45.0f, 6.0f), FVector(48.0f, 32.0f, 8.0f), FRotator(4.0f, 28.0f, 6.0f));
-		AddRotatedBoxInstance(SpecimenGlassInstances, CenterBottom + FVector(85.0f, 70.0f, 6.0f), FVector(56.0f, 28.0f, 8.0f), FRotator(-5.0f, -42.0f, 3.0f));
-		AddRotatedBoxInstance(SpecimenGlassInstances, CenterBottom + FVector(-40.0f, 115.0f, 6.0f), FVector(42.0f, 26.0f, 8.0f), FRotator(3.0f, 65.0f, -4.0f));
+		// Breached & tilted specimen cylinder: cracked leaning glass stub, torn ceiling conduit, fallen cap & jagged floor shards!
+		AddCylinderInstance(SpecimenGlassInstances, CenterBottom + FVector(6.0f, -4.0f, 92.0f), 68.0f, 82.0f, FRotator(11.0f, 24.0f, -9.0f));
+		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 385.0f), 30.0f, 75.0f, FRotator(14.0f, -20.0f, 8.0f));
+		// Knocked-off heavy top cap tilted on the floor beside the pedestal
+		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(-128.0f, 96.0f, 34.0f), 80.0f, 42.0f, FRotator(24.0f, 38.0f, -20.0f));
+		// Jagged glass shards scattered on the wet concrete floor (NoCollision)
+		AddRotatedBoxInstance(GlassShardInstances, CenterBottom + FVector(-102.0f, -48.0f, 4.0f), FVector(52.0f, 28.0f, 5.0f), FRotator(3.0f, 26.0f, 5.0f));
+		AddRotatedBoxInstance(GlassShardInstances, CenterBottom + FVector(92.0f, 74.0f, 4.0f), FVector(60.0f, 24.0f, 5.0f), FRotator(-4.0f, -42.0f, 3.0f));
+		AddRotatedBoxInstance(GlassShardInstances, CenterBottom + FVector(-44.0f, 122.0f, 4.0f), FVector(46.0f, 22.0f, 5.0f), FRotator(2.0f, 68.0f, -4.0f));
+		AddRotatedBoxInstance(GlassShardInstances, CenterBottom + FVector(110.0f, -62.0f, 4.0f), FVector(38.0f, 18.0f, 5.0f), FRotator(-3.0f, 15.0f, 4.0f));
+		AddRotatedBoxInstance(GlassShardInstances, CenterBottom + FVector(-135.0f, 22.0f, 4.0f), FVector(34.0f, 20.0f, 5.0f), FRotator(4.0f, -72.0f, -2.0f));
 	}
 }
 
@@ -537,7 +636,6 @@ void APSSectorBWorldBuilder::AddCargoCrate(const FVector& CenterBottom, const FV
 {
 	const FVector Center = CenterBottom + FVector(0.0f, 0.0f, Size.Z * 0.5f);
 	AddRotatedBoxInstance(TrimPillarInstances, Center, Size, FRotator(0.0f, YawDegrees, 0.0f));
-	// Yellow hazard band near top of crate
 	AddRotatedBoxInstance(HazardAccentInstances,
 		CenterBottom + FVector(0.0f, 0.0f, Size.Z - 18.0f),
 		FVector(Size.X + 4.0f, Size.Y + 4.0f, 12.0f),
@@ -546,7 +644,6 @@ void APSSectorBWorldBuilder::AddCargoCrate(const FVector& CenterBottom, const FV
 
 void APSSectorBWorldBuilder::AddOverturnedCart(const FVector& CenterBottom, float YawDegrees)
 {
-	// Tipped metallic lab supply cart providing waist-high cover
 	AddRotatedBoxInstance(TrimPillarInstances,
 		CenterBottom + FVector(0.0f, 0.0f, 45.0f),
 		FVector(140.0f, 80.0f, 76.0f),
@@ -555,6 +652,51 @@ void APSSectorBWorldBuilder::AddOverturnedCart(const FVector& CenterBottom, floa
 		CenterBottom + FVector(28.0f, -15.0f, 14.0f),
 		FVector(42.0f, 32.0f, 24.0f),
 		FRotator(0.0f, YawDegrees + 32.0f, 0.0f));
+}
+
+void APSSectorBWorldBuilder::AddRubblePile(const FVector& CenterBottom, float Scale, float YawDegrees)
+{
+	// Multi-chunk jagged concrete rubble cluster (NoCollision so NavMesh stays 100% clean)
+	AddRotatedBoxInstance(RubbleInstances,
+		CenterBottom + FVector(0.0f, 0.0f, 14.0f * Scale),
+		FVector(68.0f, 52.0f, 28.0f) * Scale,
+		FRotator(12.0f, YawDegrees, -9.0f));
+	AddRotatedBoxInstance(RubbleInstances,
+		CenterBottom + FVector(42.0f * Scale, -26.0f * Scale, 10.0f * Scale),
+		FVector(46.0f, 38.0f, 20.0f) * Scale,
+		FRotator(-14.0f, YawDegrees + 36.0f, 15.0f));
+	AddRotatedBoxInstance(RubbleInstances,
+		CenterBottom + FVector(-38.0f * Scale, 30.0f * Scale, 8.0f * Scale),
+		FVector(38.0f, 32.0f, 16.0f) * Scale,
+		FRotator(18.0f, YawDegrees - 48.0f, 11.0f));
+}
+
+void APSSectorBWorldBuilder::AddBrokenHangingPipe(const FVector& TopAnchor, float DropLength, float TiltPitch, float TiltYaw, float Radius)
+{
+	// Pipe torn loose from the ceiling dangling down into the corridor upper volume
+	const FRotator Rot(TiltPitch, TiltYaw, 0.0f);
+	const FVector DownDir = Rot.RotateVector(FVector(0.0f, 0.0f, -1.0f));
+	const FVector Center = TopAnchor + DownDir * (DropLength * 0.5f);
+	AddCylinderInstance(PipeCylinderInstances, Center, Radius, DropLength, Rot);
+}
+
+void APSSectorBWorldBuilder::AddFloorCableRun(const FVector& Start, const FVector& End, float Radius)
+{
+	const FVector Delta = End - Start;
+	const float Len = Delta.Size();
+	if (Len <= 5.0f)
+	{
+		return;
+	}
+	const FVector Center = (Start + End) * 0.5f + FVector(0.0f, 0.0f, Radius);
+	const FQuat AlignZ = FQuat::FindBetweenVectors(FVector::UpVector, Delta.GetSafeNormal());
+	AddCylinderInstance(PipeCylinderInstances, Center, Radius, Len, AlignZ.Rotator());
+}
+
+void APSSectorBWorldBuilder::AddEmergencyBeaconHousing(const FVector& Location)
+{
+	AddBoxInstance(TrimPillarInstances, Location + FVector(-14.0f, -14.0f, 8.0f), Location + FVector(14.0f, 14.0f, 22.0f));
+	AddBoxInstance(RedBeaconInstances, Location + FVector(-10.0f, -10.0f, -6.0f), Location + FVector(10.0f, 10.0f, 8.0f));
 }
 
 void APSSectorBWorldBuilder::AddFloorHazardStripeX(float CenterY, float StartX, float EndX, float Width)
@@ -576,7 +718,6 @@ void APSSectorBWorldBuilder::AddOverheadPipeX(float Y, float Z, float StartX, fl
 	{
 		return;
 	}
-	// Cylinder local Z aligned along World X -> Pitch = 90 deg
 	AddCylinderInstance(PipeCylinderInstances, FVector((StartX + EndX) * 0.5f, Y, Z), Radius, Len, FRotator(90.0f, 0.0f, 0.0f));
 }
 
@@ -587,7 +728,6 @@ void APSSectorBWorldBuilder::AddOverheadPipeY(float X, float Z, float StartY, fl
 	{
 		return;
 	}
-	// Cylinder local Z aligned along World Y -> Roll = 90 deg
 	AddCylinderInstance(PipeCylinderInstances, FVector(X, (StartY + EndY) * 0.5f, Z), Radius, Len, FRotator(0.0f, 0.0f, 90.0f));
 }
 
@@ -596,117 +736,135 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	using namespace SectorBConsts;
 
 	// =========================================================================
-	// 1. MASTER FLOOR & SEPARATE ENCLOSED CEILING (80m x 65m = 8000 x 6500 cm)
+	// 1. MASTER FLOOR & SEPARATE ENCLOSED CEILING (95m x 75m = 9500 x 7500 cm)
 	//    CeilingMesh is separate & tagged "CeilingMesh" for top-down map captures.
 	// =========================================================================
-	AddBoxInstance(FloorInstances, FVector(-50.0f, -50.0f, -FloorThickness), FVector(8100.0f, 6550.0f, 0.0f));
-	AddBoxInstance(CeilingMesh, FVector(-50.0f, -50.0f, CeilingZ), FVector(8100.0f, 6550.0f, CeilingZ + CeilingThickness));
+	AddBoxInstance(FloorInstances, FVector(-50.0f, -50.0f, -FloorThickness), FVector(MapSizeX + 50.0f, MapSizeY + 50.0f, 0.0f));
+	AddBoxInstance(CeilingMesh, FVector(-50.0f, -50.0f, CeilingZ), FVector(MapSizeX + 50.0f, MapSizeY + 50.0f, CeilingZ + CeilingThickness));
 
 	// =========================================================================
-	// 2. ZONE 1: INTAKE AIRLOCK & SECURITY VESTIBULE (West, X=[0..1500], Y=[1800..4400])
+	// 2. ZONE 1: INTAKE AIRLOCK & SECURITY VESTIBULE (West, X=[0..1600], Y=[2200..5200])
 	// =========================================================================
-	AddWallSegment(FVector(0.0f, 1800.0f, 0.0f), FVector(OuterWallThickness, 4400.0f, CeilingZ));                       // West back wall
-	AddWallSegment(FVector(0.0f, 1800.0f - OuterWallThickness, 0.0f), FVector(1500.0f, 1800.0f, CeilingZ));            // North airlock wall
-	AddWallSegment(FVector(0.0f, 4400.0f, 0.0f), FVector(1500.0f, 4400.0f + OuterWallThickness, CeilingZ));            // South airlock wall
+	AddWallSegment(FVector(0.0f, 2200.0f, 0.0f), FVector(OuterWallThickness, 5200.0f, CeilingZ));
+	AddWallSegment(FVector(0.0f, 2200.0f - OuterWallThickness, 0.0f), FVector(1600.0f, 2200.0f, CeilingZ));
+	AddWallSegment(FVector(0.0f, 5200.0f, 0.0f), FVector(1600.0f, 5200.0f + OuterWallThickness, CeilingZ));
 
-	// Zone 1 -> Zone 2 East boundary wall at X=1500 (also forms Zone 2's West perimeter Y=[400..6100]):
-	// - Y=[400..1880]: Solid West wall of Zone 2 North
-	// - Y=[1880..2920]: CLEAR GLASS VIEWPORT WALL looking straight into Zone 2 Specimen Hub!
-	// - Y=[2920..3280]: Intake Shutter Doorway centered at Y=3100 (width 200cm, height 260cm)
-	// - Y=[3280..4320]: Secondary Glass Viewport Wall on South side of shutter
-	// - Y=[4320..6100]: Solid West wall of Zone 2 South
-	AddWallSegment(FVector(1500.0f - 15.0f, 400.0f, 0.0f), FVector(1500.0f + 15.0f, 1880.0f, CeilingZ));
-	AddObservationGlassWallY(1500.0f, 1880.0f, 2920.0f);
-	AddWallWithDoorwayY(1500.0f, 2920.0f, 3280.0f, 3100.0f, 200.0f, 260.0f, InnerWallThickness);
-	AddObservationGlassWallY(1500.0f, 3280.0f, 4320.0f);
-	AddWallSegment(FVector(1500.0f - 15.0f, 4320.0f, 0.0f), FVector(1500.0f + 15.0f, 6100.0f, CeilingZ));
+	// Zone 1 -> Zone 2 East boundary wall at X=1600 (also Zone 2's West perimeter Y=[300..7200]):
+	// - Y=[300..2300]: Solid West wall of Zone 2 North Side Lab
+	// - Y=[2300..3520]: Observation Glass Viewport looking into Zone 2 Specimen Hub
+	// - Y=[3520..3880]: Intake Shutter Doorway centered at Y=3700 (width 200cm, height 260cm)
+	// - Y=[3880..5100]: Secondary Observation Glass Viewport
+	// - Y=[5100..7200]: Solid West wall of Zone 2 South Side Lab
+	AddWallSegment(FVector(1600.0f - 15.0f, 300.0f, 0.0f), FVector(1600.0f + 15.0f, 2300.0f, CeilingZ));
+	AddObservationGlassWallY(1600.0f, 2300.0f, 3520.0f);
+	AddWallWithDoorwayY(1600.0f, 3520.0f, 3880.0f, 3700.0f, 200.0f, 260.0f, InnerWallThickness);
+	AddObservationGlassWallY(1600.0f, 3880.0f, 5100.0f);
+	AddWallSegment(FVector(1600.0f - 15.0f, 5100.0f, 0.0f), FVector(1600.0f + 15.0f, 7200.0f, CeilingZ));
 
 	// =========================================================================
-	// 3. ZONE 2: CRYO-SPECIMEN OBSERVATION HUB (Center, X=[1500..4600], Y=[400..6100])
+	// 3. ZONE 2: CRYO-SPECIMEN OBSERVATION HUB + NORTH/SOUTH SIDE LABS
+	//    X=[1600..5200], Y=[300..7200]
 	// =========================================================================
-	// Outer North & South perimeter walls of Zone 2
-	AddWallSegment(FVector(1500.0f, 400.0f - OuterWallThickness, 0.0f), FVector(4600.0f, 400.0f, CeilingZ));
-	AddWallSegment(FVector(1500.0f, 6100.0f, 0.0f), FVector(5200.0f, 6100.0f + OuterWallThickness, CeilingZ));
+	// Outer North & South perimeter walls spanning Zones 2, 3, and 4
+	AddWallSegment(FVector(1600.0f, 300.0f - OuterWallThickness, 0.0f), FVector(9200.0f + OuterWallThickness, 300.0f, CeilingZ));
+	AddWallSegment(FVector(1600.0f, 7200.0f, 0.0f), FVector(9200.0f + OuterWallThickness, 7200.0f + OuterWallThickness, CeilingZ));
 
-	// Central Cryo-Specimen Observation Room (X=[2300..3800], Y=[2100..4100])
-	// North & South walls are full glass observation windows for cross-corridor sightlines!
-	AddObservationGlassWallX(2100.0f, 2300.0f, 3800.0f);
-	AddObservationGlassWallX(4100.0f, 2300.0f, 3800.0f);
-	// West wall (X=2300): Glass windows flanking an open 280cm central archway at Y=3100
-	// (Gives direct sightline from Zone 1 glass viewport straight to Specimen Cylinders & Flare Box #1!)
-	AddObservationGlassWallY(2300.0f, 2100.0f, 2920.0f);
-	AddWallWithDoorwayY(2300.0f, 2920.0f, 3280.0f, 3100.0f, 280.0f, 280.0f, InnerWallThickness);
-	AddObservationGlassWallY(2300.0f, 3280.0f, 4100.0f);
-	// East wall (X=3800): Glass windows flanking an open 280cm central archway at Y=3100
-	AddObservationGlassWallY(3800.0f, 2100.0f, 2920.0f);
-	AddWallWithDoorwayY(3800.0f, 2920.0f, 3280.0f, 3100.0f, 280.0f, 280.0f, InnerWallThickness);
-	AddObservationGlassWallY(3800.0f, 3280.0f, 4100.0f);
+	// Central Cryo-Specimen Observation Room (X=[2500..4300], Y=[2500..4900])
+	AddObservationGlassWallX(2500.0f, 2500.0f, 4300.0f);
+	AddObservationGlassWallX(4900.0f, 2500.0f, 4300.0f);
+	// West wall (X=2500): Glass flanking an open 300cm central archway at Y=3700
+	AddObservationGlassWallY(2500.0f, 2500.0f, 3510.0f);
+	AddWallWithDoorwayY(2500.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 285.0f, InnerWallThickness);
+	AddObservationGlassWallY(2500.0f, 3890.0f, 4900.0f);
+	// East wall (X=4300): Glass flanking an open 300cm central archway at Y=3700
+	AddObservationGlassWallY(4300.0f, 2500.0f, 3510.0f);
+	AddWallWithDoorwayY(4300.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 285.0f, InnerWallThickness);
+	AddObservationGlassWallY(4300.0f, 3890.0f, 4900.0f);
 
-	// Exposed Central Specimen Pillar at (3050, 3100) holding Emergency Flare Box #1
-	AddBoxInstance(TrimPillarInstances, FVector(2960.0f, 3010.0f, 0.0f), FVector(3140.0f, 3190.0f, CeilingZ));
-	AddBoxInstance(HazardAccentInstances, FVector(2956.0f, 3006.0f, 185.0f), FVector(3144.0f, 3194.0f, 205.0f));
+	// Central Specimen Pillar at (3400, 3700) holding Emergency Flare Box #1 on West face
+	AddBoxInstance(TrimPillarInstances, FVector(3310.0f, 3610.0f, 0.0f), FVector(3490.0f, 3790.0f, CeilingZ));
+	AddBoxInstance(HazardAccentInstances, FVector(3306.0f, 3606.0f, 185.0f), FVector(3494.0f, 3794.0f, 205.0f));
+
+	// North Side Lab Flanking Partition (Y=1300, X=[1600..5200]) with TWO 280cm open doorways at X=2250 & X=4550
+	AddWallWithDoorwayX(1300.0f, 1600.0f, 2850.0f, 2250.0f, 280.0f, 280.0f, InnerWallThickness);
+	AddObservationGlassWallX(1300.0f, 2850.0f, 3950.0f);
+	AddWallWithDoorwayX(1300.0f, 3950.0f, 5200.0f, 4550.0f, 280.0f, 280.0f, InnerWallThickness);
+
+	// South Side Lab Flanking Partition (Y=6100, X=[1600..5200]) with TWO 280cm open doorways at X=2250 & X=4550
+	AddWallWithDoorwayX(6100.0f, 1600.0f, 2850.0f, 2250.0f, 280.0f, 280.0f, InnerWallThickness);
+	AddObservationGlassWallX(6100.0f, 2850.0f, 3950.0f);
+	AddWallWithDoorwayX(6100.0f, 3950.0f, 5200.0f, 4550.0f, 280.0f, 280.0f, InnerWallThickness);
 
 	// Two Main Loop Choke-Point Bulkhead Partitions for APSSlamDoor #1 (North) and #2 (South)
-	AddWallWithDoorwayY(3050.0f, 400.0f, 2100.0f, 1250.0f, 210.0f, 265.0f, InnerWallThickness);
-	AddWallWithDoorwayY(3050.0f, 4100.0f, 6100.0f, 5100.0f, 210.0f, 265.0f, InnerWallThickness);
+	AddWallWithDoorwayY(3400.0f, 1300.0f, 2500.0f, 1900.0f, 210.0f, 265.0f, InnerWallThickness);
+	AddWallWithDoorwayY(3400.0f, 4900.0f, 6100.0f, 5500.0f, 210.0f, 265.0f, InnerWallThickness);
 
 	// =========================================================================
-	// 4. ZONE 2 <-> ZONE 3 DIVIDING WALL (X = 4600, Y = [400..6100])
-	//    - North crossing (Y=1250): Secondary MouseDragDoor #1
-	//    - Center crossing (Y=3100): Always-open 280cm bulkhead archway (guarantees reachability!)
-	//    - South crossing (Y=5100): Secondary MouseDragDoor #2
+	// 4. ZONE 2 <-> ZONE 3 DIVIDING WALL (X = 5200, Y = [300..7200])
+	//    - North Side Lab crossing (Y=800): Always-open 280cm archway
+	//    - North Main crossing (Y=1900): Secondary MouseDragDoor #1
+	//    - Center crossing (Y=3700): Always-open 300cm bulkhead archway
+	//    - South Main crossing (Y=5500): Secondary MouseDragDoor #2
+	//    - South Side Lab crossing (Y=6650): Always-open 280cm archway
 	// =========================================================================
-	AddWallWithDoorwayY(4600.0f, 400.0f, 2100.0f, 1250.0f, 200.0f, 260.0f, InnerWallThickness);
-	AddWallWithDoorwayY(4600.0f, 2100.0f, 4100.0f, 3100.0f, 280.0f, 290.0f, InnerWallThickness);
-	AddWallWithDoorwayY(4600.0f, 4100.0f, 6100.0f, 5100.0f, 200.0f, 260.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 300.0f, 1300.0f, 800.0f, 280.0f, 285.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 1300.0f, 2500.0f, 1900.0f, 200.0f, 260.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 2500.0f, 4900.0f, 3700.0f, 300.0f, 290.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 4900.0f, 6100.0f, 5500.0f, 200.0f, 260.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 6100.0f, 7200.0f, 6650.0f, 280.0f, 285.0f, InnerWallThickness);
 
 	// =========================================================================
-	// 5. ZONE 3: GENETICS, SERVER WING & MAINTENANCE LOOP (East/NE, X=[4600..7800], Y=[400..4400])
+	// 5. ZONE 3: GENETICS, SERVER WING & DUAL MAINTENANCE CRAWLSPACES
+	//    X=[5200..9200], Y=[300..5000]
 	// =========================================================================
-	// Outer North wall of Zone 3 (Y=400)
-	AddWallSegment(FVector(4600.0f, 400.0f - OuterWallThickness, 0.0f), FVector(7800.0f + OuterWallThickness, 400.0f, CeilingZ));
-	// Outer East perimeter wall (X=7800) with recessed Extraction Bulkhead Alcove at Y=[5080..5420]
-	AddWallSegment(FVector(7800.0f, 400.0f, 0.0f), FVector(7800.0f + OuterWallThickness, 5080.0f, CeilingZ));
-	AddWallSegment(FVector(7800.0f, 5420.0f, 0.0f), FVector(7800.0f + OuterWallThickness, 6100.0f + OuterWallThickness, CeilingZ));
+	// Outer East perimeter wall (X=9200) with recessed Extraction Bulkhead Alcove at Y=[5930..6270]
+	AddWallSegment(FVector(9200.0f, 300.0f, 0.0f), FVector(9200.0f + OuterWallThickness, 5930.0f, CeilingZ));
+	AddWallSegment(FVector(9200.0f, 6270.0f, 0.0f), FVector(9200.0f + OuterWallThickness, 7200.0f + OuterWallThickness, CeilingZ));
 
-	// Recessed Extraction Exit Alcove behind APSExtractionBulkhead (X=[7800..8040], Y=[5080..5420])
-	AddWallSegment(FVector(8020.0f, 5050.0f, 0.0f), FVector(8060.0f, 5450.0f, CeilingZ));
-	AddWallSegment(FVector(7800.0f, 5050.0f, 0.0f), FVector(8060.0f, 5080.0f, CeilingZ));
-	AddWallSegment(FVector(7800.0f, 5420.0f, 0.0f), FVector(8060.0f, 5450.0f, CeilingZ));
+	// Recessed Extraction Exit Alcove behind APSExtractionBulkhead (X=[9200..9460], Y=[5930..6270])
+	AddWallSegment(FVector(9440.0f, 5900.0f, 0.0f), FVector(9480.0f, 6300.0f, CeilingZ));
+	AddWallSegment(FVector(9200.0f, 5900.0f, 0.0f), FVector(9480.0f, 5930.0f, CeilingZ));
+	AddWallSegment(FVector(9200.0f, 6270.0f, 0.0f), FVector(9480.0f, 6300.0f, CeilingZ));
 
-	// Genetics Lab Core (X=[5300..6900], Y=[2000..3300])
-	// - North wall (Y=2000): Secondary MouseDragDoor #3 at X=6100
-	AddWallWithDoorwayX(2000.0f, 5300.0f, 6900.0f, 6100.0f, 200.0f, 260.0f, InnerWallThickness);
-	// - West wall (X=5300): Always-open 240cm archway at Y=2650
-	AddWallWithDoorwayY(5300.0f, 2000.0f, 3300.0f, 2650.0f, 240.0f, 280.0f, InnerWallThickness);
-	// - East wall (X=6900): Secondary MouseDragDoor #4 at Y=2650
-	AddWallWithDoorwayY(6900.0f, 2000.0f, 3300.0f, 2650.0f, 200.0f, 260.0f, InnerWallThickness);
-	// - South wall (Y=3300): Solid wall separating Genetics Core from Maintenance Crawlspace
-	AddWallSegment(FVector(5300.0f, 3300.0f - 15.0f, 0.0f), FVector(6900.0f, 3300.0f + 15.0f, CeilingZ));
-
-	// Tight Low-Ceiling Maintenance Crawlspace (X=[5400..6800], Y=[3315..3540], clear height Z=[0..125])
-	AddBoxInstance(TrimPillarInstances, FVector(5400.0f, 3315.0f, CrawlspaceCeilingZ), FVector(6800.0f, 3570.0f, CeilingZ));
-	AddWallSegment(FVector(5400.0f, 3540.0f, 0.0f), FVector(6800.0f, 3570.0f, CeilingZ));
-	// Yellow/red hazard framing around both low crawlspace entrances (West X=5400 and East X=6800)
-	AddBoxInstance(HazardAccentInstances, FVector(5392.0f, 3315.0f, CrawlspaceCeilingZ + 2.0f), FVector(5408.0f, 3540.0f, CrawlspaceCeilingZ + 22.0f));
-	AddBoxInstance(HazardAccentInstances, FVector(6792.0f, 3315.0f, CrawlspaceCeilingZ + 2.0f), FVector(6808.0f, 3540.0f, CrawlspaceCeilingZ + 22.0f));
-	AddBoxInstance(HazardRedInstances, FVector(5394.0f, 3315.0f, CrawlspaceCeilingZ + 24.0f), FVector(5406.0f, 3540.0f, CrawlspaceCeilingZ + 34.0f));
-	AddBoxInstance(HazardRedInstances, FVector(6794.0f, 3315.0f, CrawlspaceCeilingZ + 24.0f), FVector(6806.0f, 3540.0f, CrawlspaceCeilingZ + 34.0f));
+	// Genetics Lab Core (X=[5900..7900], Y=[2300..3750])
+	// - North wall (Y=2300): Secondary MouseDragDoor #3 at X=6900
+	AddWallWithDoorwayX(2300.0f, 5900.0f, 7900.0f, 6900.0f, 200.0f, 260.0f, InnerWallThickness);
+	// - West wall (X=5900): Always-open 280cm archway at Y=3025
+	AddWallWithDoorwayY(5900.0f, 2300.0f, 3750.0f, 3025.0f, 280.0f, 285.0f, InnerWallThickness);
+	// - East wall (X=7900): Secondary MouseDragDoor #4 at Y=3025
+	AddWallWithDoorwayY(7900.0f, 2300.0f, 3750.0f, 3025.0f, 200.0f, 260.0f, InnerWallThickness);
+	// - South wall (Y=3750): Solid wall separating Genetics Core from Crawlspace #1
+	AddWallSegment(FVector(5900.0f, 3750.0f - 15.0f, 0.0f), FVector(7900.0f, 3750.0f + 15.0f, CeilingZ));
 
 	// Central Genetics Console Pillar inside Core (for Breaker #3)
-	AddBoxInstance(TrimPillarInstances, FVector(6020.0f, 2570.0f, 0.0f), FVector(6180.0f, 2730.0f, 230.0f));
-	AddBoxInstance(HazardAccentInstances, FVector(6016.0f, 2566.0f, 210.0f), FVector(6184.0f, 2734.0f, 224.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(6820.0f, 2945.0f, 0.0f), FVector(6980.0f, 3105.0f, 235.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(6816.0f, 2941.0f, 212.0f), FVector(6984.0f, 3109.0f, 226.0f));
+
+	// CRAWLSPACE #1: South Maintenance Duct (East-West, X=[6000..7800], Y=[3765..4000], clear height Z=[0..125])
+	AddBoxInstance(TrimPillarInstances, FVector(6000.0f, 3765.0f, CrawlspaceCeilingZ), FVector(7800.0f, 4030.0f, CeilingZ));
+	AddWallSegment(FVector(6000.0f, 4000.0f, 0.0f), FVector(7800.0f, 4030.0f, CeilingZ));
+	// Hazard framing around both entrances (West X=6000, East X=7800)
+	AddBoxInstance(HazardAccentInstances, FVector(5992.0f, 3765.0f, CrawlspaceCeilingZ + 2.0f), FVector(6008.0f, 4000.0f, CrawlspaceCeilingZ + 22.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(7792.0f, 3765.0f, CrawlspaceCeilingZ + 2.0f), FVector(7808.0f, 4000.0f, CrawlspaceCeilingZ + 22.0f));
+	AddBoxInstance(HazardRedInstances, FVector(5994.0f, 3765.0f, CrawlspaceCeilingZ + 24.0f), FVector(6006.0f, 4000.0f, CrawlspaceCeilingZ + 34.0f));
+	AddBoxInstance(HazardRedInstances, FVector(7794.0f, 3765.0f, CrawlspaceCeilingZ + 24.0f), FVector(7806.0f, 4000.0f, CrawlspaceCeilingZ + 34.0f));
+
+	// CRAWLSPACE #2: East Cooling Vent Bypass (North-South, X=[8650..8885], Y=[1750..3250], clear height Z=[0..125])
+	AddBoxInstance(TrimPillarInstances, FVector(8620.0f, 1750.0f, CrawlspaceCeilingZ), FVector(8915.0f, 3250.0f, CeilingZ));
+	AddWallSegment(FVector(8620.0f, 1750.0f, 0.0f), FVector(8650.0f, 3250.0f, CeilingZ));
+	AddWallSegment(FVector(8885.0f, 1750.0f, 0.0f), FVector(8915.0f, 3250.0f, CeilingZ));
+	// Hazard framing around both entrances (North Y=1750, South Y=3250)
+	AddBoxInstance(HazardAccentInstances, FVector(8650.0f, 1742.0f, CrawlspaceCeilingZ + 2.0f), FVector(8885.0f, 1758.0f, CrawlspaceCeilingZ + 22.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(8650.0f, 3242.0f, CrawlspaceCeilingZ + 2.0f), FVector(8885.0f, 3258.0f, CrawlspaceCeilingZ + 22.0f));
+	AddBoxInstance(HazardRedInstances, FVector(8650.0f, 1744.0f, CrawlspaceCeilingZ + 24.0f), FVector(8885.0f, 1756.0f, CrawlspaceCeilingZ + 34.0f));
+	AddBoxInstance(HazardRedInstances, FVector(8650.0f, 3244.0f, CrawlspaceCeilingZ + 24.0f), FVector(8885.0f, 3256.0f, CrawlspaceCeilingZ + 34.0f));
 
 	// =========================================================================
-	// 6. ZONE 4: EXTRACTION BULKHEAD BAY (South-East, X=[5200..7800], Y=[4400..6100])
-	//    Connected via BOTH Zone 3 South Maintenance archway (Y=4400) and SE Transition Hall (X=5200)
+	// 6. ZONE 4: EXTRACTION BULKHEAD BAY (South-East, X=[6000..9200], Y=[5000..7200])
+	//    Connected via BOTH Zone 3 South Maintenance archway (Y=5000) and SE Transition Hall (X=6000)
 	// =========================================================================
-	// North wall of Zone 4 at Y=4400 (open 320cm archway at X=6500)
-	AddWallWithDoorwayX(4400.0f, 5200.0f, 7800.0f, 6500.0f, 320.0f, 290.0f, InnerWallThickness);
-	// West wall of Zone 4 at X=5200 (open 320cm archway at Y=5250)
-	AddWallWithDoorwayY(5200.0f, 4400.0f, 6100.0f, 5250.0f, 320.0f, 290.0f, InnerWallThickness);
-	// South perimeter wall of Zone 4 (Y=6100)
-	AddWallSegment(FVector(5200.0f, 6100.0f, 0.0f), FVector(7800.0f + OuterWallThickness, 6100.0f + OuterWallThickness, CeilingZ));
+	AddWallWithDoorwayX(5000.0f, 6000.0f, 9200.0f, 7600.0f, 340.0f, 295.0f, InnerWallThickness);
+	AddWallWithDoorwayY(6000.0f, 5000.0f, 7200.0f, 6100.0f, 340.0f, 295.0f, InnerWallThickness);
 }
 
 void APSSectorBWorldBuilder::BuildPropsAndDetails()
@@ -714,112 +872,135 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	using namespace SectorBConsts;
 
 	// =========================================================================
-	// ZONE 1 PROPS: Security Desk, Monitor Bank, Ductwork, Floor Hazard Guides
+	// ZONE 1 PROPS: Security Desk, Broken Monitors, Hanging Pipes, Floor Cables
 	// =========================================================================
-	AddLabDesk(FVector(850.0f, 2180.0f, 0.0f), 0.0f);
-	// Wall-mounted security monitor bank on North wall of Zone 1 (Y=1818)
+	AddLabDesk(FVector(880.0f, 2600.0f, 0.0f), 0.0f);
+	// Wall-mounted security monitor bank on North wall of Zone 1 (Y=2218) — one dark/broken, one amber fault
 	for (int32 i = 0; i < 4; ++i)
 	{
-		const float MonX = 480.0f + i * 190.0f;
-		AddBoxInstance(TrimPillarInstances, FVector(MonX - 65.0f, 1806.0f, 155.0f), FVector(MonX + 65.0f, 1824.0f, 245.0f));
-		UInstancedStaticMeshComponent* ScreenComp = (i == 2) ? AmberScreenInstances.Get() : CyanScreenInstances.Get();
-		AddBoxInstance(ScreenComp, FVector(MonX - 56.0f, 1822.0f, 164.0f), FVector(MonX + 56.0f, 1828.0f, 236.0f));
+		const float MonX = 480.0f + i * 210.0f;
+		const float TiltRoll = (i == 1) ? 14.0f : 0.0f;
+		AddRotatedBoxInstance(TrimPillarInstances, FVector(MonX, 2216.0f, 200.0f), FVector(130.0f, 18.0f, 90.0f), FRotator(0.0f, 0.0f, TiltRoll));
+		if (i != 1) // Screen #1 is shattered/dead
+		{
+			UInstancedStaticMeshComponent* ScreenComp = (i == 2) ? AmberScreenInstances.Get() : CyanScreenInstances.Get();
+			AddRotatedBoxInstance(ScreenComp, FVector(MonX, 2224.0f, 200.0f), FVector(112.0f, 8.0f, 72.0f), FRotator(0.0f, 0.0f, TiltRoll));
+		}
 	}
-	// South wall equipment locker in Zone 1
-	AddBoxInstance(TrimPillarInstances, FVector(520.0f, 4280.0f, 0.0f), FVector(920.0f, 4390.0f, 230.0f));
-	AddFloorHazardStripeX(3100.0f, 300.0f, 1460.0f, 28.0f);
-	AddOverheadPipeX(2350.0f, 375.0f, 40.0f, 1480.0f, 16.0f);
-	AddOverheadPipeX(3850.0f, 375.0f, 40.0f, 1480.0f, 16.0f);
-	AddOverheadPipeY(1150.0f, 392.0f, 1820.0f, 4380.0f, 14.0f);
+	// South wall equipment locker + overturned trolley + rubble off main lane
+	AddBoxInstance(TrimPillarInstances, FVector(460.0f, 5070.0f, 0.0f), FVector(920.0f, 5190.0f, 230.0f));
+	AddOverturnedCart(FVector(1180.0f, 4760.0f, 0.0f), -24.0f);
+	AddRubblePile(FVector(1420.0f, 2360.0f, 0.0f), 0.9f, 18.0f);
+	AddBrokenHangingPipe(FVector(1220.0f, 2950.0f, CeilingZ), 135.0f, 18.0f, 35.0f, 13.0f);
+	AddFloorCableRun(FVector(220.0f, 2320.0f, 0.0f), FVector(1520.0f, 2380.0f, 0.0f));
+	AddFloorHazardStripeX(3700.0f, 300.0f, 1560.0f, 28.0f);
+	AddOverheadPipeX(2750.0f, 375.0f, 40.0f, 1580.0f, 16.0f);
+	AddOverheadPipeX(4650.0f, 375.0f, 40.0f, 1580.0f, 16.0f);
 
 	// =========================================================================
-	// ZONE 2 PROPS: 4 Cryo-Specimen Cylinders, 4 Under-Desk Hiding Desks,
-	//               Server Racks, Overturned Carts, Ceiling Ribs, Hazard Stripes
+	// ZONE 2 PROPS: 4 Cryo-Specimen Cylinders (2 BREACHED/TILTED!), Side Lab Wreckage,
+	//               4 Under-Desk Hiding Spots, Overturned Tables & Carts, Pipes, Rubble
 	// =========================================================================
-	// 4 Tall Illuminated Specimen Containment Cylinders inside Observation Room (SW is breached!)
-	AddSpecimenCylinder(FVector(2650.0f, 2480.0f, 0.0f), false); // NW intact
-	AddSpecimenCylinder(FVector(3450.0f, 2480.0f, 0.0f), false); // NE intact
-	AddSpecimenCylinder(FVector(2650.0f, 3720.0f, 0.0f), true);  // SW BREACHED & EMPTY
-	AddSpecimenCylinder(FVector(3450.0f, 3720.0f, 0.0f), false); // SE intact
+	// 4 Illuminated Specimen Containment Cylinders inside Observation Room (2 intact, 2 breached/tilted!)
+	AddSpecimenCylinder(FVector(2900.0f, 2950.0f, 0.0f), false); // NW intact
+	AddSpecimenCylinder(FVector(3900.0f, 2950.0f, 0.0f), true);  // NE BREACHED & TILTED
+	AddSpecimenCylinder(FVector(2900.0f, 4450.0f, 0.0f), true);  // SW BREACHED & TILTED
+	AddSpecimenCylinder(FVector(3900.0f, 4450.0f, 0.0f), false); // SE intact
 
 	// 4 Under-Desk Hiding Desks in Zone 2 (matched 1:1 with APSHidingSpot actors)
-	AddLabDesk(FVector(2150.0f, 580.0f, 0.0f), 0.0f);   // North-West Corridor
-	AddLabDesk(FVector(3950.0f, 580.0f, 0.0f), 0.0f);   // North-East Corridor
-	AddLabDesk(FVector(2150.0f, 5920.0f, 0.0f), 0.0f);  // South-West Corridor
-	AddLabDesk(FVector(3050.0f, 2260.0f, 0.0f), 0.0f);  // Inside Specimen Observation Hub
+	AddLabDesk(FVector(2750.0f, 520.0f, 0.0f), 0.0f);   // North Side Lab West
+	AddLabDesk(FVector(4050.0f, 520.0f, 0.0f), 0.0f);   // North Side Lab East
+	AddLabDesk(FVector(2750.0f, 6980.0f, 0.0f), 0.0f);  // South Side Lab West
+	AddLabDesk(FVector(3400.0f, 2680.0f, 0.0f), 0.0f);  // Inside Specimen Observation Hub
 
-	// Server Racks & Lab Equipment along Zone 2 outer walls
-	AddServerRack(FVector(2650.0f, 500.0f, 0.0f), 0.0f, false);
-	AddServerRack(FVector(3500.0f, 500.0f, 0.0f), 0.0f, true);
-	AddServerRack(FVector(3600.0f, 5980.0f, 0.0f), 0.0f, false);
+	// Wrecked props in North & South Side Labs (kept clear of centerlines Y=800 & Y=6650)
+	AddOverturnedLabTable(FVector(3400.0f, 480.0f, 0.0f), 16.0f);
+	AddOverturnedLabTable(FVector(3950.0f, 6960.0f, 0.0f), -22.0f);
+	AddServerRack(FVector(1840.0f, 440.0f, 0.0f), 0.0f, true);
+	AddServerRack(FVector(4960.0f, 440.0f, 0.0f), 0.0f, false);
+	AddCollapsedServerRack(FVector(4940.0f, 7020.0f, 0.0f), -18.0f, 22.0f, 46.0f);
 
-	// Overturned Supply Carts for atmospheric stealth cover in Zone 2 corridors
-	AddOverturnedCart(FVector(2480.0f, 1650.0f, 0.0f), 25.0f);
-	AddOverturnedCart(FVector(3620.0f, 4550.0f, 0.0f), -38.0f);
+	// Overturned Supply Carts & Rubble hugging corridor walls (centerlines 100% open!)
+	AddOverturnedCart(FVector(2680.0f, 2260.0f, 0.0f), 28.0f);
+	AddOverturnedCart(FVector(4120.0f, 5140.0f, 0.0f), -35.0f);
+	AddRubblePile(FVector(1720.0f, 1520.0f, 0.0f), 1.1f, 12.0f);
+	AddRubblePile(FVector(5040.0f, 4720.0f, 0.0f), 1.0f, -44.0f);
+	AddBrokenHangingPipe(FVector(2050.0f, 2550.0f, CeilingZ), 145.0f, -15.0f, 60.0f, 14.0f);
+	AddBrokenHangingPipe(FVector(4750.0f, 4400.0f, CeilingZ), 130.0f, 16.0f, -45.0f, 14.0f);
+	AddFloorCableRun(FVector(1680.0f, 1380.0f, 0.0f), FVector(3280.0f, 1380.0f, 0.0f));
+	AddFloorCableRun(FVector(3520.0f, 6020.0f, 0.0f), FVector(5120.0f, 6020.0f, 0.0f));
 
 	// Structural Ceiling Ribs across Zone 2
-	for (float RibX = 1800.0f; RibX <= 4400.0f; RibX += 650.0f)
+	for (float RibX = 1950.0f; RibX <= 4950.0f; RibX += 750.0f)
 	{
-		AddBoxInstance(TrimPillarInstances, FVector(RibX - 20.0f, 400.0f, CeilingZ - 32.0f), FVector(RibX + 20.0f, 6100.0f, CeilingZ));
+		AddBoxInstance(TrimPillarInstances, FVector(RibX - 20.0f, 300.0f, CeilingZ - 32.0f), FVector(RibX + 20.0f, 7200.0f, CeilingZ));
 	}
-	// Overhead Pipework & Floor Hazard Sightline Guides in Zone 2
-	AddOverheadPipeX(1250.0f, 365.0f, 1520.0f, 4580.0f, 16.0f);
-	AddOverheadPipeX(5100.0f, 365.0f, 1520.0f, 4580.0f, 16.0f);
-	AddFloorHazardStripeY(1900.0f, 1250.0f, 5100.0f, 22.0f);
-	AddFloorHazardStripeY(4180.0f, 1250.0f, 5100.0f, 22.0f);
-	AddFloorHazardStripeX(1250.0f, 1900.0f, 4550.0f, 22.0f);
-	AddFloorHazardStripeX(5100.0f, 1900.0f, 4550.0f, 22.0f);
+	AddOverheadPipeX(1900.0f, 368.0f, 1620.0f, 5180.0f, 16.0f);
+	AddOverheadPipeX(5500.0f, 368.0f, 1620.0f, 5180.0f, 16.0f);
+	AddFloorHazardStripeY(2050.0f, 1900.0f, 5500.0f, 22.0f);
+	AddFloorHazardStripeY(4750.0f, 1900.0f, 5500.0f, 22.0f);
 
 	// =========================================================================
-	// ZONE 3 PROPS: Parallel Server Rack Aisles, Lab Tables, Glass Catwalk, Pipes
+	// ZONE 3 PROPS: Expanded Server Wing (with Collapsed/Tilted Racks!),
+	//               Genetics Lab Benches, Overturned Tables, Broken Pipes, Rubble
 	// =========================================================================
-	// Parallel Server Rack Aisles (Row A at Y=1050, Row B at Y=1550)
-	AddServerRack(FVector(5200.0f, 1050.0f, 0.0f), 0.0f, false);
-	AddServerRack(FVector(5410.0f, 1050.0f, 0.0f), 0.0f, true);
-	AddServerRack(FVector(5900.0f, 1050.0f, 0.0f), 0.0f, false);
-	AddServerRack(FVector(6110.0f, 1050.0f, 0.0f), 0.0f, false);
+	// Server Rack Row A (Y=920) & Row B (Y=1600) — wide navigation lanes along Y=1260 and Y=1950!
+	AddServerRack(FVector(5650.0f, 920.0f, 0.0f), 0.0f, false);
+	AddServerRack(FVector(5870.0f, 920.0f, 0.0f), 0.0f, true);
+	AddCollapsedServerRack(FVector(6460.0f, 890.0f, 0.0f), 14.0f, 26.0f, -48.0f);
+	AddServerRack(FVector(6960.0f, 920.0f, 0.0f), 0.0f, false);
+	AddServerRack(FVector(7180.0f, 920.0f, 0.0f), 0.0f, true);
 
-	AddServerRack(FVector(5200.0f, 1550.0f, 0.0f), 0.0f, true);
-	AddServerRack(FVector(5410.0f, 1550.0f, 0.0f), 0.0f, false);
-	AddServerRack(FVector(5900.0f, 1550.0f, 0.0f), 0.0f, true);
-	AddServerRack(FVector(6110.0f, 1550.0f, 0.0f), 0.0f, false);
+	AddServerRack(FVector(5650.0f, 1600.0f, 0.0f), 0.0f, true);
+	AddServerRack(FVector(5870.0f, 1600.0f, 0.0f), 0.0f, false);
+	AddServerRack(FVector(6460.0f, 1600.0f, 0.0f), 0.0f, true);
+	AddCollapsedServerRack(FVector(7040.0f, 1580.0f, 0.0f), -20.0f, -24.0f, 52.0f);
+	AddServerRack(FVector(7760.0f, 1600.0f, 0.0f), 0.0f, false);
 
-	// Genetics Core Lab Benches (North-East & South-West corners inside Core)
-	AddLabDesk(FVector(5620.0f, 2220.0f, 0.0f), 0.0f);
-	AddLabDesk(FVector(6520.0f, 3060.0f, 0.0f), 0.0f);
+	// 2 More Under-Desk Hiding Spots in Zone 3 (total 6 under-desk hides + 3 crawlspace hides!)
+	AddLabDesk(FVector(7450.0f, 520.0f, 0.0f), 0.0f);   // Server Wing North Alcove
+	AddLabDesk(FVector(6350.0f, 2520.0f, 0.0f), 0.0f);  // Inside Genetics Lab Core
 
-	// East Glass Catwalk Railing & Mullions near Flare Box #2
-	AddBoxInstance(GlassMullionInstances, FVector(7745.0f, 1800.0f, 0.0f), FVector(7792.0f, 3200.0f, 115.0f));
-	for (float CatY = 1800.0f; CatY <= 3200.0f; CatY += 280.0f)
-	{
-		AddBoxInstance(GlassMullionInstances, FVector(7742.0f, CatY - 8.0f, 115.0f), FVector(7792.0f, CatY + 8.0f, 290.0f));
-	}
+	// Genetics Core wrecked benches & overturned table
+	AddOverturnedLabTable(FVector(7460.0f, 3520.0f, 0.0f), 32.0f);
+	AddOverturnedCart(FVector(5520.0f, 4380.0f, 0.0f), 18.0f);
+	AddRubblePile(FVector(5340.0f, 1180.0f, 0.0f), 1.0f, 25.0f);
+	AddRubblePile(FVector(7980.0f, 3660.0f, 0.0f), 1.1f, -18.0f);
+	AddRubblePile(FVector(8980.0f, 4680.0f, 0.0f), 1.2f, 40.0f);
+	AddBrokenHangingPipe(FVector(6280.0f, 1260.0f, CeilingZ), 130.0f, 20.0f, -30.0f, 15.0f);
+	AddBrokenHangingPipe(FVector(8260.0f, 3600.0f, CeilingZ), 140.0f, -16.0f, 15.0f, 14.0f);
+	AddFloorCableRun(FVector(5280.0f, 420.0f, 0.0f), FVector(7100.0f, 420.0f, 0.0f));
+	AddFloorCableRun(FVector(5960.0f, 4120.0f, 0.0f), FVector(7880.0f, 4120.0f, 0.0f));
+
 	// Overhead Pipework in Zone 3
-	AddOverheadPipeX(750.0f, 370.0f, 4620.0f, 7780.0f, 16.0f);
-	AddOverheadPipeX(3950.0f, 370.0f, 4620.0f, 7780.0f, 18.0f);
-	AddOverheadPipeY(7350.0f, 388.0f, 420.0f, 4380.0f, 16.0f);
+	AddOverheadPipeX(650.0f, 372.0f, 5220.0f, 9180.0f, 16.0f);
+	AddOverheadPipeX(4480.0f, 372.0f, 5220.0f, 9180.0f, 18.0f);
+	AddOverheadPipeY(8260.0f, 390.0f, 340.0f, 4980.0f, 16.0f);
 
 	// =========================================================================
-	// ZONE 4 PROPS: Reinforced Bulkhead Ribs & Industrial Cargo Crates (Last-Stand Cover)
+	// ZONE 4 PROPS: Reinforced Bulkhead Ribs, Cargo Crates & Overturned Trolleys
+	//               (wide >= 320cm kiting lanes all around!)
 	// =========================================================================
-	for (float RibX = 5600.0f; RibX <= 7400.0f; RibX += 450.0f)
+	for (float RibX = 6400.0f; RibX <= 8800.0f; RibX += 600.0f)
 	{
-		// Ceiling bulkhead ribs + wall buttresses
-		AddBoxInstance(TrimPillarInstances, FVector(RibX - 24.0f, 4415.0f, CeilingZ - 42.0f), FVector(RibX + 24.0f, 6100.0f, CeilingZ));
-		AddBoxInstance(TrimPillarInstances, FVector(RibX - 24.0f, 4415.0f, 0.0f), FVector(RibX + 24.0f, 4475.0f, CeilingZ));
-		AddBoxInstance(TrimPillarInstances, FVector(RibX - 24.0f, 6040.0f, 0.0f), FVector(RibX + 24.0f, 6100.0f, CeilingZ));
+		AddBoxInstance(TrimPillarInstances, FVector(RibX - 24.0f, 5015.0f, CeilingZ - 42.0f), FVector(RibX + 24.0f, 7200.0f, CeilingZ));
+		AddBoxInstance(TrimPillarInstances, FVector(RibX - 24.0f, 5015.0f, 0.0f), FVector(RibX + 24.0f, 5075.0f, CeilingZ));
+		AddBoxInstance(TrimPillarInstances, FVector(RibX - 24.0f, 7140.0f, 0.0f), FVector(RibX + 24.0f, 7200.0f, CeilingZ));
 	}
 
-	// Industrial Cargo Crate Cover Clusters (leaving wide 300+cm kiting lanes around all sides!)
-	AddCargoCrate(FVector(5920.0f, 4860.0f, 0.0f), FVector(165.0f, 130.0f, 135.0f), 8.0f);
-	AddCargoCrate(FVector(6090.0f, 4940.0f, 0.0f), FVector(120.0f, 110.0f, 95.0f), -14.0f);
-	AddCargoCrate(FVector(5940.0f, 5660.0f, 0.0f), FVector(175.0f, 130.0f, 145.0f), -10.0f);
-	AddCargoCrate(FVector(6860.0f, 5240.0f, 0.0f), FVector(150.0f, 180.0f, 130.0f), 4.0f);
-	AddCargoCrate(FVector(6860.0f, 5240.0f, 130.0f), FVector(95.0f, 105.0f, 85.0f), 18.0f);
+	AddCargoCrate(FVector(6720.0f, 5620.0f, 0.0f), FVector(165.0f, 130.0f, 135.0f), 8.0f);
+	AddCargoCrate(FVector(6890.0f, 5710.0f, 0.0f), FVector(120.0f, 110.0f, 95.0f), -14.0f);
+	AddCargoCrate(FVector(6740.0f, 6680.0f, 0.0f), FVector(175.0f, 130.0f, 145.0f), -10.0f);
+	AddCargoCrate(FVector(8120.0f, 6100.0f, 0.0f), FVector(150.0f, 180.0f, 130.0f), 4.0f);
+	AddCargoCrate(FVector(8120.0f, 6100.0f, 130.0f), FVector(95.0f, 105.0f, 85.0f), 18.0f);
+	AddOverturnedCart(FVector(8420.0f, 5420.0f, 0.0f), -26.0f);
+	AddOverturnedCart(FVector(8420.0f, 6760.0f, 0.0f), 34.0f);
+	AddRubblePile(FVector(6160.0f, 5200.0f, 0.0f), 1.0f, 14.0f);
+	AddRubblePile(FVector(8980.0f, 6960.0f, 0.0f), 1.1f, -32.0f);
 
 	// Extraction Bay Floor Hazard Guides leading to Bulkhead
-	AddFloorHazardStripeX(5250.0f, 5240.0f, 7640.0f, 32.0f);
-	AddFloorHazardStripeY(6500.0f, 4440.0f, 5250.0f, 26.0f);
+	AddFloorHazardStripeX(6100.0f, 6040.0f, 9040.0f, 32.0f);
+	AddFloorHazardStripeY(7600.0f, 5040.0f, 6100.0f, 26.0f);
 }
 
 template <typename T>
@@ -848,10 +1029,10 @@ T* APSSectorBWorldBuilder::SpawnSectorActor(const FVector& Location, const FRota
 void APSSectorBWorldBuilder::BuildGameplayActors()
 {
 	// 1. Player Start (Zone 1: Intake Airlock, facing East Yaw=0 toward shutter & Zone 2 viewport)
-	SpawnSectorActor<APlayerStart>(FVector(420.0f, 3100.0f, 100.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_PlayerStart_Zone1"));
+	SpawnSectorActor<APlayerStart>(FVector(420.0f, 3700.0f, 100.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_PlayerStart_Zone1"));
 
 	// 2. Primary Intake Airlock Rusty Shutter (Zone 1 -> Zone 2, NOT secondary so never jammed)
-	if (APSMouseDragDoor* IntakeShutter = SpawnSectorActor<APSMouseDragDoor>(FVector(1500.0f, 3100.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_AirlockShutter_Zone1")))
+	if (APSMouseDragDoor* IntakeShutter = SpawnSectorActor<APSMouseDragDoor>(FVector(1600.0f, 3700.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_AirlockShutter_Zone1")))
 	{
 		IntakeShutter->bIsSecondaryDoor = false;
 	}
@@ -859,10 +1040,10 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 	// 3. Four Secondary Mouse-Drag Doors (GameMode randomly jams 2 of these 4 each run!)
 	struct FSecondaryDoorSpec { FVector Loc; float Yaw; const TCHAR* Name; };
 	const FSecondaryDoorSpec SecondaryDoors[] = {
-		{ FVector(4600.0f, 1250.0f, 0.0f),  0.0f, TEXT("PS_SecondaryDoor_1_Z2Z3_North") },
-		{ FVector(4600.0f, 5100.0f, 0.0f),  0.0f, TEXT("PS_SecondaryDoor_2_Z2Z3_South") },
-		{ FVector(6100.0f, 2000.0f, 0.0f), 90.0f, TEXT("PS_SecondaryDoor_3_GeneticsNorth") },
-		{ FVector(6900.0f, 2650.0f, 0.0f),  0.0f, TEXT("PS_SecondaryDoor_4_GeneticsEast") }
+		{ FVector(5200.0f, 1900.0f, 0.0f),  0.0f, TEXT("PS_SecondaryDoor_1_Z2Z3_North") },
+		{ FVector(5200.0f, 5500.0f, 0.0f),  0.0f, TEXT("PS_SecondaryDoor_2_Z2Z3_South") },
+		{ FVector(6900.0f, 2300.0f, 0.0f), 90.0f, TEXT("PS_SecondaryDoor_3_GeneticsNorth") },
+		{ FVector(7900.0f, 3025.0f, 0.0f),  0.0f, TEXT("PS_SecondaryDoor_4_GeneticsEast") }
 	};
 	for (const FSecondaryDoorSpec& Spec : SecondaryDoors)
 	{
@@ -873,52 +1054,65 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 	}
 
 	// 4. Two Heavy Slam Bulkhead Doors (Zone 2 North & South main loop choke points)
-	SpawnSectorActor<APSSlamDoor>(FVector(3050.0f, 1250.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_SlamDoor_1_HubNorth"));
-	SpawnSectorActor<APSSlamDoor>(FVector(3050.0f, 5100.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_SlamDoor_2_HubSouth"));
+	SpawnSectorActor<APSSlamDoor>(FVector(3400.0f, 1900.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_SlamDoor_1_HubNorth"));
+	SpawnSectorActor<APSSlamDoor>(FVector(3400.0f, 5500.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_SlamDoor_2_HubSouth"));
 
 	// 5. Two Emergency Flare Boxes (Zone 2 central pillar visible from Zone 1 glass + Zone 3 East catwalk)
-	SpawnSectorActor<APSFlareBox>(FVector(2952.0f, 3100.0f, 130.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_FlareBox_1_CentralPillar"));
-	SpawnSectorActor<APSFlareBox>(FVector(7730.0f, 2500.0f, 130.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_FlareBox_2_EastCatwalk"));
+	SpawnSectorActor<APSFlareBox>(FVector(3302.0f, 3700.0f, 130.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_FlareBox_1_CentralPillar"));
+	SpawnSectorActor<APSFlareBox>(FVector(8608.0f, 2500.0f, 130.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_FlareBox_2_EastCatwalk"));
 
-	// 6. Hiding Spots (4 under-desk spots in Zone 2 + 2 inside Zone 3 low crawlspace)
-	SpawnSectorActor<APSHidingSpot>(FVector(2150.0f, 580.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_HubNW"));
-	SpawnSectorActor<APSHidingSpot>(FVector(3950.0f, 580.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_HubNE"));
-	SpawnSectorActor<APSHidingSpot>(FVector(2150.0f, 5920.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_HubSW"));
-	SpawnSectorActor<APSHidingSpot>(FVector(3050.0f, 2260.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_Observation"));
-	SpawnSectorActor<APSHidingSpot>(FVector(5750.0f, 3428.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace_West"));
-	SpawnSectorActor<APSHidingSpot>(FVector(6450.0f, 3428.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace_East"));
+	// 6. Hiding Spots (6 under-desk/alcove hides across Zone 2 & Zone 3 + 3 inside the 2 crawlspaces!)
+	SpawnSectorActor<APSHidingSpot>(FVector(2750.0f, 520.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_NorthLabW"));
+	SpawnSectorActor<APSHidingSpot>(FVector(4050.0f, 520.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_NorthLabE"));
+	SpawnSectorActor<APSHidingSpot>(FVector(2750.0f, 6980.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_SouthLabW"));
+	SpawnSectorActor<APSHidingSpot>(FVector(3400.0f, 2680.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_Observation"));
+	SpawnSectorActor<APSHidingSpot>(FVector(7450.0f, 520.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_ServerAlcove"));
+	SpawnSectorActor<APSHidingSpot>(FVector(6350.0f, 2520.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Desk_GeneticsCore"));
 
-	// NavMesh Exclusion over Zone 3 Maintenance Crawlspace (UNavArea_Null keeps Velociraptor out!)
-	if (APSCrawlspaceNavBlocker* NavBlocker = SpawnSectorActor<APSCrawlspaceNavBlocker>(FVector(6100.0f, 3428.0f, 65.0f), FRotator::ZeroRotator, TEXT("PS_CrawlspaceNavExclusion")))
+	// Crawlspace #1 Hiding Spots + NavMesh Exclusion (South Maintenance Duct)
+	SpawnSectorActor<APSHidingSpot>(FVector(6450.0f, 3882.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace1_West"));
+	SpawnSectorActor<APSHidingSpot>(FVector(7350.0f, 3882.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace1_East"));
+	if (APSCrawlspaceNavBlocker* NavBlocker1 = SpawnSectorActor<APSCrawlspaceNavBlocker>(FVector(6900.0f, 3882.0f, 65.0f), FRotator::ZeroRotator, TEXT("PS_CrawlspaceNavExclusion_South")))
 	{
-		NavBlocker->ConfigureExtent(FVector(730.0f, 118.0f, 70.0f));
+		NavBlocker1->ConfigureExtent(FVector(930.0f, 125.0f, 70.0f));
+	}
+
+	// Crawlspace #2 Hiding Spot + NavMesh Exclusion (East Cooling Vent Bypass)
+	SpawnSectorActor<APSHidingSpot>(FVector(8768.0f, 2500.0f, 55.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace2_EastVent"));
+	if (APSCrawlspaceNavBlocker* NavBlocker2 = SpawnSectorActor<APSCrawlspaceNavBlocker>(FVector(8768.0f, 2500.0f, 65.0f), FRotator::ZeroRotator, TEXT("PS_CrawlspaceNavExclusion_East")))
+	{
+		NavBlocker2->ConfigureExtent(FVector(125.0f, 780.0f, 70.0f));
 	}
 
 	// 7. Three Candidate Breaker Terminals in Zone 3 (GameMode activates 2 of 3 per run!)
-	SpawnSectorActor<APSBreakerTerminal>(FVector(4950.0f, 470.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), TEXT("PS_Breaker_1_ServerWingNW"));
-	SpawnSectorActor<APSBreakerTerminal>(FVector(7720.0f, 1050.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Breaker_2_MaintenanceNE"));
-	SpawnSectorActor<APSBreakerTerminal>(FVector(5990.0f, 2650.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Breaker_3_GeneticsCore"));
+	SpawnSectorActor<APSBreakerTerminal>(FVector(5750.0f, 370.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), TEXT("PS_Breaker_1_ServerWingNW"));
+	SpawnSectorActor<APSBreakerTerminal>(FVector(9120.0f, 1200.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Breaker_2_MaintenanceNE"));
+	SpawnSectorActor<APSBreakerTerminal>(FVector(6790.0f, 3025.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Breaker_3_GeneticsCore"));
 
 	// 8. Zone 4 Extraction Bulkhead (East exit wall, Yaw=0 -> console faces West into bay, trigger inside East alcove)
-	SpawnSectorActor<APSExtractionBulkhead>(FVector(7760.0f, 5250.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_ExtractionBulkhead_Zone4"));
+	SpawnSectorActor<APSExtractionBulkhead>(FVector(9160.0f, 6100.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), TEXT("PS_ExtractionBulkhead_Zone4"));
 
-	// 9. Fourteen Continuous Multi-Loop Patrol Waypoints across Zones 2, 3, and 4 (NONE in Zone 1!)
+	// 9. Eighteen Continuous Multi-Loop Patrol Waypoints across Zones 2, 3, and 4 (NONE in Zone 1!)
 	struct FWaypointSpec { int32 Index; FVector Loc; const TCHAR* Zone; const TCHAR* Suffix; };
 	const FWaypointSpec Waypoints[] = {
-		{  0, FVector(6200.0f, 1250.0f, 50.0f), TEXT("Zone3"), TEXT("ServerWingNorth") },
-		{  1, FVector(7350.0f, 1250.0f, 50.0f), TEXT("Zone3"), TEXT("MaintenanceNE") },
-		{  2, FVector(7350.0f, 2650.0f, 50.0f), TEXT("Zone3"), TEXT("EastCatwalk") },
-		{  3, FVector(7350.0f, 3950.0f, 50.0f), TEXT("Zone3"), TEXT("MaintenanceSE") },
-		{  4, FVector(6500.0f, 4900.0f, 50.0f), TEXT("Zone4"), TEXT("ExtractionNorth") },
-		{  5, FVector(6450.0f, 5650.0f, 50.0f), TEXT("Zone4"), TEXT("ExtractionSouth") },
-		{  6, FVector(5000.0f, 5250.0f, 50.0f), TEXT("Zone4"), TEXT("TransitionHall") },
-		{  7, FVector(4150.0f, 5100.0f, 50.0f), TEXT("Zone2"), TEXT("HubSE") },
-		{  8, FVector(1900.0f, 5100.0f, 50.0f), TEXT("Zone2"), TEXT("HubSW") },
-		{  9, FVector(1900.0f, 3100.0f, 50.0f), TEXT("Zone2"), TEXT("HubWestPromenade") },
-		{ 10, FVector(1900.0f, 1250.0f, 50.0f), TEXT("Zone2"), TEXT("HubNW") },
-		{ 11, FVector(4150.0f, 1250.0f, 50.0f), TEXT("Zone2"), TEXT("HubNE") },
-		{ 12, FVector(4950.0f, 2650.0f, 50.0f), TEXT("Zone3"), TEXT("GeneticsWestArch") },
-		{ 13, FVector(6100.0f, 2950.0f, 50.0f), TEXT("Zone3"), TEXT("GeneticsCore") }
+		{  0, FVector(6100.0f, 1250.0f, 50.0f), TEXT("Zone3"), TEXT("ServerAisleWest") },
+		{  1, FVector(7400.0f, 1250.0f, 50.0f), TEXT("Zone3"), TEXT("ServerAisleEast") },
+		{  2, FVector(8450.0f, 1250.0f, 50.0f), TEXT("Zone3"), TEXT("MaintenanceNE") },
+		{  3, FVector(8260.0f, 2500.0f, 50.0f), TEXT("Zone3"), TEXT("EastCatwalk") },
+		{  4, FVector(8260.0f, 4450.0f, 50.0f), TEXT("Zone3"), TEXT("MaintenanceSE") },
+		{  5, FVector(6900.0f, 4500.0f, 50.0f), TEXT("Zone3"), TEXT("MaintenanceSouth") },
+		{  6, FVector(5550.0f, 3025.0f, 50.0f), TEXT("Zone3"), TEXT("GeneticsWestArch") },
+		{  7, FVector(6900.0f, 3400.0f, 50.0f), TEXT("Zone3"), TEXT("GeneticsCore") },
+		{  8, FVector(7600.0f, 5500.0f, 50.0f), TEXT("Zone4"), TEXT("ExtractionNorth") },
+		{  9, FVector(7600.0f, 6650.0f, 50.0f), TEXT("Zone4"), TEXT("ExtractionSouth") },
+		{ 10, FVector(5600.0f, 6100.0f, 50.0f), TEXT("Zone4"), TEXT("TransitionHall") },
+		{ 11, FVector(4750.0f, 5500.0f, 50.0f), TEXT("Zone2"), TEXT("HubSE") },
+		{ 12, FVector(3400.0f, 6650.0f, 50.0f), TEXT("Zone2"), TEXT("SouthSideLab") },
+		{ 13, FVector(2050.0f, 5500.0f, 50.0f), TEXT("Zone2"), TEXT("HubSW") },
+		{ 14, FVector(2050.0f, 3700.0f, 50.0f), TEXT("Zone2"), TEXT("HubWestPromenade") },
+		{ 15, FVector(2050.0f, 1900.0f, 50.0f), TEXT("Zone2"), TEXT("HubNW") },
+		{ 16, FVector(3400.0f,  800.0f, 50.0f), TEXT("Zone2"), TEXT("NorthSideLab") },
+		{ 17, FVector(4750.0f, 1900.0f, 50.0f), TEXT("Zone2"), TEXT("HubNE") }
 	};
 	for (const FWaypointSpec& WP : Waypoints)
 	{
@@ -930,25 +1124,47 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 		}
 	}
 
-	// 10. Velociraptor Predator (spawned in Zone 3 Server Wing South aisle so Zone 1 start is always safe)
-	SpawnSectorActor<APSRaptorCharacter>(FVector(6200.0f, 1800.0f, 100.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Velociraptor_Zone3"));
+	// 10. Indoraptor Predator (spawned in Zone 3 open Server Wing corridor so Zone 1 start is always safe)
+	SpawnSectorActor<APSRaptorCharacter>(FVector(7050.0f, 1950.0f, 100.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Indoraptor_Zone3"));
 
 	// 11. Sector B Horror Audio Director (2D hum bed, Uneasy Silence ducking, pipe drip emitters)
-	SpawnSectorActor<APSAudioDirector>(FVector(4000.0f, 3250.0f, 360.0f), FRotator::ZeroRotator, TEXT("PS_AudioDirector"));
+	SpawnSectorActor<APSAudioDirector>(FVector(4750.0f, 3750.0f, 360.0f), FRotator::ZeroRotator, TEXT("PS_AudioDirector"));
 }
 
 void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 {
-	// 1. Dark Atmospheric Exponential Height Fog
-	if (AExponentialHeightFog* Fog = SpawnSectorActor<AExponentialHeightFog>(FVector(4000.0f, 3250.0f, 150.0f), FRotator::ZeroRotator, TEXT("PS_SectorB_DarkFog")))
+	// 1. Locked Pitch-Dark Horror Exposure (Unbound PostProcessVolume so dark corridors NEVER wash out to beige!)
+	if (APostProcessVolume* PPV = SpawnSectorActor<APostProcessVolume>(FVector(4750.0f, 3750.0f, 210.0f), FRotator::ZeroRotator, TEXT("PS_SectorB_HorrorPostProcess")))
+	{
+		PPV->bUnbound = true;
+		PPV->Priority = 10.0f;
+		PPV->BlendWeight = 1.0f;
+
+		FPostProcessSettings& PP = PPV->Settings;
+		PP.bOverride_AutoExposureMethod = true;
+		PP.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
+		PP.bOverride_AutoExposureMinBrightness = true;
+		PP.AutoExposureMinBrightness = 0.25f;
+		PP.bOverride_AutoExposureMaxBrightness = true;
+		PP.AutoExposureMaxBrightness = 0.65f;
+		PP.bOverride_AutoExposureBias = true;
+		PP.AutoExposureBias = -0.8f;
+		PP.bOverride_VignetteIntensity = true;
+		PP.VignetteIntensity = 0.45f;
+		PP.bOverride_ColorSaturation = true;
+		PP.ColorSaturation = FVector4(0.82f, 0.85f, 0.90f, 1.0f);
+	}
+
+	// 2. Deep Dark Slate-Blue Atmospheric Exponential Height Fog
+	if (AExponentialHeightFog* Fog = SpawnSectorActor<AExponentialHeightFog>(FVector(4750.0f, 3750.0f, 150.0f), FRotator::ZeroRotator, TEXT("PS_SectorB_DarkFog")))
 	{
 		if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
 		{
-			FogComp->SetFogDensity(0.036f);
+			FogComp->SetFogDensity(0.045f);
 			FogComp->SetFogHeightFalloff(0.14f);
-			FogComp->SetFogInscatteringColor(FLinearColor(0.012f, 0.022f, 0.030f, 1.0f));
-			FogComp->SetFogMaxOpacity(0.84f);
-			FogComp->SetStartDistance(280.0f);
+			FogComp->SetFogInscatteringColor(FLinearColor(0.008f, 0.012f, 0.018f, 1.0f));
+			FogComp->SetFogMaxOpacity(0.88f);
+			FogComp->SetStartDistance(220.0f);
 		}
 	}
 
@@ -962,51 +1178,44 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 				PLC->SetLightColor(Color);
 				PLC->SetIntensity(Intensity);
 				PLC->SetAttenuationRadius(Radius);
-				PLC->SetSourceRadius(18.0f);
+				PLC->SetSourceRadius(16.0f);
 				PLC->SetCastShadows(bCastShadows);
 			}
 			if (bEmergencyFlicker)
 			{
 				EmergencyRedLights.Add(Light);
+				AddEmergencyBeaconHousing(Loc + FVector(0.0f, 0.0f, 14.0f));
 			}
 		}
 	};
 
-	const FLinearColor ColdLabWhite(0.68f, 0.84f, 1.0f, 1.0f);
-	const FLinearColor EmergencyRed(1.0f, 0.07f, 0.04f, 1.0f);
-	const FLinearColor DimAmber(1.0f, 0.55f, 0.14f, 1.0f);
-	const FLinearColor CryoCyan(0.16f, 0.92f, 0.82f, 1.0f);
+	// Sparse horror palette: NO bright white corridor floods! Players MUST rely on flares in dark corridors.
+	const FLinearColor DimEmergencyWhite(0.58f, 0.72f, 0.86f, 1.0f);
+	const FLinearColor EmergencyRed(1.0f, 0.06f, 0.03f, 1.0f);
+	const FLinearColor DimAmber(1.0f, 0.48f, 0.10f, 1.0f);
+	const FLinearColor CryoCyan(0.14f, 0.86f, 0.80f, 1.0f);
 
-	// Zone 1: Intake Airlock & Security Vestibule
-	SpawnLabLight(FVector(550.0f, 3100.0f, 355.0f), ColdLabWhite, 1750.0f, 900.0f, false, TEXT("PS_Light_Z1_AirlockCenter"));
-	SpawnLabLight(FVector(850.0f, 2220.0f, 250.0f), CryoCyan, 650.0f, 520.0f, false, TEXT("PS_Light_Z1_SecurityMonitors"), false);
-	SpawnLabLight(FVector(1410.0f, 3100.0f, 315.0f), EmergencyRed, 950.0f, 600.0f, true, TEXT("PS_Light_Z1_ShutterWarningBeacon"));
+	// Zone 1: Minimal vestibule worklight + faint security monitor glow + flickering red shutter warning beacon
+	SpawnLabLight(FVector(520.0f, 3700.0f, 345.0f), DimEmergencyWhite, 420.0f, 650.0f, false, TEXT("PS_Light_Z1_AirlockDim"));
+	SpawnLabLight(FVector(880.0f, 2450.0f, 235.0f), CryoCyan, 320.0f, 440.0f, false, TEXT("PS_Light_Z1_SecurityMonitors"), false);
+	SpawnLabLight(FVector(1510.0f, 3700.0f, 315.0f), EmergencyRed, 850.0f, 680.0f, true, TEXT("PS_Light_Z1_ShutterWarningBeacon"));
 
-	// Zone 2: Cryo-Specimen Observation Hub (layered cold pools + cyan cryo-cylinder glow + red slam choke beacons)
-	SpawnLabLight(FVector(3050.0f, 3100.0f, 365.0f), ColdLabWhite, 2200.0f, 1100.0f, false, TEXT("PS_Light_Z2_ObservationCenter"));
-	SpawnLabLight(FVector(1900.0f, 3100.0f, 355.0f), ColdLabWhite, 1300.0f, 850.0f, false, TEXT("PS_Light_Z2_WestPromenade"));
-	SpawnLabLight(FVector(1900.0f, 1250.0f, 355.0f), ColdLabWhite, 1150.0f, 800.0f, false, TEXT("PS_Light_Z2_NorthWest"));
-	SpawnLabLight(FVector(1900.0f, 5100.0f, 355.0f), ColdLabWhite, 1150.0f, 800.0f, false, TEXT("PS_Light_Z2_SouthWest"));
-	SpawnLabLight(FVector(4150.0f, 3100.0f, 355.0f), ColdLabWhite, 1350.0f, 850.0f, false, TEXT("PS_Light_Z2_EastPromenade"));
-	// Cryo-Specimen Cylinder illumination (3 intact cyan-green + 1 breached flickering amber/red fault!)
-	SpawnLabLight(FVector(2650.0f, 2480.0f, 220.0f), CryoCyan, 1350.0f, 550.0f, false, TEXT("PS_Light_Z2_CryoVat_NW"), false);
-	SpawnLabLight(FVector(3450.0f, 2480.0f, 220.0f), CryoCyan, 1350.0f, 550.0f, false, TEXT("PS_Light_Z2_CryoVat_NE"), false);
-	SpawnLabLight(FVector(2650.0f, 3720.0f, 160.0f), DimAmber, 700.0f, 420.0f, true, TEXT("PS_Light_Z2_CryoVat_SW_Breached"), false);
-	SpawnLabLight(FVector(3450.0f, 3720.0f, 220.0f), CryoCyan, 1350.0f, 550.0f, false, TEXT("PS_Light_Z2_CryoVat_SE"), false);
-	// Flickering red emergency lights at the 2 Slam Door choke points
-	SpawnLabLight(FVector(3050.0f, 1250.0f, 325.0f), EmergencyRed, 1050.0f, 750.0f, true, TEXT("PS_Light_Z2_RedSlamNorth"));
-	SpawnLabLight(FVector(3050.0f, 5100.0f, 325.0f), EmergencyRed, 1050.0f, 750.0f, true, TEXT("PS_Light_Z2_RedSlamSouth"));
+	// Zone 2: Dark corridors; ONLY dim cyan intact specimen vats, flickering amber fault on 2 broken vats, and red slam beacons
+	SpawnLabLight(FVector(2900.0f, 2950.0f, 220.0f), CryoCyan, 780.0f, 520.0f, false, TEXT("PS_Light_Z2_CryoVat_NW"), false);
+	SpawnLabLight(FVector(3900.0f, 2950.0f, 165.0f), DimAmber, 420.0f, 400.0f, true, TEXT("PS_Light_Z2_CryoVat_NE_Breached"), false);
+	SpawnLabLight(FVector(2900.0f, 4450.0f, 165.0f), DimAmber, 420.0f, 400.0f, true, TEXT("PS_Light_Z2_CryoVat_SW_Breached"), false);
+	SpawnLabLight(FVector(3900.0f, 4450.0f, 220.0f), CryoCyan, 780.0f, 520.0f, false, TEXT("PS_Light_Z2_CryoVat_SE"), false);
+	SpawnLabLight(FVector(3400.0f, 1900.0f, 325.0f), EmergencyRed, 820.0f, 700.0f, true, TEXT("PS_Light_Z2_RedSlamNorth"));
+	SpawnLabLight(FVector(3400.0f, 5500.0f, 325.0f), EmergencyRed, 820.0f, 700.0f, true, TEXT("PS_Light_Z2_RedSlamSouth"));
 
-	// Zone 3: Genetics, Server Wing & Maintenance Loop
-	SpawnLabLight(FVector(5550.0f, 1300.0f, 355.0f), ColdLabWhite, 1400.0f, 950.0f, false, TEXT("PS_Light_Z3_ServerWingCenter"));
-	SpawnLabLight(FVector(5550.0f, 1300.0f, 190.0f), CryoCyan, 650.0f, 600.0f, false, TEXT("PS_Light_Z3_ServerLEDWash"), false);
-	SpawnLabLight(FVector(7350.0f, 1050.0f, 350.0f), EmergencyRed, 1050.0f, 800.0f, true, TEXT("PS_Light_Z3_RedMaintenanceNE"));
-	SpawnLabLight(FVector(6100.0f, 2650.0f, 355.0f), ColdLabWhite, 1650.0f, 950.0f, false, TEXT("PS_Light_Z3_GeneticsCore"));
-	SpawnLabLight(FVector(7350.0f, 2550.0f, 350.0f), ColdLabWhite, 1250.0f, 850.0f, false, TEXT("PS_Light_Z3_EastCatwalk"));
-	SpawnLabLight(FVector(6100.0f, 3950.0f, 345.0f), EmergencyRed, 950.0f, 780.0f, true, TEXT("PS_Light_Z3_RedMaintenanceSouth"));
+	// Zone 3: Pitch-dark server aisles & side vents; sparse flickering red beacons + faint broken server/console glow
+	SpawnLabLight(FVector(6300.0f, 1260.0f, 210.0f), DimAmber, 340.0f, 480.0f, false, TEXT("PS_Light_Z3_ServerFaultGlow"), false);
+	SpawnLabLight(FVector(8450.0f, 1200.0f, 340.0f), EmergencyRed, 820.0f, 740.0f, true, TEXT("PS_Light_Z3_RedMaintenanceNE"));
+	SpawnLabLight(FVector(6900.0f, 3025.0f, 295.0f), CryoCyan, 380.0f, 520.0f, false, TEXT("PS_Light_Z3_GeneticsConsoleGlow"), false);
+	SpawnLabLight(FVector(6900.0f, 4500.0f, 335.0f), EmergencyRed, 780.0f, 720.0f, true, TEXT("PS_Light_Z3_RedMaintenanceSouth"));
 
-	// Zone 4: Extraction Bulkhead Bay (dramatic red beacons + cold overhead bay pool)
-	SpawnLabLight(FVector(6450.0f, 5250.0f, 365.0f), ColdLabWhite, 1550.0f, 1050.0f, false, TEXT("PS_Light_Z4_ExtractionBayCenter"));
-	SpawnLabLight(FVector(7450.0f, 4850.0f, 320.0f), EmergencyRed, 1250.0f, 850.0f, true, TEXT("PS_Light_Z4_RedBeaconNorth"));
-	SpawnLabLight(FVector(7450.0f, 5650.0f, 320.0f), EmergencyRed, 1250.0f, 850.0f, true, TEXT("PS_Light_Z4_RedBeaconSouth"));
+	// Zone 4: Dramatic pulsing red extraction beacons flanking bulkhead + faint cold console pool
+	SpawnLabLight(FVector(8800.0f, 6100.0f, 310.0f), DimEmergencyWhite, 360.0f, 580.0f, false, TEXT("PS_Light_Z4_BulkheadConsoleDim"));
+	SpawnLabLight(FVector(8650.0f, 5450.0f, 325.0f), EmergencyRed, 1020.0f, 840.0f, true, TEXT("PS_Light_Z4_RedBeaconNorth"));
+	SpawnLabLight(FVector(8650.0f, 6750.0f, 325.0f), EmergencyRed, 1020.0f, 840.0f, true, TEXT("PS_Light_Z4_RedBeaconSouth"));
 }

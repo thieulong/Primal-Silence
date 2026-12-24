@@ -5,9 +5,11 @@
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/PSAudioHelper.h"
 #include "Core/PSGameMode.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -43,6 +45,104 @@ APSRaptorCharacter::APSRaptorCharacter()
 	}
 
 	BuildProxyGeometry();
+	SetupIndoraptorMesh();
+}
+
+void APSRaptorCharacter::SetupIndoraptorMesh()
+{
+	// Pivot grounded at the bottom of the capsule (-82cm) in standard Actor space (+X Forward, +Y Right, +Z Up).
+	const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 82.f;
+
+	IndoraptorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("IndoraptorPivot"));
+	IndoraptorPivot->SetupAttachment(GetRootComponent());
+	IndoraptorPivot->SetRelativeLocation(FVector(0.f, 0.f, -CapsuleHalfHeight));
+
+	IndoraptorEyesMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("IndoraptorEyesMesh"));
+	IndoraptorEyesMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	IndoraptorEyesMesh->SetGenerateOverlapEvents(false);
+	IndoraptorEyesMesh->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMeshFinder(
+		TEXT("/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_178.Object_178"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> EyesMeshFinder(
+		TEXT("/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_180.Object_180"));
+
+	USkeletalMeshComponent* BodySkeletalComp = GetMesh();
+	if (BodyMeshFinder.Succeeded() && BodyMeshFinder.Object && BodySkeletalComp)
+	{
+		bHasIndoraptorMesh = true;
+
+		// Imported GLB SkeletalMesh local axes: +Z = snout forward, -Y = up (height 122.22cm), X = left/right.
+		// FRotator(0, -90, 90) maps local +Z -> Actor +X, local -Y -> Actor +Z, local +X -> Actor -Y (det = +1).
+		BodySkeletalComp->SetupAttachment(IndoraptorPivot);
+		BodySkeletalComp->SetSkeletalMesh(BodyMeshFinder.Object);
+		BodySkeletalComp->SetRelativeLocation(FVector::ZeroVector);
+		BodySkeletalComp->SetRelativeRotation(FRotator(0.f, -90.f, 90.f));
+		BodySkeletalComp->SetRelativeScale3D(FVector(IndoraptorMeshScale));
+		BodySkeletalComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BodySkeletalComp->SetGenerateOverlapEvents(false);
+		BodySkeletalComp->SetCastShadow(true);
+		BodySkeletalComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+		IndoraptorEyesMesh->SetupAttachment(BodySkeletalComp);
+		IndoraptorEyesMesh->SetRelativeLocation(FVector::ZeroVector);
+		IndoraptorEyesMesh->SetRelativeRotation(FRotator::ZeroRotator);
+		IndoraptorEyesMesh->SetRelativeScale3D(FVector::OneVector);
+		if (EyesMeshFinder.Succeeded() && EyesMeshFinder.Object)
+		{
+			IndoraptorEyesMesh->SetSkeletalMesh(EyesMeshFinder.Object);
+			IndoraptorEyesMesh->SetLeaderPoseComponent(BodySkeletalComp);
+		}
+		else
+		{
+			IndoraptorEyesMesh->SetVisibility(false, false);
+			IndoraptorEyesMesh->SetHiddenInGame(true);
+		}
+
+		// Reposition predatory eye glint light right in front of the Indoraptor's real eyes
+		// (Object_180 origin in unscaled actor space: X=+78.89cm, Z=+114.58cm -> scaled by IndoraptorMeshScale).
+		if (EyeGlowLight)
+		{
+			EyeGlowLight->SetupAttachment(IndoraptorPivot);
+			EyeGlowLight->SetRelativeLocation(FVector(82.f * IndoraptorMeshScale, 0.f, 114.6f * IndoraptorMeshScale));
+			EyeGlowLight->SetIntensity(900.f);
+			EyeGlowLight->SetAttenuationRadius(200.f);
+			EyeGlowLight->SetLightColor(FLinearColor(1.0f, 0.65f, 0.08f, 1.f));
+		}
+
+		HideProxyGeometry();
+	}
+	else
+	{
+		IndoraptorEyesMesh->SetupAttachment(IndoraptorPivot);
+		IndoraptorEyesMesh->SetVisibility(false, false);
+		IndoraptorEyesMesh->SetHiddenInGame(true);
+	}
+}
+
+void APSRaptorCharacter::HideProxyGeometry()
+{
+	auto HideMesh = [](UStaticMeshComponent* Comp)
+	{
+		if (Comp)
+		{
+			Comp->SetVisibility(false, false);
+			Comp->SetHiddenInGame(true);
+			Comp->SetCastShadow(false);
+			Comp->SetComponentTickEnabled(false);
+		}
+	};
+
+	HideMesh(TorsoMesh);
+	HideMesh(TailBaseMesh);
+	HideMesh(TailTipMesh);
+	HideMesh(LeftLegMesh);
+	HideMesh(RightLegMesh);
+	HideMesh(NeckMesh);
+	HideMesh(HeadMesh);
+	HideMesh(SnoutMesh);
+	HideMesh(LeftEyeMesh);
+	HideMesh(RightEyeMesh);
 }
 
 void APSRaptorCharacter::BuildProxyGeometry()
@@ -168,7 +268,15 @@ void APSRaptorCharacter::BuildProxyGeometry()
 void APSRaptorCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-	ApplyDynamicProxyMaterials();
+
+	if (bHasIndoraptorMesh)
+	{
+		HideProxyGeometry();
+	}
+	else
+	{
+		ApplyDynamicProxyMaterials();
+	}
 }
 
 void APSRaptorCharacter::ApplyDynamicProxyMaterials()
@@ -237,6 +345,11 @@ void APSRaptorCharacter::Tick(float DeltaTime)
 
 FVector APSRaptorCharacter::GetHeadAudioLocation() const
 {
+	if (bHasIndoraptorMesh && IndoraptorPivot)
+	{
+		return IndoraptorPivot->GetComponentTransform().TransformPosition(
+			FVector(79.f * IndoraptorMeshScale, 0.f, 114.6f * IndoraptorMeshScale));
+	}
 	return HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f));
 }
 
@@ -375,9 +488,94 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 {
 	const float Speed2D = GetVelocity().Size2D();
+	const EPSRaptorState State = GetCurrentState();
+	IdleBreathTime += DeltaTime * 2.2f;
+
 	if (Speed2D > 20.f && !IsFlinching())
 	{
 		GaitCycleTime += DeltaTime * FMath::Clamp(Speed2D / 90.f, 2.5f, 11.f);
+	}
+
+	if (bHasIndoraptorMesh && IndoraptorPivot)
+	{
+		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 82.f;
+		const bool bMoving = (Speed2D > 20.f && !IsFlinching() && !bCaptureTriggered);
+		const bool bChasing = (State == EPSRaptorState::Chase);
+
+		float DesiredCrouch = 0.f;
+		float DesiredPitch = FMath::Sin(IdleBreathTime) * 1.4f;
+		float DesiredRoll = 0.f;
+		float DesiredYaw = 0.f;
+		float DesiredLungeX = 0.f;
+
+		if (bCaptureTriggered)
+		{
+			// Ferocious forward lunge on capture
+			DesiredPitch = -22.f;
+			DesiredLungeX = 26.f;
+			DesiredCrouch = -8.f;
+		}
+		else if (IsFlinching())
+		{
+			// Recoil backward & shake head away from flare glare
+			DesiredPitch = 16.f;
+			DesiredYaw = FMath::Sin(FlinchRemainingTime * 22.f) * 14.f;
+			DesiredRoll = -12.f;
+		}
+		else if (bIsChaseTelegraphing)
+		{
+			// Coiled crouch-windup before sprinting lunge
+			DesiredCrouch = -18.f;
+			DesiredPitch = -18.f;
+		}
+		else if (bChasing)
+		{
+			// Low, aggressive forward sprint lean
+			DesiredPitch = -11.f + (bMoving ? FMath::Cos(GaitCycleTime * 2.f) * 3.0f : 0.f);
+			DesiredCrouch = -6.f;
+		}
+		else if (State == EPSRaptorState::StalkAmbush)
+		{
+			DesiredPitch = -7.f;
+			DesiredCrouch = -10.f;
+		}
+		else if (State == EPSRaptorState::SuspiciousLockOn)
+		{
+			// Predatory curiosity tilt/sway
+			DesiredPitch = -3.f + FMath::Sin(IdleBreathTime * 1.3f) * 1.5f;
+			DesiredRoll = TargetHeadRoll * 0.42f;
+		}
+		else if (State == EPSRaptorState::Investigate || State == EPSRaptorState::Search)
+		{
+			DesiredYaw = TargetHeadYaw * 0.35f;
+			DesiredPitch = -2.f;
+		}
+
+		if (bMoving)
+		{
+			const float StrideRollAmp = bChasing ? 5.5f : 3.5f;
+			const float StrideYawAmp = bChasing ? 4.5f : 2.5f;
+			DesiredRoll += FMath::Sin(GaitCycleTime) * StrideRollAmp;
+			DesiredYaw += FMath::Sin(GaitCycleTime) * StrideYawAmp;
+		}
+
+		CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouch, DeltaTime, 9.f);
+		CurrentBodyPitch = FMath::FInterpTo(CurrentBodyPitch, DesiredPitch, DeltaTime, 9.f);
+		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 7.f);
+		CurrentBodyYaw = FMath::FInterpTo(CurrentBodyYaw, DesiredYaw, DeltaTime, 7.f);
+		CurrentLungeOffset = FMath::FInterpTo(CurrentLungeOffset, DesiredLungeX, DeltaTime, 12.f);
+
+		const float BobAmp = bChasing ? 8.5f : 4.2f;
+		const float BobZ = bMoving ? FMath::Abs(FMath::Sin(GaitCycleTime)) * BobAmp : FMath::Sin(IdleBreathTime) * 1.2f;
+		const float SwayY = bMoving ? FMath::Sin(GaitCycleTime) * (bChasing ? 5.0f : 2.8f) : 0.f;
+		const float RamKickX = (DoorRamPulseTimer > 0.f) ? FMath::Sin(DoorRamPulseTimer * 25.f) * 14.f : 0.f;
+
+		IndoraptorPivot->SetRelativeLocation(FVector(
+			RamKickX + CurrentLungeOffset,
+			SwayY,
+			-CapsuleHalfHeight + BobZ + CurrentCrouchOffset));
+		IndoraptorPivot->SetRelativeRotation(FRotator(CurrentBodyPitch, CurrentBodyYaw, CurrentBodyRoll));
+		return;
 	}
 
 	const float LegSwing = (Speed2D > 20.f && !IsFlinching()) ? FMath::Sin(GaitCycleTime) * 28.f : 0.f;
@@ -416,7 +614,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		// Menacing crouch-windup pose: snout dipped low before the lunge
 		DesiredPitch = -26.f;
 	}
-	else if (GetCurrentState() == EPSRaptorState::Chase)
+	else if (State == EPSRaptorState::Chase)
 	{
 		DesiredPitch = -10.f;
 	}
@@ -464,6 +662,15 @@ void APSRaptorCharacter::CheckCaptureOverlap()
 		{
 			return;
 		}
+	}
+
+	// CRITICAL: Prevent biting through solid walls, closed shutters, or closed slam doors.
+	// Require a verified unobstructed visibility line-of-sight from the raptor's head to the player's chest.
+	const FVector CaptureTraceStart = GetActorLocation() + FVector(0.f, 0.f, 120.f);
+	const FVector CaptureTraceEnd = PlayerPawn->GetActorLocation() + FVector(0.f, 0.f, 35.f);
+	if (!UPSEQSHelper::HasLineOfSight(World, CaptureTraceStart, CaptureTraceEnd, this, PlayerPawn))
+	{
+		return;
 	}
 
 	if (APSGameMode* GM = World->GetAuthGameMode<APSGameMode>())
@@ -538,7 +745,10 @@ bool APSRaptorCharacter::HasLineOfSightToActor(const AActor* TargetActor) const
 		return false;
 	}
 
-	const FVector EyePos = HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f));
+	// Keep the trace origin safely inside the capsule so the Indoraptor's long snout never pokes past thin walls/doors.
+	const FVector EyePos = bHasIndoraptorMesh
+		? (GetActorLocation() + FVector(0.f, 0.f, 120.f))
+		: (HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f)));
 	const FVector TargetPos = TargetActor->GetActorLocation() + FVector(0.f, 0.f, 40.f);
 	const FVector ToTarget = TargetPos - EyePos;
 	const float Dist = ToTarget.Size();

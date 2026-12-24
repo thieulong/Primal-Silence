@@ -1,5 +1,6 @@
 #include "Interactables/PSFlareBox.h"
 #include "Core/PSAudioHelper.h"
+#include "Core/PSMaterialHelper.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/PointLightComponent.h"
@@ -83,23 +84,67 @@ APSFlareBox::APSFlareBox()
 	}
 }
 
+void APSFlareBox::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	if (UMaterialInterface* MetalMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
+	{
+		if (BoxHousingMesh)
+		{
+			BoxHousingMesh->SetMaterial(0, MetalMat);
+		}
+	}
+
+	if (UMaterialInterface* GlassMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::ContainmentGlass))
+	{
+		if (GlassPanelMesh)
+		{
+			GlassPanelMesh->SetMaterial(0, GlassMat);
+		}
+	}
+
+	if (UMaterialInterface* EmissiveMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::EmissiveBeacon))
+	{
+		if (InnerFlareMesh)
+		{
+			InnerFlareMesh->SetMaterial(0, EmissiveMat);
+		}
+		UStaticMeshComponent* TrimMeshes[] = { TrimTopMesh, TrimBottomMesh, TrimLeftMesh, TrimRightMesh };
+		for (UStaticMeshComponent* TrimMesh : TrimMeshes)
+		{
+			if (TrimMesh)
+			{
+				TrimMesh->SetMaterial(0, EmissiveMat);
+			}
+		}
+	}
+}
+
 void APSFlareBox::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInstanceDynamic* HousingMat = BoxHousingMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (BoxHousingMesh)
 	{
-		HousingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.68f, 0.08f, 0.06f, 1.0f));
+		if (UMaterialInstanceDynamic* HousingMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.58f, 0.10f, 0.08f, 1.0f)))
+		{
+			BoxHousingMesh->SetMaterial(0, HousingMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* GlassMat = GlassPanelMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (GlassPanelMesh)
 	{
-		GlassMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.78f, 0.85f, 0.5f));
+		if (UMaterialInstanceDynamic* GlassMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::ContainmentGlass, FLinearColor(0.55f, 0.78f, 0.85f, 1.0f)))
+		{
+			GlassPanelMesh->SetMaterial(0, GlassMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* FlareMat = InnerFlareMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (InnerFlareMesh)
 	{
-		const FLinearColor FlareColor(2.2f, 0.22f, 0.12f, 1.0f);
-		FlareMat->SetVectorParameterValue(TEXT("Color"), FlareColor);
-		FlareMat->SetVectorParameterValue(TEXT("EmissiveColor"), FlareColor);
+		if (UMaterialInstanceDynamic* FlareMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(1.0f, 0.16f, 0.08f, 1.0f), 2.5f))
+		{
+			InnerFlareMesh->SetMaterial(0, FlareMat);
+		}
 	}
 
 	TrimMaterials.Reset();
@@ -108,8 +153,9 @@ void APSFlareBox::BeginPlay()
 	{
 		if (TrimMesh)
 		{
-			if (UMaterialInstanceDynamic* TrimMat = TrimMesh->CreateAndSetMaterialInstanceDynamic(0))
+			if (UMaterialInstanceDynamic* TrimMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(1.0f, 0.10f, 0.05f, 1.0f), 3.5f))
 			{
+				TrimMesh->SetMaterial(0, TrimMat);
 				TrimMaterials.Add(TrimMat);
 			}
 		}
@@ -193,14 +239,15 @@ void APSFlareBox::UpdateVisuals()
 
 	const FLinearColor TrimColor = bIsBroken
 		? FLinearColor(0.18f, 0.03f, 0.02f, 1.0f)
-		: FLinearColor(3.5f, 0.16f, 0.08f, 1.0f);
+		: FLinearColor(1.0f, 0.10f, 0.05f, 1.0f);
+	const float TrimEmissiveStrength = bIsBroken ? 0.15f : 3.5f;
 
 	for (UMaterialInstanceDynamic* TrimMat : TrimMaterials)
 	{
 		if (TrimMat)
 		{
-			TrimMat->SetVectorParameterValue(TEXT("Color"), TrimColor);
-			TrimMat->SetVectorParameterValue(TEXT("EmissiveColor"), TrimColor);
+			TrimMat->SetVectorParameterValue(TEXT("BaseTint"), TrimColor);
+			TrimMat->SetScalarParameterValue(TEXT("EmissiveStrength"), TrimEmissiveStrength);
 		}
 	}
 

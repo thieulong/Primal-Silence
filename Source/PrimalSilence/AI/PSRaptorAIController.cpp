@@ -438,10 +438,14 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	LastNoiseLocation = Stimulus.StimulusLocation;
 	LastNoiseTag = Tag;
 
+	const float DistToNoise = GetPawn() ? FVector::Dist(GetPawn()->GetActorLocation(), LastNoiseLocation) : 0.f;
+	const bool bNearbyDoorDrag = (Tag == PSNoiseTags::DoorDrag) && (DistToNoise <= NearbyDoorHearingRange);
+
 	if (Tag == PSNoiseTags::FlareBoxBreak ||
 	    Tag == PSNoiseTags::DoorSlam ||
 	    Tag == PSNoiseTags::ExtractionGrind ||
 	    Tag == PSNoiseTags::BreakerReset ||
+	    bNearbyDoorDrag ||
 	    Stimulus.Strength >= 0.85f)
 	{
 		bZone1GraceBroken = true;
@@ -462,17 +466,27 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// During SuspiciousLockOn, a loud sound from the player breaks stealth immediately
+	// During SuspiciousLockOn, a loud sound or nearby door drag from the player breaks stealth immediately
 	if (CurrentState == EPSRaptorState::SuspiciousLockOn)
 	{
-		if (Tag == PSNoiseTags::FlareStrike || Tag == PSNoiseTags::DoorSlam || Tag == PSNoiseTags::FlareBoxBreak || Stimulus.Strength >= 0.75f)
+		const bool bCloseDoorDrag = (Tag == PSNoiseTags::DoorDrag) && (DistToNoise <= LockOnDoorEscalateRange);
+		if (Tag == PSNoiseTags::FlareStrike ||
+		    Tag == PSNoiseTags::DoorSlam ||
+		    Tag == PSNoiseTags::FlareBoxBreak ||
+		    bCloseDoorDrag ||
+		    Stimulus.Strength >= 0.75f)
 		{
 			TransitionToState(EPSRaptorState::Chase);
 		}
 		return;
 	}
 
-	const float DistToNoise = GetPawn() ? FVector::Dist(GetPawn()->GetActorLocation(), LastNoiseLocation) : 0.f;
+	// Nearby door drag within 1200 cm ALWAYS interrupts Patrol/Search/StalkAmbush -> Investigate at door location
+	if (bNearbyDoorDrag)
+	{
+		TransitionToState(EPSRaptorState::Investigate);
+		return;
+	}
 
 	// High-priority wing-wide alerts go directly to Investigate
 	const bool bHighPriority =
@@ -489,7 +503,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// Footsteps or DoorDrag: occasionally choose StalkAmbush when at mid/far range to cut off the player
+	// Footsteps or distant DoorDrag: occasionally choose StalkAmbush when at mid/far range to cut off the player
 	if ((Tag == PSNoiseTags::Footstep || Tag == PSNoiseTags::DoorDrag) && DistToNoise > 900.f && FMath::FRand() < 0.4f)
 	{
 		TransitionToState(EPSRaptorState::StalkAmbush);

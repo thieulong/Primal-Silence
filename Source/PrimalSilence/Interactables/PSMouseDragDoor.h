@@ -55,7 +55,7 @@ public:
 	float LoudDeltaThreshold = 3.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Noise")
-	float NoiseEmitCooldown = 0.30f;
+	float NoiseEmitCooldown = 0.25f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Audio")
 	float CreakAudioCooldown = 0.55f;
@@ -64,9 +64,11 @@ public:
 	float ScreechAudioCooldown = 0.75f;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
 	void UpdateDoorVisuals();
+	void EmitLatchClickNoise(AActor* Interactor);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;

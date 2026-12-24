@@ -51,6 +51,7 @@ public:
 	float DiegeticCueRadius = 220.0f;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
 	UFUNCTION()

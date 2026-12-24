@@ -7,6 +7,8 @@
 
 class UAudioComponent;
 class UStaticMeshComponent;
+class USkeletalMeshComponent;
+class USkeletalMesh;
 class UPointLightComponent;
 class UMaterialInstanceDynamic;
 class USoundBase;
@@ -106,8 +108,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float DoorRamShakeRadius = 1200.f;
 
+	/** Uniform scale applied to the imported Indoraptor skeletal mesh (~1.60 -> ~1.96m tall, clears 240cm doorways). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
+	float IndoraptorMeshScale = 1.60f;
+
 protected:
+	void SetupIndoraptorMesh();
 	void BuildProxyGeometry();
+	void HideProxyGeometry();
 	void ApplyDynamicProxyMaterials();
 	void UpdateProceduralAnimation(float DeltaTime);
 	void UpdateFootstepAudio(float DeltaTime);
@@ -115,7 +123,17 @@ protected:
 	void CheckCaptureOverlap();
 	FVector GetHeadAudioLocation() const;
 
-	/** Proxy body root */
+	/** Pivot at capsule bottom (Actor +X Forward, +Y Right, +Z Up) driving the real Indoraptor mesh. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<USceneComponent> IndoraptorPivot;
+
+	/** Companion skeletal mesh for the Indoraptor eyes (follows GetMesh() pose and transform). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<USkeletalMeshComponent> IndoraptorEyesMesh;
+
+	bool bHasIndoraptorMesh = false;
+
+	/** Proxy body root (fallback only when Indoraptor skeletal mesh is unavailable) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
 	TObjectPtr<USceneComponent> BodyRoot;
 
@@ -182,6 +200,7 @@ protected:
 	float CurrentCrouchOffset = 0.f;
 
 	float GaitCycleTime = 0.f;
+	float IdleBreathTime = 0.f;
 	float StepDistanceAccum = 0.f;
 	float LastChaseShriekTime = -100.f;
 	bool bBreathLoopAttempted = false;
@@ -189,4 +208,9 @@ protected:
 	bool bIsChaseTelegraphing = false;
 	float DoorRamPulseTimer = 0.f;
 	bool bCaptureTriggered = false;
+
+	float CurrentBodyPitch = 0.f;
+	float CurrentBodyYaw = 0.f;
+	float CurrentBodyRoll = 0.f;
+	float CurrentLungeOffset = 0.f;
 };

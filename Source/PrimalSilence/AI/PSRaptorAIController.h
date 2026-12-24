@@ -154,6 +154,12 @@ protected:
 	float HearingMaxRange = 4500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float NearbyDoorHearingRange = 1200.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LockOnDoorEscalateRange = 900.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float DarkIlluminationThreshold = 0.45f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")

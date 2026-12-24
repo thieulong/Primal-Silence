@@ -1,5 +1,6 @@
 #include "Interactables/PSHidingSpot.h"
 #include "AI/PSRaptorCharacter.h"
+#include "Core/PSMaterialHelper.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Player/PSVisibilityComponent.h"
 #include "Components/BoxComponent.h"
@@ -45,6 +46,19 @@ APSHidingSpot::APSHidingSpot()
 	}
 }
 
+void APSHidingSpot::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	if (UMaterialInterface* EmissiveMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::EmissiveBeacon))
+	{
+		if (FloorClearanceStripMesh)
+		{
+			FloorClearanceStripMesh->SetMaterial(0, EmissiveMat);
+		}
+	}
+}
+
 void APSHidingSpot::BeginPlay()
 {
 	Super::BeginPlay();
@@ -56,7 +70,12 @@ void APSHidingSpot::BeginPlay()
 		HideVolume->OnComponentEndOverlap.AddDynamic(this, &APSHidingSpot::HandleVolumeEndOverlap);
 	}
 
-	FloorStripMaterial = FloorClearanceStripMesh ? FloorClearanceStripMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	FloorStripMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, DiegeticCueColor, 1.85f);
+	if (FloorClearanceStripMesh && FloorStripMaterial)
+	{
+		FloorClearanceStripMesh->SetMaterial(0, FloorStripMaterial);
+	}
+
 	UpdateDiegeticCueVisuals();
 }
 
@@ -185,13 +204,8 @@ void APSHidingSpot::UpdateDiegeticCueVisuals()
 	if (FloorStripMaterial)
 	{
 		const float EmissiveScale = bPlayerConcealed ? 0.85f : 1.85f;
-		const FLinearColor StripColor(
-			DiegeticCueColor.R * EmissiveScale,
-			DiegeticCueColor.G * EmissiveScale,
-			DiegeticCueColor.B * EmissiveScale,
-			1.0f);
-		FloorStripMaterial->SetVectorParameterValue(TEXT("Color"), StripColor);
-		FloorStripMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), StripColor);
+		FloorStripMaterial->SetVectorParameterValue(TEXT("BaseTint"), DiegeticCueColor);
+		FloorStripMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveScale);
 	}
 
 	if (DiegeticCueLight)

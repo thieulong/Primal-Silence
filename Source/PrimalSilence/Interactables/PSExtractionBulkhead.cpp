@@ -1,6 +1,7 @@
 #include "Interactables/PSExtractionBulkhead.h"
 #include "Core/PSAudioHelper.h"
 #include "Core/PSGameMode.h"
+#include "Core/PSMaterialHelper.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/BoxComponent.h"
@@ -121,45 +122,120 @@ APSExtractionBulkhead::APSExtractionBulkhead()
 	}
 }
 
+void APSExtractionBulkhead::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	if (UMaterialInterface* HazardMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::HazardStripe))
+	{
+		if (FrameTopMesh)
+		{
+			FrameTopMesh->SetMaterial(0, HazardMat);
+		}
+	}
+
+	if (UMaterialInterface* MetalMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
+	{
+		UStaticMeshComponent* MetalMeshes[] = {
+			LeftFrameRibMesh, RightFrameRibMesh,
+			LeftButtressRibMesh, RightButtressRibMesh,
+			LeftDoorLeafMesh, RightDoorLeafMesh,
+			OverrideConsoleMesh
+		};
+		for (UStaticMeshComponent* MeshComp : MetalMeshes)
+		{
+			if (MeshComp)
+			{
+				MeshComp->SetMaterial(0, MetalMat);
+			}
+		}
+	}
+
+	if (UMaterialInterface* EmissiveMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::EmissiveBeacon))
+	{
+		if (ConsoleScreenMesh)
+		{
+			ConsoleScreenMesh->SetMaterial(0, EmissiveMat);
+		}
+		if (OverheadBeaconMesh)
+		{
+			OverheadBeaconMesh->SetMaterial(0, EmissiveMat);
+		}
+	}
+}
+
 void APSExtractionBulkhead::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInstanceDynamic* FrameMat = FrameTopMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (FrameTopMesh)
 	{
-		FrameMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.11f, 0.12f, 0.14f, 1.0f));
+		if (UMaterialInstanceDynamic* FrameMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::HazardStripe, FLinearColor(0.95f, 0.75f, 0.18f, 1.0f)))
+		{
+			FrameTopMesh->SetMaterial(0, FrameMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* LeftRibMat = LeftFrameRibMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (LeftFrameRibMesh)
 	{
-		LeftRibMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.11f, 0.12f, 0.14f, 1.0f));
+		if (UMaterialInstanceDynamic* LeftRibMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.14f, 0.15f, 0.17f, 1.0f)))
+		{
+			LeftFrameRibMesh->SetMaterial(0, LeftRibMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* RightRibMat = RightFrameRibMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (RightFrameRibMesh)
 	{
-		RightRibMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.11f, 0.12f, 0.14f, 1.0f));
+		if (UMaterialInstanceDynamic* RightRibMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.14f, 0.15f, 0.17f, 1.0f)))
+		{
+			RightFrameRibMesh->SetMaterial(0, RightRibMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* LeftButtressMat = LeftButtressRibMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (LeftButtressRibMesh)
 	{
-		LeftButtressMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.17f, 0.19f, 0.22f, 1.0f));
+		if (UMaterialInstanceDynamic* LeftButtressMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.20f, 0.22f, 0.25f, 1.0f)))
+		{
+			LeftButtressRibMesh->SetMaterial(0, LeftButtressMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* RightButtressMat = RightButtressRibMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (RightButtressRibMesh)
 	{
-		RightButtressMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.17f, 0.19f, 0.22f, 1.0f));
+		if (UMaterialInstanceDynamic* RightButtressMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.20f, 0.22f, 0.25f, 1.0f)))
+		{
+			RightButtressRibMesh->SetMaterial(0, RightButtressMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* LeafMatL = LeftDoorLeafMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (LeftDoorLeafMesh)
 	{
-		LeafMatL->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.20f, 0.22f, 0.25f, 1.0f));
+		if (UMaterialInstanceDynamic* LeafMatL = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.24f, 0.26f, 0.30f, 1.0f)))
+		{
+			LeftDoorLeafMesh->SetMaterial(0, LeafMatL);
+		}
 	}
-	if (UMaterialInstanceDynamic* LeafMatR = RightDoorLeafMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (RightDoorLeafMesh)
 	{
-		LeafMatR->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.20f, 0.22f, 0.25f, 1.0f));
+		if (UMaterialInstanceDynamic* LeafMatR = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.24f, 0.26f, 0.30f, 1.0f)))
+		{
+			RightDoorLeafMesh->SetMaterial(0, LeafMatR);
+		}
 	}
-	if (UMaterialInstanceDynamic* ConsoleMat = OverrideConsoleMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (OverrideConsoleMesh)
 	{
-		ConsoleMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.14f, 0.16f, 0.18f, 1.0f));
+		if (UMaterialInstanceDynamic* ConsoleMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.16f, 0.18f, 0.20f, 1.0f)))
+		{
+			OverrideConsoleMesh->SetMaterial(0, ConsoleMat);
+		}
 	}
 
-	ConsoleScreenMaterial = ConsoleScreenMesh ? ConsoleScreenMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
-	OverheadBeaconMaterial = OverheadBeaconMesh ? OverheadBeaconMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	ConsoleScreenMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(1.0f, 0.08f, 0.05f, 1.0f), 3.4f);
+	if (ConsoleScreenMesh && ConsoleScreenMaterial)
+	{
+		ConsoleScreenMesh->SetMaterial(0, ConsoleScreenMaterial);
+	}
+
+	OverheadBeaconMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(1.0f, 0.07f, 0.04f, 1.0f), 3.8f);
+	if (OverheadBeaconMesh && OverheadBeaconMaterial)
+	{
+		OverheadBeaconMesh->SetMaterial(0, OverheadBeaconMaterial);
+	}
 
 	if (ExtractionTriggerVolume)
 	{
@@ -192,9 +268,8 @@ void APSExtractionBulkhead::Tick(float DeltaTime)
 		if (OverheadBeaconMaterial)
 		{
 			const float EmissiveScale = FMath::Lerp(2.2f, 4.5f, SlowPulse);
-			const FLinearColor BeaconGlow(1.0f * EmissiveScale, 0.07f * EmissiveScale, 0.04f * EmissiveScale, 1.0f);
-			OverheadBeaconMaterial->SetVectorParameterValue(TEXT("Color"), BeaconGlow);
-			OverheadBeaconMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), BeaconGlow);
+			OverheadBeaconMaterial->SetVectorParameterValue(TEXT("BaseTint"), FLinearColor(1.0f, 0.07f, 0.04f, 1.0f));
+			OverheadBeaconMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveScale);
 		}
 		return;
 	}
@@ -228,16 +303,16 @@ void APSExtractionBulkhead::Tick(float DeltaTime)
 	}
 
 	const float FlashScale = FMath::Lerp(1.2f, 4.8f, FastFlash);
-	const FLinearColor FlashRed(1.0f * FlashScale, 0.06f * FlashScale, 0.03f * FlashScale, 1.0f);
+	const FLinearColor FlashRed(1.0f, 0.06f, 0.03f, 1.0f);
 	if (ConsoleScreenMaterial)
 	{
-		ConsoleScreenMaterial->SetVectorParameterValue(TEXT("Color"), FlashRed);
-		ConsoleScreenMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), FlashRed);
+		ConsoleScreenMaterial->SetVectorParameterValue(TEXT("BaseTint"), FlashRed);
+		ConsoleScreenMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), FlashScale);
 	}
 	if (OverheadBeaconMaterial)
 	{
-		OverheadBeaconMaterial->SetVectorParameterValue(TEXT("Color"), FlashRed);
-		OverheadBeaconMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), FlashRed);
+		OverheadBeaconMaterial->SetVectorParameterValue(TEXT("BaseTint"), FlashRed);
+		OverheadBeaconMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), FlashScale);
 	}
 
 	if (NextGrindNoiseTimer <= 0.0f)
@@ -409,27 +484,27 @@ void APSExtractionBulkhead::HandleExtractionOverlap(
 void APSExtractionBulkhead::UpdateVisuals()
 {
 	FLinearColor ConsoleColor(1.0f, 0.08f, 0.05f, 1.0f);
-	FLinearColor ConsoleEmissive(3.4f, 0.20f, 0.12f, 1.0f);
+	float ConsoleEmissiveStrength = 3.4f;
 	FLinearColor BeaconColor(1.0f, 0.07f, 0.04f, 1.0f);
-	FLinearColor BeaconEmissive(3.8f, 0.22f, 0.12f, 1.0f);
+	float BeaconEmissiveStrength = 3.8f;
 	float BeaconIntensity = 6000.0f;
 	float ConsoleIntensity = 1600.0f;
 
 	if (bIsOpen)
 	{
 		ConsoleColor = FLinearColor(0.08f, 1.0f, 0.25f, 1.0f);
-		ConsoleEmissive = FLinearColor(0.25f, 3.6f, 0.85f, 1.0f);
+		ConsoleEmissiveStrength = 3.6f;
 		BeaconColor = FLinearColor(0.08f, 1.0f, 0.25f, 1.0f);
-		BeaconEmissive = FLinearColor(0.25f, 3.8f, 0.90f, 1.0f);
+		BeaconEmissiveStrength = 3.8f;
 		BeaconIntensity = 5500.0f;
 		ConsoleIntensity = 1800.0f;
 	}
 	else if (bIsGrinding)
 	{
 		ConsoleColor = FLinearColor(1.0f, 0.06f, 0.03f, 1.0f);
-		ConsoleEmissive = FLinearColor(4.2f, 0.22f, 0.10f, 1.0f);
+		ConsoleEmissiveStrength = 4.2f;
 		BeaconColor = FLinearColor(1.0f, 0.06f, 0.03f, 1.0f);
-		BeaconEmissive = FLinearColor(4.5f, 0.22f, 0.10f, 1.0f);
+		BeaconEmissiveStrength = 4.5f;
 		BeaconIntensity = 6500.0f;
 		ConsoleIntensity = 2000.0f;
 	}
@@ -437,9 +512,9 @@ void APSExtractionBulkhead::UpdateVisuals()
 	{
 		// Amber/green ready console while overhead beacon pulses red to anchor extraction landmark.
 		ConsoleColor = FLinearColor(0.75f, 1.0f, 0.12f, 1.0f);
-		ConsoleEmissive = FLinearColor(2.4f, 3.2f, 0.35f, 1.0f);
+		ConsoleEmissiveStrength = 3.2f;
 		BeaconColor = FLinearColor(1.0f, 0.08f, 0.04f, 1.0f);
-		BeaconEmissive = FLinearColor(3.8f, 0.24f, 0.12f, 1.0f);
+		BeaconEmissiveStrength = 3.8f;
 		BeaconIntensity = 6000.0f;
 		ConsoleIntensity = 1800.0f;
 	}
@@ -460,14 +535,14 @@ void APSExtractionBulkhead::UpdateVisuals()
 
 	if (ConsoleScreenMaterial)
 	{
-		ConsoleScreenMaterial->SetVectorParameterValue(TEXT("Color"), ConsoleEmissive);
-		ConsoleScreenMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), ConsoleEmissive);
+		ConsoleScreenMaterial->SetVectorParameterValue(TEXT("BaseTint"), ConsoleColor);
+		ConsoleScreenMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), ConsoleEmissiveStrength);
 	}
 
 	if (OverheadBeaconMaterial)
 	{
-		OverheadBeaconMaterial->SetVectorParameterValue(TEXT("Color"), BeaconEmissive);
-		OverheadBeaconMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), BeaconEmissive);
+		OverheadBeaconMaterial->SetVectorParameterValue(TEXT("BaseTint"), BeaconColor);
+		OverheadBeaconMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), BeaconEmissiveStrength);
 	}
 
 	SetActorTickEnabled(!bIsOpen);

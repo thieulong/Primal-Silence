@@ -1,5 +1,6 @@
 #include "Interactables/PSSlamDoor.h"
 #include "Core/PSAudioHelper.h"
+#include "Core/PSMaterialHelper.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/BoxComponent.h"
@@ -110,38 +111,99 @@ APSSlamDoor::APSSlamDoor()
 	}
 }
 
-void APSSlamDoor::BeginPlay()
+void APSSlamDoor::OnConstruction(const FTransform& Transform)
 {
-	Super::BeginPlay();
+	Super::OnConstruction(Transform);
 
-	if (UMaterialInstanceDynamic* PanelMat = DoorPanelMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (UMaterialInterface* MetalMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
 	{
-		PanelMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.18f, 0.24f, 0.30f, 1.0f));
-	}
-	if (UMaterialInstanceDynamic* FrameMat = FrameTopMesh->CreateAndSetMaterialInstanceDynamic(0))
-	{
-		FrameMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.04f, 0.04f, 0.045f, 1.0f));
-	}
-	if (UMaterialInstanceDynamic* JambMat = ControlJambPostMesh->CreateAndSetMaterialInstanceDynamic(0))
-	{
-		JambMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.11f, 0.12f, 0.14f, 1.0f));
-	}
-
-	const FLinearColor HazardYellow(1.8f, 1.35f, 0.06f, 1.0f);
-	for (UStaticMeshComponent* StripeMesh : HazardStripeMeshes)
-	{
-		if (StripeMesh)
+		if (DoorPanelMesh)
 		{
-			if (UMaterialInstanceDynamic* StripeMat = StripeMesh->CreateAndSetMaterialInstanceDynamic(0))
+			DoorPanelMesh->SetMaterial(0, MetalMat);
+		}
+		if (FrameTopMesh)
+		{
+			FrameTopMesh->SetMaterial(0, MetalMat);
+		}
+		if (ControlJambPostMesh)
+		{
+			ControlJambPostMesh->SetMaterial(0, MetalMat);
+		}
+	}
+
+	if (UMaterialInterface* HazardMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::HazardStripe))
+	{
+		for (UStaticMeshComponent* StripeMesh : HazardStripeMeshes)
+		{
+			if (StripeMesh)
 			{
-				StripeMat->SetVectorParameterValue(TEXT("Color"), HazardYellow);
-				StripeMat->SetVectorParameterValue(TEXT("EmissiveColor"), HazardYellow);
+				StripeMesh->SetMaterial(0, HazardMat);
 			}
 		}
 	}
 
-	FrontPanelMaterial = FrontControlPanelMesh ? FrontControlPanelMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
-	BackPanelMaterial = BackControlPanelMesh ? BackControlPanelMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	if (UMaterialInterface* EmissiveMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::EmissiveBeacon))
+	{
+		if (FrontControlPanelMesh)
+		{
+			FrontControlPanelMesh->SetMaterial(0, EmissiveMat);
+		}
+		if (BackControlPanelMesh)
+		{
+			BackControlPanelMesh->SetMaterial(0, EmissiveMat);
+		}
+	}
+}
+
+void APSSlamDoor::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (DoorPanelMesh)
+	{
+		if (UMaterialInstanceDynamic* PanelMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.22f, 0.27f, 0.32f, 1.0f)))
+		{
+			DoorPanelMesh->SetMaterial(0, PanelMat);
+		}
+	}
+	if (FrameTopMesh)
+	{
+		if (UMaterialInstanceDynamic* FrameMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.12f, 0.13f, 0.15f, 1.0f)))
+		{
+			FrameTopMesh->SetMaterial(0, FrameMat);
+		}
+	}
+	if (ControlJambPostMesh)
+	{
+		if (UMaterialInstanceDynamic* JambMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.16f, 0.17f, 0.20f, 1.0f)))
+		{
+			ControlJambPostMesh->SetMaterial(0, JambMat);
+		}
+	}
+
+	const FLinearColor HazardYellow(1.0f, 0.85f, 0.15f, 1.0f);
+	for (UStaticMeshComponent* StripeMesh : HazardStripeMeshes)
+	{
+		if (StripeMesh)
+		{
+			if (UMaterialInstanceDynamic* StripeMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::HazardStripe, HazardYellow, 0.15f))
+			{
+				StripeMesh->SetMaterial(0, StripeMat);
+			}
+		}
+	}
+
+	FrontPanelMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.08f, 1.0f, 0.22f, 1.0f), 3.2f);
+	if (FrontControlPanelMesh && FrontPanelMaterial)
+	{
+		FrontControlPanelMesh->SetMaterial(0, FrontPanelMaterial);
+	}
+
+	BackPanelMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.08f, 1.0f, 0.22f, 1.0f), 3.2f);
+	if (BackControlPanelMesh && BackPanelMaterial)
+	{
+		BackControlPanelMesh->SetMaterial(0, BackPanelMaterial);
+	}
 
 	ApplyDoorState();
 }
@@ -305,9 +367,7 @@ void APSSlamDoor::ApplyDoorState()
 	const FLinearColor LightColor = bIsSlammedClosed
 		? FLinearColor(1.0f, 0.08f, 0.05f, 1.0f)
 		: FLinearColor(0.08f, 1.0f, 0.22f, 1.0f);
-	const FLinearColor PanelColor = bIsSlammedClosed
-		? FLinearColor(3.5f, 0.20f, 0.12f, 1.0f)
-		: FLinearColor(0.25f, 3.2f, 0.65f, 1.0f);
+	const float PanelEmissiveStrength = bIsSlammedClosed ? 3.5f : 3.2f;
 
 	if (FrontIndicatorLight)
 	{
@@ -321,12 +381,12 @@ void APSSlamDoor::ApplyDoorState()
 	}
 	if (FrontPanelMaterial)
 	{
-		FrontPanelMaterial->SetVectorParameterValue(TEXT("Color"), PanelColor);
-		FrontPanelMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), PanelColor);
+		FrontPanelMaterial->SetVectorParameterValue(TEXT("BaseTint"), LightColor);
+		FrontPanelMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), PanelEmissiveStrength);
 	}
 	if (BackPanelMaterial)
 	{
-		BackPanelMaterial->SetVectorParameterValue(TEXT("Color"), PanelColor);
-		BackPanelMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), PanelColor);
+		BackPanelMaterial->SetVectorParameterValue(TEXT("BaseTint"), LightColor);
+		BackPanelMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), PanelEmissiveStrength);
 	}
 }

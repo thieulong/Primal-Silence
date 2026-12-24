@@ -62,6 +62,7 @@ public:
 	float GrindNoiseMaxRange = 4500.0f;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
 	UFUNCTION()

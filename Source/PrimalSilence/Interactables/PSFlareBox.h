@@ -33,6 +33,7 @@ public:
 	float BreakNoiseMaxRange = 4500.0f;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
 	void UpdateVisuals();

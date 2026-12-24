@@ -1,13 +1,13 @@
 """
-Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 4).
+Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 5).
 
 Captures 6 inspection views of /Game/Maps/L_SectorB_Greybox into docs/screenshots/:
-  1. 01_Map_TopDown.png            - High overview of full 80m x 65m Sector B (ceiling hidden in-memory only)
+  1. 01_Map_TopDown.png            - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
   2. 02_Zone1_Airlock.png          - First-person view from PlayerStart toward intake shutter & glass viewport
-  3. 03_Zone2_SpecimenHub.png      - Cryo-Specimen Observation Hub (cylinders, breached vat, Flare Box #1)
-  4. 04_Zone3_Genetics_Breakers.png - Zone 3 Genetics/Server wing (Breaker Terminal, Crawlspace entrance)
+  3. 03_Zone2_SpecimenHub.png      - Dark moody Cryo-Specimen Observation Hub (cracked tubes, sparse red/cyan lighting, Flare Box #1)
+  4. 04_Zone3_Genetics_Breakers.png - Zone 3 wrecked server aisles, active Breaker Terminal, crawlspace entrance
   5. 05_Zone4_Extraction.png       - Extraction Bulkhead bay (reinforced ribs, cover crates, red beacons)
-  6. 06_Raptor_Closeup.png         - Well-lit close-up of Velociraptor proxy in Zone 3 corridor
+  6. 06_Raptor_Closeup.png         - Well-lit close-up of the imported Indoraptor in the Zone 3 corridor
 
 IMPORTANT: This script NEVER saves L_SectorB_Greybox.umap. All temporary visibility
 toggles (CeilingMesh, fog) and temporary fill lights exist strictly in memory.
@@ -275,6 +275,25 @@ def main():
         unreal.log_error("[Screenshots] Failed to acquire editor world.")
         return
 
+    # Verify required Milestone 5 actors & CeilingMesh visibility BEFORE any temporary edits
+    ppv_count = len(unreal.GameplayStatics.get_all_actors_of_class(world, unreal.PostProcessVolume))
+    raptor_actor = find_raptor_actor(world)
+    audio_dir_count = 0
+    ceiling_visible_count = 0
+    for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):
+        cls_name = actor.get_class().get_name()
+        if "PSAudioDirector" in cls_name:
+            audio_dir_count += 1
+        for comp in actor.get_components_by_class(unreal.SceneComponent):
+            tags = [str(t) for t in comp.component_tags]
+            if "CeilingMesh" in comp.get_name() or "CeilingMesh" in tags:
+                if comp.is_visible():
+                    ceiling_visible_count += 1
+    unreal.log(
+        f"[Verify] PostProcessVolume={ppv_count}, PSAudioDirector={audio_dir_count}, "
+        f"PSRaptorCharacter={1 if raptor_actor else 0}, CeilingMeshVisible={ceiling_visible_count}"
+    )
+
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     capture_actor = actor_sub.spawn_actor_from_class(
         unreal.SceneCapture2D,
@@ -293,14 +312,14 @@ def main():
     try:
         # -----------------------------------------------------------------
         # 1. 01_Map_TopDown.png
-        #    Full 80m x 65m Sector B overview (X: 0..8000, Y: 0..6500).
+        #    Full 95m x 75m Sector B overview (X: 0..9500, Y: 0..7500).
         #    Temporarily hide CeilingMesh & fog, add overhead directional fill.
         # -----------------------------------------------------------------
         set_ceiling_visible(world, False)
         set_fog_visible(world, False)
         top_light = spawn_temp_directional_light(
             world,
-            unreal.Vector(4000.0, 3250.0, 5000.0),
+            unreal.Vector(4750.0, 3750.0, 5500.0),
             unreal.Rotator(-62.0, -35.0, 0.0),
             intensity=2.4,
             color=(0.95, 0.97, 1.0),
@@ -312,23 +331,23 @@ def main():
         # Gentle ambient fill so shadowed corridors remain clearly legible
         top_fill = spawn_temp_point_light(
             world,
-            unreal.Vector(4000.0, 3250.0, 3800.0),
-            intensity=3.2,
-            radius=10500.0,
+            unreal.Vector(4750.0, 3750.0, 4200.0),
+            intensity=3.4,
+            radius=13000.0,
             color=(0.78, 0.88, 1.0),
             cast_shadows=False,
         )
         try:
-            # Yaw=-90 aligns +X (West->East, 80m) horizontally and -Y (North) at top
+            # Yaw=-90 aligns +X (West->East, 95m) horizontally and -Y (North) at top
             capture_view(
                 world,
                 capture_actor,
                 render_target,
                 "01_Map_TopDown.png",
-                unreal.Vector(4000.0, 3250.0, 15200.0),
+                unreal.Vector(4750.0, 3750.0, 17800.0),
                 unreal.Rotator(-90.0, -90.0, 0.0),
                 fov=44.0,
-                exposure_bias=-0.2,
+                exposure_bias=-0.1,
                 min_brightness=0.5,
                 max_brightness=2.0,
                 warmup_frames=4,
@@ -341,11 +360,11 @@ def main():
 
         # -----------------------------------------------------------------
         # 2. 02_Zone1_Airlock.png
-        #    First-person view from PlayerStart eye height (420, 3100, 168)
-        #    looking at the rusty intake shutter & glass viewport into Zone 2.
+        #    First-person view from PlayerStart eye height (420, 3700, 168)
+        #    looking at the rusty intake shutter & glass viewports into Zone 2.
         # -----------------------------------------------------------------
-        z1_loc = unreal.Vector(380.0, 3140.0, 168.0)
-        z1_target = unreal.Vector(1650.0, 2960.0, 148.0)
+        z1_loc = unreal.Vector(420.0, 3700.0, 168.0)
+        z1_target = unreal.Vector(1600.0, 3660.0, 148.0)
         capture_view(
             world,
             capture_actor,
@@ -354,19 +373,19 @@ def main():
             z1_loc,
             look_at_rotator(z1_loc, z1_target),
             fov=88.0,
-            exposure_bias=0.75,
-            min_brightness=0.12,
-            max_brightness=1.4,
+            exposure_bias=-0.65,
+            min_brightness=0.25,
+            max_brightness=0.65,
             warmup_frames=5,
         )
 
         # -----------------------------------------------------------------
         # 3. 03_Zone2_SpecimenHub.png
-        #    Unobstructed interior view from inside the Observation Room arch
-        #    showing intact + SW breached containment cylinders & Flare Box #1.
+        #    Dark moody Specimen Hub showing intact + cracked/tilted
+        #    containment tubes, sparse red/cyan lighting, and Flare Box #1.
         # -----------------------------------------------------------------
-        z2_loc = unreal.Vector(2360.0, 3380.0, 195.0)
-        z2_target = unreal.Vector(3120.0, 2960.0, 145.0)
+        z2_loc = unreal.Vector(2600.0, 3700.0, 175.0)
+        z2_target = unreal.Vector(3600.0, 3950.0, 130.0)
         capture_view(
             world,
             capture_actor,
@@ -375,63 +394,41 @@ def main():
             z2_loc,
             look_at_rotator(z2_loc, z2_target),
             fov=92.0,
-            exposure_bias=0.70,
-            min_brightness=0.12,
-            max_brightness=1.4,
+            exposure_bias=-0.65,
+            min_brightness=0.25,
+            max_brightness=0.65,
             warmup_frames=5,
         )
 
         # -----------------------------------------------------------------
         # 4. 04_Zone3_Genetics_Breakers.png
-        #    Zone 3 West corridor looking North-East to frame:
-        #    - Yellow/red low-ceiling Crawlspace entrance (right foreground)
-        #    - Genetics Core open arch & Breaker #3 (center)
-        #    - Server Rack aisles glowing in the Server Wing (left/back)
+        #    Zone 3 wrecked server aisles (collapsed racks at 6460,890 &
+        #    7040,1580), active Breaker #2 (9120,1200), and Crawlspace #2
+        #    entrance (8768,1750,70).
         # -----------------------------------------------------------------
-        z3_loc = unreal.Vector(4800.0, 3860.0, 185.0)
-        z3_target = unreal.Vector(5420.0, 2780.0, 125.0)
-        # Temporarily illuminate active Breaker #3 beacon & subtle crawlspace key for editor capture
-        z3_breaker_glow = spawn_temp_point_light(
+        z3_loc = unreal.Vector(6050.0, 1350.0, 185.0)
+        z3_target = unreal.Vector(8450.0, 1480.0, 118.0)
+        capture_view(
             world,
-            unreal.Vector(5950.0, 2650.0, 155.0),
-            intensity=8.0,
-            radius=650.0,
-            color=(1.0, 0.25, 0.04),
-            cast_shadows=False,
+            capture_actor,
+            render_target,
+            "04_Zone3_Genetics_Breakers.png",
+            z3_loc,
+            look_at_rotator(z3_loc, z3_target),
+            fov=90.0,
+            exposure_bias=-0.45,
+            min_brightness=0.25,
+            max_brightness=0.65,
+            warmup_frames=5,
         )
-        z3_crawl_fill = spawn_temp_point_light(
-            world,
-            unreal.Vector(5180.0, 3430.0, 175.0),
-            intensity=1.6,
-            radius=700.0,
-            color=(1.0, 0.72, 0.28),
-            cast_shadows=False,
-        )
-        try:
-            capture_view(
-                world,
-                capture_actor,
-                render_target,
-                "04_Zone3_Genetics_Breakers.png",
-                z3_loc,
-                look_at_rotator(z3_loc, z3_target),
-                fov=94.0,
-                exposure_bias=0.55,
-                min_brightness=0.12,
-                max_brightness=1.5,
-                warmup_frames=5,
-            )
-        finally:
-            z3_breaker_glow.destroy_actor()
-            z3_crawl_fill.destroy_actor()
 
         # -----------------------------------------------------------------
         # 5. 05_Zone4_Extraction.png
-        #    Extraction Bulkhead bay showing reinforced ribs, cover crates,
-        #    illuminated console, and pulsing red extraction beacon.
+        #    Extraction Bulkhead bay (9160, 6100) showing reinforced ribs,
+        #    cover crates, illuminated console, and pulsing red beacons.
         # -----------------------------------------------------------------
-        z4_loc = unreal.Vector(5760.0, 4860.0, 195.0)
-        z4_target = unreal.Vector(7760.0, 5260.0, 165.0)
+        z4_loc = unreal.Vector(6350.0, 6100.0, 185.0)
+        z4_target = unreal.Vector(9160.0, 6100.0, 140.0)
         capture_view(
             world,
             capture_actor,
@@ -439,48 +436,48 @@ def main():
             "05_Zone4_Extraction.png",
             z4_loc,
             look_at_rotator(z4_loc, z4_target),
-            fov=80.0,
-            exposure_bias=0.25,
-            min_brightness=0.15,
-            max_brightness=1.8,
+            fov=82.0,
+            exposure_bias=-0.65,
+            min_brightness=0.25,
+            max_brightness=0.65,
             warmup_frames=5,
         )
 
         # -----------------------------------------------------------------
         # 6. 06_Raptor_Closeup.png
-        #    Well-lit full-body three-quarter close-up of the Velociraptor
-        #    character proxy in the Zone 3 Server Wing corridor.
+        #    Well-lit three-quarter close-up of the imported Indoraptor in
+        #    the Zone 3 South Server Aisle (temp rim/fill lights ONLY here).
         # -----------------------------------------------------------------
         raptor = find_raptor_actor(world)
         if raptor:
             r_loc = raptor.get_actor_location()
             r_fwd = raptor.get_actor_forward_vector()
             r_right = raptor.get_actor_right_vector()
-            unreal.log(f"[Screenshots] Found Raptor '{raptor.get_name()}' at {r_loc}, fwd={r_fwd}")
+            unreal.log(f"[Screenshots] Found Indoraptor '{raptor.get_name()}' at {r_loc}, fwd={r_fwd}")
         else:
-            unreal.log_warning("[Screenshots] Raptor actor not found; using fallback spawn (6200, 1800, 100).")
-            r_loc = unreal.Vector(6200.0, 1800.0, 100.0)
+            unreal.log_warning("[Screenshots] Indoraptor actor not found; using fallback spawn (7050, 1950, 100).")
+            r_loc = unreal.Vector(7050.0, 1950.0, 100.0)
             r_fwd = unreal.Vector(-1.0, 0.0, 0.0)
             r_right = unreal.Vector(0.0, -1.0, 0.0)
 
-        # Full-body three-quarter front close-up: 310cm in front, 175cm to the right
-        cam_loc = r_loc + (r_fwd * 310.0) + (r_right * 175.0) + unreal.Vector(0.0, 0.0, 55.0)
-        look_target = r_loc + (r_fwd * 15.0) + unreal.Vector(0.0, 0.0, 22.0)
+        # Full-body three-quarter front close-up along the open Zone 3 South Server Aisle
+        cam_loc = r_loc + (r_fwd * 490.0) + (r_right * 165.0) + unreal.Vector(0.0, 0.0, 50.0)
+        look_target = r_loc + (r_fwd * 45.0) + unreal.Vector(0.0, 0.0, 38.0)
 
         raptor_fill = spawn_temp_point_light(
             world,
-            r_loc + (r_fwd * 180.0) + (r_right * 150.0) + unreal.Vector(0.0, 0.0, 140.0),
-            intensity=3.8,
-            radius=650.0,
-            color=(1.0, 0.90, 0.82),
+            r_loc + (r_fwd * 280.0) + (r_right * 160.0) + unreal.Vector(0.0, 0.0, 175.0),
+            intensity=4.5,
+            radius=800.0,
+            color=(0.95, 0.93, 0.90),
             cast_shadows=False,
         )
         raptor_rim = spawn_temp_point_light(
             world,
-            r_loc - (r_fwd * 140.0) - (r_right * 110.0) + unreal.Vector(0.0, 0.0, 150.0),
-            intensity=4.5,
-            radius=550.0,
-            color=(0.95, 0.25, 0.20),
+            r_loc - (r_fwd * 150.0) - (r_right * 120.0) + unreal.Vector(0.0, 0.0, 190.0),
+            intensity=5.5,
+            radius=650.0,
+            color=(0.95, 0.28, 0.20),
             cast_shadows=False,
         )
         try:
@@ -491,10 +488,10 @@ def main():
                 "06_Raptor_Closeup.png",
                 cam_loc,
                 look_at_rotator(cam_loc, look_target),
-                fov=56.0,
-                exposure_bias=0.25,
-                min_brightness=0.15,
-                max_brightness=1.6,
+                fov=54.0,
+                exposure_bias=0.15,
+                min_brightness=0.20,
+                max_brightness=1.20,
                 warmup_frames=5,
             )
         finally:

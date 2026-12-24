@@ -1,5 +1,6 @@
 #include "Interactables/PSBreakerTerminal.h"
 #include "Core/PSAudioHelper.h"
+#include "Core/PSMaterialHelper.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/PointLightComponent.h"
@@ -79,26 +80,90 @@ APSBreakerTerminal::APSBreakerTerminal()
 	}
 }
 
+void APSBreakerTerminal::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	if (UMaterialInterface* MetalMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
+	{
+		if (CabinetMesh)
+		{
+			CabinetMesh->SetMaterial(0, MetalMat);
+		}
+		if (BeaconHousingMesh)
+		{
+			BeaconHousingMesh->SetMaterial(0, MetalMat);
+		}
+	}
+
+	if (UMaterialInterface* HazardMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::HazardStripe))
+	{
+		if (LeverMesh)
+		{
+			LeverMesh->SetMaterial(0, HazardMat);
+		}
+	}
+
+	if (UMaterialInterface* EmissiveMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::EmissiveBeacon))
+	{
+		if (IndicatorMesh)
+		{
+			IndicatorMesh->SetMaterial(0, EmissiveMat);
+		}
+		if (StatusLightBarMesh)
+		{
+			StatusLightBarMesh->SetMaterial(0, EmissiveMat);
+		}
+		if (BeaconCapMesh)
+		{
+			BeaconCapMesh->SetMaterial(0, EmissiveMat);
+		}
+	}
+}
+
 void APSBreakerTerminal::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInstanceDynamic* CabMat = CabinetMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (CabinetMesh)
 	{
-		CabMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.18f, 0.20f, 1.0f));
+		if (UMaterialInstanceDynamic* CabMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.18f, 0.20f, 0.22f, 1.0f)))
+		{
+			CabinetMesh->SetMaterial(0, CabMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* LeverMat = LeverMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (LeverMesh)
 	{
-		LeverMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.75f, 0.55f, 0.10f, 1.0f));
+		if (UMaterialInstanceDynamic* LeverMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::HazardStripe, FLinearColor(0.85f, 0.62f, 0.12f, 1.0f)))
+		{
+			LeverMesh->SetMaterial(0, LeverMat);
+		}
 	}
-	if (UMaterialInstanceDynamic* HousingMat = BeaconHousingMesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (BeaconHousingMesh)
 	{
-		HousingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.10f, 0.11f, 0.13f, 1.0f));
+		if (UMaterialInstanceDynamic* HousingMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.12f, 0.13f, 0.15f, 1.0f)))
+		{
+			BeaconHousingMesh->SetMaterial(0, HousingMat);
+		}
 	}
 
-	IndicatorMaterial = IndicatorMesh ? IndicatorMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
-	StatusBarMaterial = StatusLightBarMesh ? StatusLightBarMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
-	BeaconCapMaterial = BeaconCapMesh ? BeaconCapMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	IndicatorMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.07f, 0.075f, 0.08f, 1.0f), 0.05f);
+	if (IndicatorMesh && IndicatorMaterial)
+	{
+		IndicatorMesh->SetMaterial(0, IndicatorMaterial);
+	}
+
+	StatusBarMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.07f, 0.075f, 0.08f, 1.0f), 0.05f);
+	if (StatusLightBarMesh && StatusBarMaterial)
+	{
+		StatusLightBarMesh->SetMaterial(0, StatusBarMaterial);
+	}
+
+	BeaconCapMaterial = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::EmissiveBeacon, FLinearColor(0.07f, 0.075f, 0.08f, 1.0f), 0.05f);
+	if (BeaconCapMesh && BeaconCapMaterial)
+	{
+		BeaconCapMesh->SetMaterial(0, BeaconCapMaterial);
+	}
 
 	UpdateVisualState();
 }
@@ -122,14 +187,14 @@ void APSBreakerTerminal::Tick(float DeltaTime)
 	}
 
 	const float EmissiveScale = FMath::Lerp(2.0f, 4.0f, PulseWave);
-	const FLinearColor PulsedColor(1.0f * EmissiveScale, 0.25f * EmissiveScale, 0.04f * EmissiveScale, 1.0f);
+	const FLinearColor PulsedTint(1.0f, 0.25f, 0.04f, 1.0f);
 	UMaterialInstanceDynamic* GlowMats[] = { IndicatorMaterial, StatusBarMaterial, BeaconCapMaterial };
 	for (UMaterialInstanceDynamic* GlowMat : GlowMats)
 	{
 		if (GlowMat)
 		{
-			GlowMat->SetVectorParameterValue(TEXT("Color"), PulsedColor);
-			GlowMat->SetVectorParameterValue(TEXT("EmissiveColor"), PulsedColor);
+			GlowMat->SetVectorParameterValue(TEXT("BaseTint"), PulsedTint);
+			GlowMat->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveScale);
 		}
 	}
 }
@@ -253,7 +318,7 @@ void APSBreakerTerminal::EmitSustainedResetNoise()
 void APSBreakerTerminal::UpdateVisualState()
 {
 	FLinearColor LightColor = FLinearColor(0.07f, 0.075f, 0.08f, 1.0f);
-	FLinearColor EmissiveColor = FLinearColor(0.07f, 0.075f, 0.08f, 1.0f);
+	float EmissiveStrength = 0.05f;
 	float LightIntensity = 0.0f;
 	bool bShouldPulse = false;
 
@@ -262,13 +327,13 @@ void APSBreakerTerminal::UpdateVisualState()
 		if (bIsPowered)
 		{
 			LightColor = FLinearColor(0.08f, 1.0f, 0.25f, 1.0f);
-			EmissiveColor = FLinearColor(0.25f, 3.2f, 0.80f, 1.0f);
+			EmissiveStrength = 3.2f;
 			LightIntensity = 3500.0f;
 		}
 		else
 		{
 			LightColor = FLinearColor(1.0f, 0.25f, 0.04f, 1.0f);
-			EmissiveColor = FLinearColor(3.5f, 0.88f, 0.14f, 1.0f);
+			EmissiveStrength = 3.5f;
 			LightIntensity = 4000.0f;
 			bShouldPulse = true;
 		}
@@ -286,8 +351,8 @@ void APSBreakerTerminal::UpdateVisualState()
 	{
 		if (GlowMat)
 		{
-			GlowMat->SetVectorParameterValue(TEXT("Color"), EmissiveColor);
-			GlowMat->SetVectorParameterValue(TEXT("EmissiveColor"), EmissiveColor);
+			GlowMat->SetVectorParameterValue(TEXT("BaseTint"), LightColor);
+			GlowMat->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
 		}
 	}
 

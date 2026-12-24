@@ -59,6 +59,7 @@ public:
 	FVector OpenPanelRelativeLocation = FVector(0.0f, 210.0f, 130.0f);
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
 	void ApplyDoorState();
