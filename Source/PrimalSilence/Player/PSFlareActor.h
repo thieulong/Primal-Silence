@@ -8,6 +8,7 @@ class USphereComponent;
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UAIPerceptionStimuliSourceComponent;
+class UAudioComponent;
 
 UCLASS()
 class PRIMALSILENCE_API APSFlareActor : public AActor
@@ -18,10 +19,11 @@ public:
 	APSFlareActor();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Flare")
-	void LaunchFlare(const FVector& Impulse, APawn* InInstigator);
+	void LaunchFlare(const FVector& Impulse, APawn* InInstigator, float InRemainingBurnTime = 45.0f);
 
 	UFUNCTION(BlueprintPure, Category = "Flare")
 	bool IsLit() const { return bIsLit && RemainingBurnTime > 0.0f; }
@@ -33,6 +35,8 @@ public:
 	void TriggerNearbyRaptorFlinch();
 
 protected:
+	void StopBurnAudio();
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USphereComponent> CollisionSphere;
 
@@ -59,6 +63,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flare")
 	float FlinchCheckInterval = 0.25f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> BurnLoopAudioComp;
 
 	float RemainingBurnTime = 45.0f;
 	float NoiseTimer = 0.0f;

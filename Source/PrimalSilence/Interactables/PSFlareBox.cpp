@@ -1,8 +1,10 @@
 #include "Interactables/PSFlareBox.h"
+#include "Core/PSAudioHelper.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Perception/AISense_Hearing.h"
 #include "UObject/ConstructorHelpers.h"
@@ -84,6 +86,13 @@ void APSFlareBox::OnInteract(AActor* Interactor)
 
 	if (UWorld* World = GetWorld())
 	{
+		UPSAudioHelper::PlaySpatialSound(
+			World,
+			PSAudioPaths::SFX_Glass_Shatter,
+			GetActorLocation(),
+			1.0f,
+			FMath::RandRange(0.95f, 1.05f));
+
 		UAISense_Hearing::ReportNoiseEvent(
 			World,
 			GetActorLocation(),
@@ -91,11 +100,28 @@ void APSFlareBox::OnInteract(AActor* Interactor)
 			Interactor ? Interactor : this,
 			BreakNoiseMaxRange,
 			PSNoiseTags::FlareBoxBreak);
-	}
 
-	if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor))
-	{
-		PlayerChar->RefillFlaresToMax();
+		APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor);
+		const bool bInteractorIsPlayer = (PlayerChar != nullptr);
+		if (!PlayerChar)
+		{
+			PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+		}
+
+		if (PlayerChar)
+		{
+			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::FlareBoxBreak, BreakNoiseLoudness);
+
+			if (bInteractorIsPlayer)
+			{
+				PlayerChar->RefillFlaresToMax();
+				PlayerChar->TriggerCameraShake(0.75f, 0.25f);
+			}
+			else if (FVector::DistSquared(PlayerChar->GetActorLocation(), GetActorLocation()) <= FMath::Square(600.0f))
+			{
+				PlayerChar->TriggerCameraShake(0.75f, 0.25f);
+			}
+		}
 	}
 }
 

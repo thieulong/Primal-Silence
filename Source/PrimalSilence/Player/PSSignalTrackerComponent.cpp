@@ -1,4 +1,5 @@
 #include "Player/PSSignalTrackerComponent.h"
+#include "Core/PSAudioHelper.h"
 #include "Interactables/PSBreakerTerminal.h"
 #include "Interactables/PSExtractionBulkhead.h"
 
@@ -120,11 +121,16 @@ void UPSSignalTrackerComponent::ToggleTracker()
 
 void UPSSignalTrackerComponent::SetTrackerRaised(bool bRaised)
 {
+	const bool bWasRaised = bIsRaised;
 	bIsRaised = bRaised;
 	if (bIsRaised)
 	{
 		SetVisibility(true, true);
 		RefreshTarget();
+		if (!bWasRaised)
+		{
+			UPSAudioHelper::PlaySound2D(this, PSAudioPaths::SFX_Tracker_Beep, 0.5f, 1.15f);
+		}
 	}
 }
 
@@ -240,9 +246,20 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 			NeedlePivot->SetRelativeRotation(FMath::RInterpTo(CurrentRot, DesiredRot, DeltaTime, 10.0f));
 		}
 
-		// Pulse LED faster as distance decreases
+		// Pulse LED faster as distance decreases, with synchronized subtle proximity pulse beep
 		const float PulseSpeed = FMath::GetMappedRangeValueClamped(FVector2D(300.0f, 3500.0f), FVector2D(14.0f, 2.5f), CachedTargetDistance);
 		PulsePhase += DeltaTime * PulseSpeed;
+		if (PulsePhase >= UE_TWO_PI)
+		{
+			PulsePhase = FMath::Fmod(PulsePhase, UE_TWO_PI);
+			if (bIsRaised && RaiseAlpha > 0.5f)
+			{
+				const float BeepPitch = bTrackingExtraction
+					? 1.18f
+					: FMath::GetMappedRangeValueClamped(FVector2D(300.0f, 3500.0f), FVector2D(1.12f, 0.88f), CachedTargetDistance);
+				UPSAudioHelper::PlaySound2D(this, PSAudioPaths::SFX_Tracker_Beep, 0.22f, BeepPitch);
+			}
+		}
 		const float PulseBrightness = 0.35f + 0.65f * (0.5f + 0.5f * FMath::Sin(PulsePhase));
 
 		const FLinearColor BaseLEDColor = bTrackingExtraction

@@ -18,16 +18,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void ToggleDebugOverlay();
 
+	UFUNCTION(BlueprintCallable, Category = "HUD")
+	void TriggerCaptureFlash();
+
 	UFUNCTION(BlueprintPure, Category = "HUD")
 	bool IsDebugOverlayVisible() const { return bShowDebugOverlay; }
 
 protected:
 	void DrawCrosshairAndPrompt();
 	void DrawMatchStateBanner(EPSMatchState MatchState);
+	void DrawCaptureFlash();
 	void DrawDebugOverlay();
 
 	static FString RaptorStateToString(EPSRaptorState State);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "HUD")
 	bool bShowDebugOverlay = false;
+
+	float CaptureFlashStartTime = -10.0f;
+	float CaptureFlashDuration = 0.65f;
 };

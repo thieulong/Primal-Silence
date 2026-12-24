@@ -49,9 +49,16 @@ On `BeginPlay`, the GameMode randomizes Sector B's topology and objectives:
 
 ---
 
-## 4. World Interactions
-- **Single Interact (`E`):** Standard context interaction for slam doors, emergency flare boxes, electrical breaker resets, and the extraction override
-- **Mouse-Drag Tension Obstacles (Hold `E` + Mouse Drag):** Physical, continuous mouse-drag manipulation for high-tension obstacles (`APSMouseDragDoor`) where drag speed trades off directly against acoustic risk (`PSNoiseTags::DoorDrag`)
+## 4. Controls & World Interactions
+### 4.1 Finalized Control Scheme (Milestone 3)
+- **Movement:** `W / A / S / D` (move), `Left Shift` (sprint), `C` / `Left Ctrl` (crouch)
+- **Mouse Look:** Scaled by `MouseLookSensitivity = 0.6` (40% reduction from raw default for measured, deliberate horror aiming)
+- **Binary Tap Interact (`E`):** Triggers non-drag world interactables (`!SupportsMouseDrag()`) — heavy slam doors (`APSSlamDoor`), emergency flare boxes (`APSFlareBox`), electrical breaker resets (`APSBreakerTerminal`), and the extraction bulkhead override (`APSExtractionBulkhead`)
+- **Mouse-Drag Tension Obstacles (`LMB Hold + Mouse Drag`):** Physical, continuous mouse-drag manipulation for `SupportsMouseDrag()` obstacles (`APSMouseDragDoor` rusty shutters) where drag speed trades off directly against acoustic risk (`PSNoiseTags::DoorDrag`). **Flare Priority Rule:** Holding `LMB` while focused on a drag interactable within reach captures mouse drag and explicitly suppresses throwing a held flare; releasing `LMB` calls `OnInteractRelease`.
+- **Strike Road Flare (`F`):** 1.5-second loud ignition (`PSNoiseTags::FlareStrike`). Held flares count down their remaining burn time (`45.0s` initial) in hand and carry that exact remaining duration over when thrown (`APSFlareActor::LaunchFlare`).
+- **Throw Lit Flare (`LMB`):** Single-button flare throw when not focused on a `SupportsMouseDrag()` interactable (`G` binding removed).
+- **Handheld Signal Tracker (`Q`):** Dedicated toggle to raise/lower the diegetic directional tracker (`Tab` binding removed).
+- **Playtest Debug Overlay (`F3`):** Optional developer overlay (off by default) showing AI state, illumination, held flare remaining time, and 3D global noise pings across all `PSNoiseTags`.
 
 ---
 
@@ -81,3 +88,17 @@ On `BeginPlay`, the GameMode randomizes Sector B's topology and objectives:
   4. `StalkAmbush` — Picks an out-of-sight corner ahead of player routes and camps briefly before sweeping
   5. `Chase` — Full-speed pursuit upon confirmed detection
   6. `Search` — Active sweep of last known position and nearby `APSHidingSpot`s after losing LOS
+
+---
+
+## 7. Spatialized Horror Audio & "Uneasy Silence" Architecture
+- **Shared Attenuation (`Content/Audio/SA_PS_Spatial3D.uasset`):** 3D spatialization with natural distance falloff (`300..3500 cm`) and `1800 Hz` low-pass occlusion so doors, walls, and corridors realistically muffle distant threats.
+- **Centralized Audio Helper (`UPSAudioHelper` / `PSAudioPaths`):** Null-safe C++ static loader and playback facade (`PlaySpatialSound`, `PlaySound2D`, `SpawnAttachedLoop`) mapping all 23 `USoundWave` assets in `Content/Audio/`.
+- **"Uneasy Silence" Director (`APSAudioDirector`):**
+  - Placed in `L_SectorB_Greybox.umap` (with fallback auto-spawn in `APSGameMode::BeginPlay`).
+  - Drives the 2D facility power hum bed (`AMB_Lab_HumDrone`) and occasional spatialized pipe drips (`AMB_Distant_Drip`) across 8 Sector B emitter positions.
+  - **Dynamic Threat Ducking:** Smoothly ducks the facility hum from `0.55` down to `0.05` over `1.5s` whenever the Velociraptor enters `StalkAmbush`, `SuspiciousLockOn`, or moves within `1200 cm` out of player camera line-of-sight — exposing quiet spatial cues like `SFX_Raptor_BreathSniff` and claw clicks (`SFX_Raptor_Step`). Restores slowly over `4.0s` once the threat clears.
+- **Tactile & Camera Feedback Layer:**
+  - **Player:** Stance-based footsteps (`Walk`/`Sprint`/`Crouch`), flare strike & attached burn loop, dynamic `SFX_Heartbeat_Loop` (ramps on Raptor `Chase` or stamina `< 30%`), subtle walk/sprint head-bob, and Signal Tracker raise/proximity beeps.
+  - **Interactables:** Slow creak vs. loud screech shutter audio, slam-door bang + proximity camera shake (`<= 800 cm`), flare box glass shatter + shake, breaker clunk/hum, and 15-second extraction hydraulic grind + open.
+  - **Velociraptor:** Stride-paced claw-click footsteps (`0.92..1.08` pitch jitter), attached breathing/sniffing loop during `Investigate`/`Search`/`StalkAmbush`, lock-on hiss, chase shriek (4s cooldown), flare flinch recoil, door-ram impact + proximity camera shake (`<= 1200 cm`), and capture jump-scare roar + camera snap + crimson/blackout HUD flash (`APSDebugHUD::TriggerCaptureFlash`).

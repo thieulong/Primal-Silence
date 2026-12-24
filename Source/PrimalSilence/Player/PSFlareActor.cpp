@@ -1,7 +1,9 @@
 #include "Player/PSFlareActor.h"
 #include "AI/PSRaptorCharacter.h"
+#include "Core/PSAudioHelper.h"
 #include "Core/PSTypes.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -74,14 +76,45 @@ void APSFlareActor::BeginPlay()
 		}
 	}
 
+	BurnLoopAudioComp = UPSAudioHelper::SpawnAttachedLoop(CollisionSphere, PSAudioPaths::SFX_Flare_BurnLoop, true, 0.75f);
+
 	TriggerNearbyRaptorFlinch();
 }
 
-void APSFlareActor::LaunchFlare(const FVector& Impulse, APawn* InInstigator)
+void APSFlareActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	StopBurnAudio();
+	Super::EndPlay(EndPlayReason);
+}
+
+void APSFlareActor::StopBurnAudio()
+{
+	if (BurnLoopAudioComp)
+	{
+		BurnLoopAudioComp->Stop();
+		BurnLoopAudioComp->DestroyComponent();
+		BurnLoopAudioComp = nullptr;
+	}
+}
+
+void APSFlareActor::LaunchFlare(const FVector& Impulse, APawn* InInstigator, float InRemainingBurnTime)
 {
 	if (InInstigator)
 	{
 		SetInstigator(InInstigator);
+	}
+
+	RemainingBurnTime = FMath::Clamp(InRemainingBurnTime, 0.0f, BurnDuration);
+	if (RemainingBurnTime <= 0.0f)
+	{
+		bIsLit = false;
+		if (FlareLight)
+		{
+			FlareLight->SetVisibility(false);
+		}
+		StopBurnAudio();
+		SetLifeSpan(5.0f);
+		return;
 	}
 
 	if (CollisionSphere)
@@ -111,6 +144,7 @@ void APSFlareActor::Tick(float DeltaTime)
 		{
 			FlareLight->SetVisibility(false);
 		}
+		StopBurnAudio();
 		SetLifeSpan(5.0f);
 		return;
 	}

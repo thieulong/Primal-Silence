@@ -871,7 +871,12 @@ bool APSRaptorAIController::CheckBlockingSlamDoor(float DeltaTime)
 		const float Dist = ToDoor.Size2D();
 		if (Dist <= 220.f && FVector::DotProduct(MyForward, ToDoor.GetSafeNormal2D()) > 0.2f)
 		{
+			const bool bNewDoorContact = (ActiveBlockingDoor.Get() != Door);
 			ActiveBlockingDoor = Door;
+			if (bNewDoorContact)
+			{
+				DoorRamElapsed = 0.85f;
+			}
 			StopMovement();
 			FaceLocationSmooth(Door->GetActorLocation(), DeltaTime, 8.f);
 

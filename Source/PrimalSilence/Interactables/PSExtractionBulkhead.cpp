@@ -1,10 +1,12 @@
 #include "Interactables/PSExtractionBulkhead.h"
+#include "Core/PSAudioHelper.h"
 #include "Core/PSGameMode.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Perception/AISense_Hearing.h"
 #include "UObject/ConstructorHelpers.h"
@@ -134,6 +136,16 @@ void APSExtractionBulkhead::Tick(float DeltaTime)
 				GrindInstigator.IsValid() ? GrindInstigator.Get() : this,
 				GrindNoiseMaxRange,
 				PSNoiseTags::ExtractionGrind);
+
+			APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GrindInstigator.Get());
+			if (!PlayerChar)
+			{
+				PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+			}
+			if (PlayerChar)
+			{
+				PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::ExtractionGrind, GrindNoiseLoudness);
+			}
 		}
 	}
 
@@ -166,6 +178,13 @@ void APSExtractionBulkhead::OnInteract(AActor* Interactor)
 
 	if (UWorld* World = GetWorld())
 	{
+		UPSAudioHelper::PlaySpatialSound(
+			World,
+			PSAudioPaths::SFX_Extraction_Grind15s,
+			GetActorLocation(),
+			1.0f,
+			1.0f);
+
 		UAISense_Hearing::ReportNoiseEvent(
 			World,
 			GetActorLocation(),
@@ -173,6 +192,16 @@ void APSExtractionBulkhead::OnInteract(AActor* Interactor)
 			Interactor ? Interactor : this,
 			GrindNoiseMaxRange,
 			PSNoiseTags::ExtractionGrind);
+
+		APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor);
+		if (!PlayerChar)
+		{
+			PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+		}
+		if (PlayerChar)
+		{
+			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::ExtractionGrind, GrindNoiseLoudness);
+		}
 	}
 }
 
@@ -217,6 +246,16 @@ void APSExtractionBulkhead::CompleteBulkheadOpen()
 	if (ExtractionTriggerVolume)
 	{
 		ExtractionTriggerVolume->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		UPSAudioHelper::PlaySpatialSound(
+			World,
+			PSAudioPaths::SFX_Extraction_Open,
+			GetActorLocation(),
+			1.0f,
+			1.0f);
 	}
 
 	UpdateVisuals();

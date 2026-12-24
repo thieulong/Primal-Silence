@@ -57,6 +57,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Noise")
 	float NoiseEmitCooldown = 0.30f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Audio")
+	float CreakAudioCooldown = 0.55f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Audio")
+	float ScreechAudioCooldown = 0.75f;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -76,5 +82,7 @@ protected:
 
 private:
 	float LastNoiseEmitTime = -10.0f;
+	float LastCreakAudioTime = -10.0f;
+	float LastScreechAudioTime = -10.0f;
 	bool bIsBeingDragged = false;
 };

@@ -47,6 +47,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SlamDoor|Noise")
 	float SlamNoiseMaxRange = 3200.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SlamDoor|Feedback")
+	float SlamCameraShakeRadius = 800.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SlamDoor")
 	FVector ClosedPanelRelativeLocation = FVector(0.0f, 0.0f, 130.0f);
 

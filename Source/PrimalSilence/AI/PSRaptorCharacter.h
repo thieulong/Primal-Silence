@@ -5,6 +5,7 @@
 #include "Core/PSTypes.h"
 #include "PSRaptorCharacter.generated.h"
 
+class UAudioComponent;
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UMaterialInstanceDynamic;
@@ -91,11 +92,22 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	TObjectPtr<USoundBase> DoorRamSound = nullptr;
 
+	/** Cooldown (seconds) between Chase entry shrieks to avoid double-shrieks on state bounces. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
+	float ChaseShriekCooldown = 4.0f;
+
+	/** Maximum distance (cm) at which a raptor door ram triggers player camera shake. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
+	float DoorRamShakeRadius = 1200.f;
+
 protected:
 	void BuildProxyGeometry();
 	void ApplyDynamicProxyMaterials();
 	void UpdateProceduralAnimation(float DeltaTime);
+	void UpdateFootstepAudio(float DeltaTime);
+	void UpdateBreathAudio(EPSRaptorState State);
 	void CheckCaptureOverlap();
+	FVector GetHeadAudioLocation() const;
 
 	/** Proxy body root */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
@@ -149,6 +161,9 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> EyeMat;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> BreathAudioComp;
+
 	float FlinchRemainingTime = 0.f;
 	float LastFlinchTriggerTime = -100.f;
 	FVector LastFlinchSourceLocation = FVector::ZeroVector;
@@ -160,6 +175,9 @@ protected:
 	float CurrentHeadPitch = 0.f;
 
 	float GaitCycleTime = 0.f;
+	float StepDistanceAccum = 0.f;
+	float LastChaseShriekTime = -100.f;
+	bool bBreathLoopAttempted = false;
 	float DoorRamPulseTimer = 0.f;
 	bool bCaptureTriggered = false;
 };

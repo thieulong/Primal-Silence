@@ -1,5 +1,6 @@
 #include "Core/PSGameMode.h"
 
+#include "Core/PSAudioDirector.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -38,6 +39,16 @@ APSGameMode::APSGameMode()
 void APSGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (UWorld* World = GetWorld())
+	{
+		if (!UGameplayStatics::GetActorOfClass(World, APSAudioDirector::StaticClass()))
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			World->SpawnActor<APSAudioDirector>(APSAudioDirector::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+		}
+	}
 
 	InitializeRunRandomizer();
 }

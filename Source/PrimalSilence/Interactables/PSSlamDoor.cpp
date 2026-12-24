@@ -1,7 +1,10 @@
 #include "Interactables/PSSlamDoor.h"
+#include "Core/PSAudioHelper.h"
 #include "Core/PSTypes.h"
+#include "Player/PSPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NavAreas/NavArea_Default.h"
 #include "NavAreas/NavArea_Null.h"
@@ -95,6 +98,13 @@ void APSSlamDoor::SlamClosed(AActor* InstigatorActor)
 
 	if (UWorld* World = GetWorld())
 	{
+		UPSAudioHelper::PlaySpatialSound(
+			World,
+			PSAudioPaths::SFX_SlamDoor_Bang,
+			GetActorLocation(),
+			1.0f,
+			FMath::RandRange(0.95f, 1.05f));
+
 		UAISense_Hearing::ReportNoiseEvent(
 			World,
 			GetActorLocation(),
@@ -102,6 +112,22 @@ void APSSlamDoor::SlamClosed(AActor* InstigatorActor)
 			InstigatorActor ? InstigatorActor : this,
 			SlamNoiseMaxRange,
 			PSNoiseTags::DoorSlam);
+
+		APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(InstigatorActor);
+		if (!PlayerChar)
+		{
+			PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+		}
+		if (PlayerChar)
+		{
+			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorSlam, SlamNoiseLoudness);
+
+			const float DistSq = FVector::DistSquared(PlayerChar->GetActorLocation(), GetActorLocation());
+			if (DistSq <= FMath::Square(SlamCameraShakeRadius))
+			{
+				PlayerChar->TriggerCameraShake(1.0f, 0.35f);
+			}
+		}
 	}
 }
 
@@ -140,6 +166,11 @@ void APSSlamDoor::NotifyRaptorRam(float DeltaTime)
 		{
 			LastRamNoiseTime = Now;
 			UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), 0.85f, this, 2600.0f, PSNoiseTags::DoorSlam);
+
+			if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0)))
+			{
+				PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorSlam, 0.85f);
+			}
 		}
 	}
 
@@ -148,7 +179,25 @@ void APSSlamDoor::NotifyRaptorRam(float DeltaTime)
 		ForceOpen();
 		if (UWorld* World = GetWorld())
 		{
+			UPSAudioHelper::PlaySpatialSound(
+				World,
+				PSAudioPaths::SFX_SlamDoor_Bang,
+				GetActorLocation(),
+				1.0f,
+				0.88f);
+
 			UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), 1.0f, this, 3200.0f, PSNoiseTags::DoorSlam);
+
+			if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0)))
+			{
+				PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorSlam, 1.0f);
+
+				const float DistSq = FVector::DistSquared(PlayerChar->GetActorLocation(), GetActorLocation());
+				if (DistSq <= FMath::Square(SlamCameraShakeRadius))
+				{
+					PlayerChar->TriggerCameraShake(1.0f, 0.35f);
+				}
+			}
 		}
 	}
 }

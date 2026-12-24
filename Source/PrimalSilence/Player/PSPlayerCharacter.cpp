@@ -1,15 +1,20 @@
 #include "Player/PSPlayerCharacter.h"
+#include "Player/PSDebugHUD.h"
 #include "Player/PSVisibilityComponent.h"
 #include "Player/PSSignalTrackerComponent.h"
 #include "Player/PSFlareActor.h"
+#include "AI/PSRaptorCharacter.h"
+#include "Core/PSAudioHelper.h"
 #include "Interactables/PSInteractableInterface.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -89,6 +94,7 @@ void APSPlayerCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	CurrentStamina = MaxStamina;
+	CurrentCameraEyeZ = StandingCameraHeight;
 
 	if (HeldFlareMesh && HeldFlareMesh->GetStaticMesh())
 	{
@@ -99,8 +105,31 @@ void APSPlayerCharacter::BeginPlay()
 		}
 	}
 
+	if (FirstPersonCamera)
+	{
+		HeartbeatAudioComp = UPSAudioHelper::SpawnAttachedLoop(FirstPersonCamera, PSAudioPaths::SFX_Heartbeat_Loop, false, 0.0f);
+		if (HeartbeatAudioComp)
+		{
+			HeartbeatAudioComp->bAutoDestroy = false;
+			HeartbeatAudioComp->Stop();
+		}
+	}
+
 	BuildInputMappings();
 	RegisterInputMappingContext();
+}
+
+void APSPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	StopHeldFlareAudio();
+	if (HeartbeatAudioComp)
+	{
+		HeartbeatAudioComp->Stop();
+		HeartbeatAudioComp->DestroyComponent();
+		HeartbeatAudioComp = nullptr;
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void APSPlayerCharacter::BuildInputMappings()
@@ -167,16 +196,14 @@ void APSPlayerCharacter::BuildInputMappings()
 	PlayerMappingContext->MapKey(CrouchAction, EKeys::LeftControl);
 	PlayerMappingContext->MapKey(CrouchAction, EKeys::C);
 
-	// Interact
+	// Interact (binary tap interactables)
 	PlayerMappingContext->MapKey(InteractAction, EKeys::E);
 
-	// Flare controls
+	// Flare & LMB drag controls
 	PlayerMappingContext->MapKey(StrikeFlareAction, EKeys::F);
 	PlayerMappingContext->MapKey(ThrowFlareAction, EKeys::LeftMouseButton);
-	PlayerMappingContext->MapKey(ThrowFlareAction, EKeys::G);
 
 	// Handheld Signal Tracker
-	PlayerMappingContext->MapKey(ToggleTrackerAction, EKeys::Tab);
 	PlayerMappingContext->MapKey(ToggleTrackerAction, EKeys::Q);
 }
 
@@ -216,11 +243,11 @@ void APSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EnhancedInput->BindAction(CrouchAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleCrouchToggle);
 
 		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleInteractStart);
-		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleInteractRelease);
-		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleInteractRelease);
 
 		EnhancedInput->BindAction(StrikeFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleStrikeFlare);
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleThrowFlare);
+		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePrimaryActionStart);
+		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleInteractRelease);
+		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleInteractRelease);
 		EnhancedInput->BindAction(ToggleTrackerAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleToggleTracker);
 	}
 }
@@ -233,6 +260,8 @@ void APSPlayerCharacter::Tick(float DeltaTime)
 	UpdateFootstepNoise(DeltaTime);
 	UpdateFlareState(DeltaTime);
 	UpdateInteractFocus();
+	UpdateCameraFeedback(DeltaTime);
+	UpdateHeartbeatAudio(DeltaTime);
 	PruneOldNoisePings();
 }
 
@@ -254,6 +283,11 @@ void APSPlayerCharacter::HandleMove(const FInputActionValue& Value)
 
 void APSPlayerCharacter::HandleLook(const FInputActionValue& Value)
 {
+	if (bCaptureJumpScareActive)
+	{
+		return;
+	}
+
 	const FVector2D LookAxis = Value.Get<FVector2D>();
 	if (LookAxis.IsNearlyZero())
 	{
@@ -274,8 +308,8 @@ void APSPlayerCharacter::HandleLook(const FInputActionValue& Value)
 		}
 	}
 
-	AddControllerYawInput(LookAxis.X);
-	AddControllerPitchInput(-LookAxis.Y);
+	AddControllerYawInput(LookAxis.X * MouseLookSensitivity);
+	AddControllerPitchInput(-LookAxis.Y * MouseLookSensitivity);
 }
 
 void APSPlayerCharacter::HandleSprintStart()
@@ -313,11 +347,10 @@ void APSPlayerCharacter::HandleInteractStart()
 	AActor* TargetActor = FocusedInteractableActor.Get();
 	if (IPSInteractableInterface* Interactable = Cast<IPSInteractableInterface>(TargetActor))
 	{
-		Interactable->OnInteract(this);
-		if (Interactable->SupportsMouseDrag())
+		// E only triggers binary tap (non-drag) interactables; drag interactables use Hold LMB
+		if (!Interactable->SupportsMouseDrag())
 		{
-			ActiveDragInteractableActor = TargetActor;
-			bIsDraggingInteractable = true;
+			Interactable->OnInteract(this);
 		}
 	}
 }
@@ -352,19 +385,48 @@ void APSPlayerCharacter::HandleStrikeFlare()
 		HeldFlareMesh->SetVisibility(true);
 	}
 
+	const FVector StrikeLoc = HeldFlareMesh ? HeldFlareMesh->GetComponentLocation() : GetActorLocation();
+	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Flare_Strike, StrikeLoc, 0.85f, 1.0f);
+
 	// Loud strike sound immediately alerts nearby predators
 	ReportNoiseEvent(PSNoiseTags::FlareStrike, 0.9f, 3000.0f);
 }
 
-void APSPlayerCharacter::HandleThrowFlare()
+void APSPlayerCharacter::HandlePrimaryActionStart()
+{
+	UpdateInteractFocus();
+
+	// Priority rule: if focused on a mouse-drag interactable, Hold LMB drags it and does NOT throw a held flare
+	if (FocusedInteractableActor.IsValid())
+	{
+		AActor* TargetActor = FocusedInteractableActor.Get();
+		if (IPSInteractableInterface* Interactable = Cast<IPSInteractableInterface>(TargetActor))
+		{
+			if (Interactable->SupportsMouseDrag())
+			{
+				Interactable->OnInteract(this);
+				ActiveDragInteractableActor = TargetActor;
+				bIsDraggingInteractable = true;
+				return;
+			}
+		}
+	}
+
+	ThrowHeldFlare();
+}
+
+void APSPlayerCharacter::ThrowHeldFlare()
 {
 	if (!bIsHoldingLitFlare || !FirstPersonCamera || !GetWorld())
 	{
 		return;
 	}
 
+	const float RemainingTimeToCarryOver = FMath::Max(0.1f, HeldFlareRemainingTime);
+
 	bIsHoldingLitFlare = false;
 	HeldFlareRemainingTime = 0.0f;
+	StopHeldFlareAudio();
 
 	if (HeldFlareMesh)
 	{
@@ -388,7 +450,7 @@ void APSPlayerCharacter::HandleThrowFlare()
 	if (APSFlareActor* ThrownFlare = GetWorld()->SpawnActor<APSFlareActor>(APSFlareActor::StaticClass(), SpawnLoc, SpawnRot, SpawnParams))
 	{
 		const FVector ThrowImpulse = CamFwd * FlareThrowImpulse + FVector(0.0f, 0.0f, 200.0f);
-		ThrownFlare->LaunchFlare(ThrowImpulse, this);
+		ThrownFlare->LaunchFlare(ThrowImpulse, this, RemainingTimeToCarryOver);
 	}
 }
 
@@ -444,15 +506,6 @@ void APSPlayerCharacter::UpdateMovementAndStamina(float DeltaTime)
 			CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + StaminaRegenRate * DeltaTime);
 		}
 	}
-
-	// Smooth camera eye height interpolation for crouch
-	if (FirstPersonCamera)
-	{
-		const float TargetEyeZ = bIsCrouched ? CrouchedCameraHeight : StandingCameraHeight;
-		FVector CamRelLoc = FirstPersonCamera->GetRelativeLocation();
-		CamRelLoc.Z = FMath::FInterpTo(CamRelLoc.Z, TargetEyeZ, DeltaTime, 12.0f);
-		FirstPersonCamera->SetRelativeLocation(CamRelLoc);
-	}
 }
 
 void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)
@@ -473,18 +526,24 @@ void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)
 	FootstepTimer -= DeltaTime;
 	if (FootstepTimer <= 0.0f)
 	{
+		const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, 80.0f);
+		const float Pitch = FMath::FRandRange(0.94f, 1.06f);
+
 		if (bIsSprinting)
 		{
+			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Sprint, FeetLoc, 0.85f, Pitch);
 			ReportNoiseEvent(PSNoiseTags::Footstep, 1.0f, 3200.0f);
 			FootstepTimer = 0.30f;
 		}
 		else if (bIsCrouched)
 		{
+			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Crouch, FeetLoc, 0.35f, Pitch);
 			ReportNoiseEvent(PSNoiseTags::Footstep, 0.15f, 600.0f);
 			FootstepTimer = 0.65f;
 		}
 		else
 		{
+			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Walk, FeetLoc, 0.60f, Pitch);
 			ReportNoiseEvent(PSNoiseTags::Footstep, 0.45f, 1600.0f);
 			FootstepTimer = 0.48f;
 		}
@@ -507,6 +566,10 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 			{
 				HeldFlareLight->SetVisibility(true);
 			}
+
+			StopHeldFlareAudio();
+			USceneComponent* AttachTarget = HeldFlareMesh ? static_cast<USceneComponent*>(HeldFlareMesh) : static_cast<USceneComponent*>(FirstPersonCamera);
+			HeldFlareAudioComp = UPSAudioHelper::SpawnAttachedLoop(AttachTarget, PSAudioPaths::SFX_Flare_BurnLoop, true, 0.65f);
 		}
 	}
 
@@ -531,7 +594,9 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 
 		if (HeldFlareRemainingTime <= 0.0f)
 		{
+			HeldFlareRemainingTime = 0.0f;
 			bIsHoldingLitFlare = false;
+			StopHeldFlareAudio();
 			if (HeldFlareLight)
 			{
 				HeldFlareLight->SetVisibility(false);
@@ -541,6 +606,16 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 				HeldFlareMesh->SetVisibility(false);
 			}
 		}
+	}
+}
+
+void APSPlayerCharacter::StopHeldFlareAudio()
+{
+	if (HeldFlareAudioComp)
+	{
+		HeldFlareAudioComp->Stop();
+		HeldFlareAudioComp->DestroyComponent();
+		HeldFlareAudioComp = nullptr;
 	}
 }
 
@@ -588,6 +663,198 @@ void APSPlayerCharacter::UpdateInteractFocus()
 	}
 }
 
+void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
+{
+	// Smooth eye height interpolation for crouch
+	const float TargetEyeZ = bIsCrouched ? CrouchedCameraHeight : StandingCameraHeight;
+	CurrentCameraEyeZ = FMath::FInterpTo(CurrentCameraEyeZ, TargetEyeZ, DeltaTime, 12.0f);
+
+	// Gentle walk/sprint head-bob (zero when crouched or still)
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	const float Speed2D = GetVelocity().Size2D();
+	const bool bShouldBob = MoveComp && MoveComp->IsMovingOnGround() && !bIsCrouched && Speed2D > 35.0f && !bCaptureJumpScareActive;
+
+	FVector TargetBobOffset = FVector::ZeroVector;
+	if (bShouldBob)
+	{
+		const float BobFreq = bIsSprinting ? 12.5f : 8.2f;
+		const float BobAmpZ = bIsSprinting ? 3.6f : 1.7f;
+		const float BobAmpY = bIsSprinting ? 1.9f : 0.9f;
+		HeadBobPhase += DeltaTime * BobFreq;
+		TargetBobOffset.Z = FMath::Sin(HeadBobPhase) * BobAmpZ;
+		TargetBobOffset.Y = FMath::Cos(HeadBobPhase * 0.5f) * BobAmpY;
+	}
+	else
+	{
+		HeadBobPhase = 0.0f;
+	}
+	CurrentHeadBobOffset = FMath::VInterpTo(CurrentHeadBobOffset, TargetBobOffset, DeltaTime, 10.0f);
+
+	// Procedural decaying camera shake (offset + roll)
+	FVector ShakeOffset = FVector::ZeroVector;
+	float TargetShakeRoll = 0.0f;
+	if (CameraShakeTimeRemaining > 0.0f && CameraShakeDuration > KINDA_SMALL_NUMBER)
+	{
+		CameraShakeTimeRemaining = FMath::Max(0.0f, CameraShakeTimeRemaining - DeltaTime);
+		const float Alpha = CameraShakeTimeRemaining / CameraShakeDuration;
+		const float Decay = Alpha * Alpha;
+		const float TimeVal = (CameraShakeDuration - CameraShakeTimeRemaining) * 38.0f + CameraShakeSeed;
+
+		ShakeOffset.Y = FMath::Sin(TimeVal * 1.13f) * CameraShakeIntensity * 4.5f * Decay;
+		ShakeOffset.Z = FMath::Cos(TimeVal * 1.47f) * CameraShakeIntensity * 4.5f * Decay;
+		TargetShakeRoll = FMath::Sin(TimeVal * 0.89f) * CameraShakeIntensity * 3.2f * Decay;
+	}
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (bCaptureJumpScareActive)
+		{
+			CaptureJumpScareTimer -= DeltaTime;
+			if (CaptureTargetActor.IsValid() && FirstPersonCamera)
+			{
+				const FVector TargetLoc = CaptureTargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+				const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
+				FRotator CtrlRot = PC->GetControlRotation();
+				CtrlRot.Roll -= LastAppliedShakeRoll;
+				CtrlRot = FMath::RInterpTo(CtrlRot, FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f), DeltaTime, 24.0f);
+				CtrlRot.Roll += TargetShakeRoll;
+				PC->SetControlRotation(CtrlRot);
+				LastAppliedShakeRoll = TargetShakeRoll;
+			}
+			if (CaptureJumpScareTimer <= 0.0f)
+			{
+				bCaptureJumpScareActive = false;
+			}
+		}
+		else if (!FMath::IsNearlyEqual(TargetShakeRoll, LastAppliedShakeRoll, KINDA_SMALL_NUMBER))
+		{
+			FRotator CtrlRot = PC->GetControlRotation();
+			CtrlRot.Roll += (TargetShakeRoll - LastAppliedShakeRoll);
+			PC->SetControlRotation(CtrlRot);
+			LastAppliedShakeRoll = TargetShakeRoll;
+		}
+	}
+
+	if (FirstPersonCamera)
+	{
+		FirstPersonCamera->SetRelativeLocation(FVector(
+			0.0f,
+			CurrentHeadBobOffset.Y + ShakeOffset.Y,
+			CurrentCameraEyeZ + CurrentHeadBobOffset.Z + ShakeOffset.Z));
+	}
+}
+
+void APSPlayerCharacter::UpdateHeartbeatAudio(float DeltaTime)
+{
+	if (!HeartbeatAudioComp)
+	{
+		return;
+	}
+
+	if (!CachedRaptor.IsValid())
+	{
+		RaptorSearchTimer -= DeltaTime;
+		if (RaptorSearchTimer <= 0.0f)
+		{
+			RaptorSearchTimer = 1.0f;
+			if (UWorld* World = GetWorld())
+			{
+				if (TActorIterator<APSRaptorCharacter> It(World); It)
+				{
+					CachedRaptor = *It;
+				}
+			}
+		}
+	}
+
+	const bool bRaptorChasing = CachedRaptor.IsValid() && (CachedRaptor->GetCurrentState() == EPSRaptorState::Chase);
+	const float StaminaRatio = (MaxStamina > KINDA_SMALL_NUMBER) ? (CurrentStamina / MaxStamina) : 1.0f;
+
+	float TargetIntensity = 0.0f;
+	if (bRaptorChasing)
+	{
+		TargetIntensity = 1.0f;
+	}
+	else if (StaminaRatio < 0.30f)
+	{
+		TargetIntensity = FMath::Clamp((0.30f - StaminaRatio) / 0.30f, 0.0f, 1.0f) * 0.75f;
+	}
+
+	const float InterpSpeed = (TargetIntensity > CurrentHeartbeatIntensity) ? 3.5f : 1.2f;
+	CurrentHeartbeatIntensity = FMath::FInterpTo(CurrentHeartbeatIntensity, TargetIntensity, DeltaTime, InterpSpeed);
+
+	if (CurrentHeartbeatIntensity > 0.01f)
+	{
+		if (!HeartbeatAudioComp->IsPlaying())
+		{
+			HeartbeatAudioComp->Play();
+		}
+		HeartbeatAudioComp->SetVolumeMultiplier(FMath::Lerp(0.05f, 0.85f, CurrentHeartbeatIntensity));
+		HeartbeatAudioComp->SetPitchMultiplier(FMath::Lerp(0.92f, 1.38f, CurrentHeartbeatIntensity));
+	}
+	else if (HeartbeatAudioComp->IsPlaying())
+	{
+		HeartbeatAudioComp->Stop();
+	}
+}
+
+void APSPlayerCharacter::TriggerCameraShake(float Intensity, float Duration)
+{
+	if (Intensity <= 0.0f || Duration <= 0.0f)
+	{
+		return;
+	}
+
+	if (CameraShakeTimeRemaining <= 0.0f)
+	{
+		CameraShakeIntensity = Intensity;
+		CameraShakeDuration = Duration;
+		CameraShakeTimeRemaining = Duration;
+	}
+	else
+	{
+		CameraShakeIntensity = FMath::Max(CameraShakeIntensity, Intensity);
+		CameraShakeDuration = FMath::Max(CameraShakeDuration, Duration);
+		CameraShakeTimeRemaining = FMath::Max(CameraShakeTimeRemaining, Duration);
+	}
+	CameraShakeSeed = FMath::FRandRange(0.0f, 100.0f);
+}
+
+void APSPlayerCharacter::TriggerCaptureJumpScare(AActor* CaptorActor)
+{
+	bCaptureJumpScareActive = true;
+	CaptureJumpScareTimer = 0.50f;
+	CaptureTargetActor = CaptorActor;
+
+	if (CaptorActor && FirstPersonCamera)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			const FVector TargetLoc = CaptorActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+			const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
+
+			FRotator CtrlRot = PC->GetControlRotation();
+			CtrlRot.Roll -= LastAppliedShakeRoll;
+			LastAppliedShakeRoll = 0.0f;
+
+			const FQuat StartQuat = FRotator(CtrlRot.Pitch, CtrlRot.Yaw, 0.0f).Quaternion();
+			const FQuat EndQuat = FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f).Quaternion();
+			const FRotator SnappedRot = FQuat::Slerp(StartQuat, EndQuat, 0.65f).Rotator();
+			PC->SetControlRotation(FRotator(SnappedRot.Pitch, SnappedRot.Yaw, 0.0f));
+		}
+	}
+
+	TriggerCameraShake(2.2f, 0.55f);
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (APSDebugHUD* DebugHUD = Cast<APSDebugHUD>(PC->GetHUD()))
+		{
+			DebugHUD->TriggerCaptureFlash();
+		}
+	}
+}
+
 void APSPlayerCharacter::PruneOldNoisePings()
 {
 	const UWorld* World = GetWorld();
@@ -603,6 +870,27 @@ void APSPlayerCharacter::PruneOldNoisePings()
 	});
 }
 
+void APSPlayerCharacter::RecordNoiseDebugPing(const FVector& Location, FName Tag, float Loudness)
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	FPSNoiseDebugPing Ping;
+	Ping.Location = Location;
+	Ping.Tag = Tag;
+	Ping.Loudness = Loudness;
+	Ping.Timestamp = World->GetTimeSeconds();
+	RecentNoisePings.Add(Ping);
+
+	if (RecentNoisePings.Num() > 20)
+	{
+		RecentNoisePings.RemoveAt(0, RecentNoisePings.Num() - 20);
+	}
+}
+
 void APSPlayerCharacter::ReportNoiseEvent(FName NoiseTag, float Loudness, float MaxRange)
 {
 	UWorld* World = GetWorld();
@@ -613,18 +901,7 @@ void APSPlayerCharacter::ReportNoiseEvent(FName NoiseTag, float Loudness, float 
 
 	const FVector Loc = GetActorLocation();
 	UAISense_Hearing::ReportNoiseEvent(World, Loc, Loudness, this, MaxRange, NoiseTag);
-
-	FPSNoiseDebugPing Ping;
-	Ping.Location = Loc;
-	Ping.Tag = NoiseTag;
-	Ping.Loudness = Loudness;
-	Ping.Timestamp = World->GetTimeSeconds();
-	RecentNoisePings.Add(Ping);
-
-	if (RecentNoisePings.Num() > 20)
-	{
-		RecentNoisePings.RemoveAt(0, RecentNoisePings.Num() - 20);
-	}
+	RecordNoiseDebugPing(Loc, NoiseTag, Loudness);
 }
 
 int32 APSPlayerCharacter::RefillFlaresToMax()

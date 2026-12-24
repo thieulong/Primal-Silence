@@ -22,6 +22,14 @@ void APSDebugHUD::ToggleDebugOverlay()
 	bShowDebugOverlay = !bShowDebugOverlay;
 }
 
+void APSDebugHUD::TriggerCaptureFlash()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		CaptureFlashStartTime = World->GetTimeSeconds();
+	}
+}
+
 void APSDebugHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -45,6 +53,8 @@ void APSDebugHUD::DrawHUD()
 	{
 		DrawMatchStateBanner(MatchState);
 	}
+
+	DrawCaptureFlash();
 
 	if (bShowDebugOverlay)
 	{
@@ -129,6 +139,36 @@ void APSDebugHUD::DrawMatchStateBanner(EPSMatchState MatchState)
 	DrawText(Subtext, FLinearColor(0.92f, 0.92f, 0.92f, 1.0f), (ScreenW - SubW) * 0.5f, ScreenH * 0.42f + TitleH + 20.0f, MediumFont, 1.2f);
 }
 
+void APSDebugHUD::DrawCaptureFlash()
+{
+	const UWorld* World = GetWorld();
+	if (!World || !Canvas)
+	{
+		return;
+	}
+
+	const float Elapsed = World->GetTimeSeconds() - CaptureFlashStartTime;
+	if (Elapsed < 0.0f || Elapsed >= CaptureFlashDuration)
+	{
+		return;
+	}
+
+	const float ScreenW = Canvas->ClipX;
+	const float ScreenH = Canvas->ClipY;
+
+	if (Elapsed < 0.18f)
+	{
+		const float Alpha = FMath::Lerp(0.88f, 0.55f, Elapsed / 0.18f);
+		DrawRect(FLinearColor(0.85f, 0.03f, 0.02f, Alpha), 0.0f, 0.0f, ScreenW, ScreenH);
+	}
+	else
+	{
+		const float FadeT = (Elapsed - 0.18f) / FMath::Max(0.01f, CaptureFlashDuration - 0.18f);
+		const float Alpha = FMath::Lerp(0.75f, 0.0f, FadeT);
+		DrawRect(FLinearColor(0.08f, 0.0f, 0.0f, Alpha), 0.0f, 0.0f, ScreenW, ScreenH);
+	}
+}
+
 void APSDebugHUD::DrawDebugOverlay()
 {
 	UWorld* World = GetWorld();
@@ -176,7 +216,7 @@ void APSDebugHUD::DrawDebugOverlay()
 		FString FlareStatus = TEXT("Unlit");
 		if (PlayerChar->IsHoldingLitFlare())
 		{
-			FlareStatus = TEXT("HELD LIT");
+			FlareStatus = FString::Printf(TEXT("HELD LIT (%.1fs)"), PlayerChar->GetHeldFlareRemainingTime());
 		}
 		else if (PlayerChar->IsIgnitingFlare())
 		{

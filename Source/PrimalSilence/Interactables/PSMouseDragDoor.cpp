@@ -1,6 +1,9 @@
 #include "Interactables/PSMouseDragDoor.h"
+#include "Core/PSAudioHelper.h"
 #include "Core/PSTypes.h"
+#include "Player/PSPlayerCharacter.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Perception/AISense_Hearing.h"
 #include "UObject/ConstructorHelpers.h"
@@ -71,6 +74,22 @@ void APSMouseDragDoor::OnInteract(AActor* Interactor)
 			{
 				LastNoiseEmitTime = Now;
 				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), 0.25f, Interactor ? Interactor : this, 900.0f, PSNoiseTags::DoorDrag);
+
+				APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor);
+				if (!PlayerChar)
+				{
+					PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+				}
+				if (PlayerChar)
+				{
+					PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorDrag, 0.25f);
+				}
+
+				if (Now - LastCreakAudioTime >= CreakAudioCooldown)
+				{
+					LastCreakAudioTime = Now;
+					UPSAudioHelper::PlaySpatialSound(World, PSAudioPaths::SFX_Shutter_CreakSlow, GetActorLocation(), 0.45f, 0.80f);
+				}
 			}
 		}
 		return;
@@ -113,21 +132,59 @@ void APSMouseDragDoor::OnMouseDragDelta(AActor* Interactor, float DeltaX, float 
 		const float Now = World->GetTimeSeconds();
 		const float DragSpeed = FMath::Abs(CombinedDelta);
 
+		// Spatialized 3D drag audio with separate slow creak and loud screech cooldowns.
+		if (DragSpeed >= LoudDeltaThreshold)
+		{
+			if (Now - LastScreechAudioTime >= ScreechAudioCooldown)
+			{
+				LastScreechAudioTime = Now;
+				UPSAudioHelper::PlaySpatialSound(
+					World,
+					PSAudioPaths::SFX_Shutter_ScreechLoud,
+					GetActorLocation(),
+					1.0f,
+					FMath::RandRange(0.95f, 1.06f));
+			}
+		}
+		else if (Now - LastCreakAudioTime >= CreakAudioCooldown && Now - LastScreechAudioTime >= 0.35f)
+		{
+			LastCreakAudioTime = Now;
+			const float Alpha = FMath::Clamp(DragSpeed / FMath::Max(0.1f, LoudDeltaThreshold), 0.0f, 1.0f);
+			const float Volume = FMath::Lerp(0.35f, 0.85f, Alpha);
+			UPSAudioHelper::PlaySpatialSound(
+				World,
+				PSAudioPaths::SFX_Shutter_CreakSlow,
+				GetActorLocation(),
+				Volume,
+				FMath::RandRange(0.94f, 1.06f));
+		}
+
 		if (Now - LastNoiseEmitTime >= NoiseEmitCooldown)
 		{
 			LastNoiseEmitTime = Now;
 
+			float ReportedLoudness = 0.08f;
 			if (DragSpeed >= QuietDeltaThreshold)
 			{
 				const float Alpha = FMath::Clamp((DragSpeed - QuietDeltaThreshold) / FMath::Max(0.1f, LoudDeltaThreshold - QuietDeltaThreshold), 0.0f, 1.0f);
-				const float Loudness = FMath::Lerp(0.25f, 1.0f, Alpha);
+				ReportedLoudness = FMath::Lerp(0.25f, 1.0f, Alpha);
 				const float MaxRange = FMath::Lerp(700.0f, 2800.0f, Alpha);
-				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), Loudness, Interactor ? Interactor : this, MaxRange, PSNoiseTags::DoorDrag);
+				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), ReportedLoudness, Interactor ? Interactor : this, MaxRange, PSNoiseTags::DoorDrag);
 			}
 			else
 			{
 				// Very slow, deliberate drag keeps acoustic signature minimal.
-				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), 0.08f, Interactor ? Interactor : this, 300.0f, PSNoiseTags::DoorDrag);
+				UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), ReportedLoudness, Interactor ? Interactor : this, 300.0f, PSNoiseTags::DoorDrag);
+			}
+
+			APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor);
+			if (!PlayerChar)
+			{
+				PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+			}
+			if (PlayerChar)
+			{
+				PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorDrag, ReportedLoudness);
 			}
 		}
 	}
@@ -146,8 +203,8 @@ FText APSMouseDragDoor::GetInteractPrompt() const
 	}
 
 	return OpenProgress > 0.5f
-		? FText::FromString(TEXT("[Hold E + Drag] Close Rusty Shutter"))
-		: FText::FromString(TEXT("[Hold E + Drag] Open Rusty Shutter"));
+		? FText::FromString(TEXT("[Hold LMB + Drag] Close Rusty Shutter"))
+		: FText::FromString(TEXT("[Hold LMB + Drag] Open Rusty Shutter"));
 }
 
 void APSMouseDragDoor::SetJammed(bool bNewJammed)

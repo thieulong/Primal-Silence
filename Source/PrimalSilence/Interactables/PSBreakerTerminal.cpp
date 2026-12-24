@@ -1,7 +1,10 @@
 #include "Interactables/PSBreakerTerminal.h"
+#include "Core/PSAudioHelper.h"
 #include "Core/PSTypes.h"
+#include "Player/PSPlayerCharacter.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Perception/AISense_Hearing.h"
 #include "TimerManager.h"
@@ -98,6 +101,13 @@ void APSBreakerTerminal::OnInteract(AActor* Interactor)
 
 	if (UWorld* World = GetWorld())
 	{
+		UPSAudioHelper::PlaySpatialSound(
+			World,
+			PSAudioPaths::SFX_Breaker_ClunkHum,
+			GetActorLocation(),
+			1.0f,
+			1.0f);
+
 		UAISense_Hearing::ReportNoiseEvent(
 			World,
 			GetActorLocation(),
@@ -105,6 +115,16 @@ void APSBreakerTerminal::OnInteract(AActor* Interactor)
 			Interactor ? Interactor : this,
 			ResetNoiseMaxRange,
 			PSNoiseTags::BreakerReset);
+
+		APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Interactor);
+		if (!PlayerChar)
+		{
+			PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+		}
+		if (PlayerChar)
+		{
+			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::BreakerReset, ResetNoiseLoudness);
+		}
 
 		World->GetTimerManager().SetTimer(
 			SustainedNoiseTimerHandle,
@@ -137,13 +157,24 @@ void APSBreakerTerminal::EmitSustainedResetNoise()
 	SustainedNoiseElapsed += SustainedNoiseInterval;
 	if (UWorld* World = GetWorld())
 	{
+		const float PulseLoudness = ResetNoiseLoudness * 0.8f;
 		UAISense_Hearing::ReportNoiseEvent(
 			World,
 			GetActorLocation(),
-			ResetNoiseLoudness * 0.8f,
+			PulseLoudness,
 			LastInteractor.IsValid() ? LastInteractor.Get() : this,
 			ResetNoiseMaxRange * 0.85f,
 			PSNoiseTags::BreakerReset);
+
+		APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(LastInteractor.Get());
+		if (!PlayerChar)
+		{
+			PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
+		}
+		if (PlayerChar)
+		{
+			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::BreakerReset, PulseLoudness);
+		}
 
 		if (SustainedNoiseElapsed >= SustainedNoiseDuration)
 		{

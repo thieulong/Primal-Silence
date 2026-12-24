@@ -2,15 +2,18 @@
 
 #include "AI/PSEQSHelper.h"
 #include "AI/PSRaptorAIController.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/PSAudioHelper.h"
 #include "Core/PSGameMode.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Player/PSPlayerCharacter.h"
 #include "Player/PSVisibilityComponent.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
@@ -226,7 +229,113 @@ void APSRaptorCharacter::Tick(float DeltaTime)
 	}
 
 	UpdateProceduralAnimation(DeltaTime);
+	UpdateFootstepAudio(DeltaTime);
+	UpdateBreathAudio(GetCurrentState());
 	CheckCaptureOverlap();
+}
+
+FVector APSRaptorCharacter::GetHeadAudioLocation() const
+{
+	return HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f));
+}
+
+void APSRaptorCharacter::UpdateFootstepAudio(float DeltaTime)
+{
+	if (bCaptureTriggered || IsFlinching())
+	{
+		StepDistanceAccum = 0.f;
+		return;
+	}
+
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (MoveComp && !MoveComp->IsMovingOnGround())
+	{
+		return;
+	}
+
+	const float Speed2D = GetVelocity().Size2D();
+	if (Speed2D <= 25.f)
+	{
+		StepDistanceAccum = FMath::Max(0.f, StepDistanceAccum - DeltaTime * 120.f);
+		return;
+	}
+
+	const EPSRaptorState State = GetCurrentState();
+	float StrideDistance = 175.f;
+	float StepVolume = 0.8f;
+
+	switch (State)
+	{
+	case EPSRaptorState::Chase:
+		StrideDistance = 135.f;
+		StepVolume = 1.0f;
+		break;
+	case EPSRaptorState::SuspiciousLockOn:
+		StrideDistance = 85.f;
+		StepVolume = 0.7f;
+		break;
+	case EPSRaptorState::StalkAmbush:
+		StrideDistance = 165.f;
+		StepVolume = 0.6f;
+		break;
+	case EPSRaptorState::Investigate:
+	case EPSRaptorState::Search:
+		StrideDistance = 165.f;
+		StepVolume = 0.8f;
+		break;
+	case EPSRaptorState::Patrol:
+	default:
+		StrideDistance = 175.f;
+		StepVolume = 0.75f;
+		break;
+	}
+
+	StepDistanceAccum += Speed2D * DeltaTime;
+	if (StepDistanceAccum >= StrideDistance)
+	{
+		StepDistanceAccum -= StrideDistance;
+		const float PitchJitter = FMath::FRandRange(0.92f, 1.08f);
+		const FVector FootLoc = GetActorLocation() - FVector(0.f, 0.f, 75.f);
+		UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_Step, FootLoc, StepVolume, PitchJitter);
+	}
+}
+
+void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
+{
+	bool bMatchPlaying = true;
+	if (const UWorld* World = GetWorld())
+	{
+		if (const APSGameMode* GM = World->GetAuthGameMode<APSGameMode>())
+		{
+			bMatchPlaying = (GM->GetMatchState() == EPSMatchState::Playing);
+		}
+	}
+
+	const bool bShouldBreathe =
+		bMatchPlaying &&
+		!bCaptureTriggered &&
+		!IsFlinching() &&
+		(State == EPSRaptorState::Investigate ||
+		 State == EPSRaptorState::Search ||
+		 State == EPSRaptorState::StalkAmbush);
+
+	if (bShouldBreathe)
+	{
+		if (!BreathAudioComp && !bBreathLoopAttempted)
+		{
+			bBreathLoopAttempted = true;
+			USceneComponent* AttachTarget = HeadPivot ? HeadPivot.Get() : GetRootComponent();
+			BreathAudioComp = UPSAudioHelper::SpawnAttachedLoop(AttachTarget, PSAudioPaths::SFX_Raptor_BreathSniff, true, 0.8f);
+		}
+		else if (BreathAudioComp && !BreathAudioComp->IsPlaying())
+		{
+			BreathAudioComp->FadeIn(0.4f, 0.8f);
+		}
+	}
+	else if (BreathAudioComp && BreathAudioComp->IsPlaying())
+	{
+		BreathAudioComp->FadeOut(0.35f, 0.f);
+	}
 }
 
 void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
@@ -320,6 +429,19 @@ void APSRaptorCharacter::CheckCaptureOverlap()
 		if (GM->GetMatchState() == EPSMatchState::Playing)
 		{
 			bCaptureTriggered = true;
+
+			if (BreathAudioComp && BreathAudioComp->IsPlaying())
+			{
+				BreathAudioComp->Stop();
+			}
+
+			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_CaptureJumpScare, GetHeadAudioLocation(), 1.25f, 1.0f);
+
+			if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(PlayerPawn))
+			{
+				PlayerChar->TriggerCaptureJumpScare(this);
+			}
+
 			GM->NotifyPlayerCaptured();
 		}
 	}
@@ -343,10 +465,12 @@ void APSRaptorCharacter::TriggerFlareFlinch(FVector FlareLocation)
 	FlinchRemainingTime = FlinchDuration;
 	LastFlinchSourceLocation = FlareLocation;
 
-	if (HissSound)
+	if (BreathAudioComp && BreathAudioComp->IsPlaying())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetActorLocation());
+		BreathAudioComp->FadeOut(0.15f, 0.f);
 	}
+
+	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_FlinchRecoil, GetHeadAudioLocation(), 1.05f, FMath::FRandRange(0.95f, 1.05f));
 
 	UE_LOG(LogTemp, Log, TEXT("[Raptor] FLARE FLINCH triggered for %.1fs by flare at %s"), FlinchDuration, *FlareLocation.ToCompactString());
 
@@ -458,7 +582,11 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 		}
 		if (HissSound)
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetActorLocation());
+			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetHeadAudioLocation());
+		}
+		else if (OldState != NewState)
+		{
+			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_LockOnHiss, GetHeadAudioLocation(), 1.0f, FMath::FRandRange(0.95f, 1.05f));
 		}
 		UE_LOG(LogTemp, Log, TEXT("[Raptor] *HISS* -> SuspiciousLockOn"));
 	}
@@ -474,9 +602,18 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 		}
-		if (ScreechSound)
+		const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+		if (OldState != NewState && (Now - LastChaseShriekTime >= ChaseShriekCooldown))
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, ScreechSound, GetActorLocation());
+			LastChaseShriekTime = Now;
+			if (ScreechSound)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, ScreechSound, GetHeadAudioLocation());
+			}
+			else
+			{
+				UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_ChaseShriek, GetHeadAudioLocation(), 1.15f, FMath::FRandRange(0.96f, 1.04f));
+			}
 		}
 		UE_LOG(LogTemp, Log, TEXT("[Raptor] *SCREECH* -> Chase!"));
 	}
@@ -493,6 +630,8 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 		}
 	}
+
+	UpdateBreathAudio(NewState);
 }
 
 void APSRaptorCharacter::SetTargetHeadTilt(float RollDegrees)
@@ -512,5 +651,21 @@ void APSRaptorCharacter::PlayDoorRamFeedback()
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, DoorRamSound, GetActorLocation());
 	}
+	else
+	{
+		UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_DoorRam, GetActorLocation(), 1.1f, FMath::FRandRange(0.92f, 1.06f));
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0)))
+		{
+			if (FVector::Dist(GetActorLocation(), PlayerChar->GetActorLocation()) <= DoorRamShakeRadius)
+			{
+				PlayerChar->TriggerCameraShake(1.1f, 0.35f);
+			}
+		}
+	}
+
 	UE_LOG(LogTemp, Log, TEXT("[Raptor] *THUD* Ramming slammed door!"));
 }

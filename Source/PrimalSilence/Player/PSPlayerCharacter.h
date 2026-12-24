@@ -8,11 +8,13 @@
 class UCameraComponent;
 class UStaticMeshComponent;
 class UPointLightComponent;
+class UAudioComponent;
 class UPSVisibilityComponent;
 class UPSSignalTrackerComponent;
 class UAIPerceptionStimuliSourceComponent;
 class UInputMappingContext;
 class UInputAction;
+class APSRaptorCharacter;
 struct FInputActionValue;
 
 UCLASS()
@@ -24,11 +26,21 @@ public:
 	APSPlayerCharacter();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Stealth")
 	void ReportNoiseEvent(FName NoiseTag, float Loudness, float MaxRange = 2500.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "Stealth")
+	void RecordNoiseDebugPing(const FVector& Location, FName Tag, float Loudness);
+
+	UFUNCTION(BlueprintCallable, Category = "Camera")
+	void TriggerCameraShake(float Intensity, float Duration);
+
+	UFUNCTION(BlueprintCallable, Category = "Camera")
+	void TriggerCaptureJumpScare(AActor* CaptorActor);
 
 	UFUNCTION(BlueprintCallable, Category = "Flares")
 	int32 RefillFlaresToMax();
@@ -55,6 +67,9 @@ public:
 	float GetFlareIgniteProgress() const;
 
 	UFUNCTION(BlueprintPure, Category = "Flares")
+	float GetHeldFlareRemainingTime() const { return bIsHoldingLitFlare ? HeldFlareRemainingTime : 0.0f; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
 	int32 GetFlareCount() const { return FlareCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Flares")
@@ -77,6 +92,9 @@ public:
 
 	const TArray<FPSNoiseDebugPing>& GetRecentNoisePings() const { return RecentNoisePings; }
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
+	float MouseLookSensitivity = 0.6f;
+
 protected:
 	void BuildInputMappings();
 	void RegisterInputMappingContext();
@@ -90,7 +108,8 @@ protected:
 	void HandleInteractStart();
 	void HandleInteractRelease();
 	void HandleStrikeFlare();
-	void HandleThrowFlare();
+	void HandlePrimaryActionStart();
+	void ThrowHeldFlare();
 	void HandleToggleTracker();
 
 	// Tick helpers
@@ -98,6 +117,9 @@ protected:
 	void UpdateFootstepNoise(float DeltaTime);
 	void UpdateFlareState(float DeltaTime);
 	void UpdateInteractFocus();
+	void UpdateCameraFeedback(float DeltaTime);
+	void UpdateHeartbeatAudio(float DeltaTime);
+	void StopHeldFlareAudio();
 	void PruneOldNoisePings();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -214,6 +236,32 @@ protected:
 	TWeakObjectPtr<AActor> ActiveDragInteractableActor;
 	bool bIsDraggingInteractable = false;
 	FText CurrentInteractPrompt;
+
+	// Audio runtime components
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> HeldFlareAudioComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> HeartbeatAudioComp;
+
+	TWeakObjectPtr<APSRaptorCharacter> CachedRaptor;
+	float RaptorSearchTimer = 0.0f;
+	float CurrentHeartbeatIntensity = 0.0f;
+
+	// Camera feedback & capture jump-scare state
+	float CurrentCameraEyeZ = 64.0f;
+	float HeadBobPhase = 0.0f;
+	FVector CurrentHeadBobOffset = FVector::ZeroVector;
+
+	float CameraShakeIntensity = 0.0f;
+	float CameraShakeDuration = 0.0f;
+	float CameraShakeTimeRemaining = 0.0f;
+	float CameraShakeSeed = 0.0f;
+	float LastAppliedShakeRoll = 0.0f;
+
+	bool bCaptureJumpScareActive = false;
+	float CaptureJumpScareTimer = 0.0f;
+	TWeakObjectPtr<AActor> CaptureTargetActor;
 
 	TArray<FPSNoiseDebugPing> RecentNoisePings;
 };
