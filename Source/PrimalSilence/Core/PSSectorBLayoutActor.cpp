@@ -252,13 +252,13 @@ void APSSectorBWorldBuilder::ApplyPBRMaterials()
 		}
 	};
 
-	// Floor & Concrete Rubble -> WetConcrete
-	ApplyMat(FloorInstances, PSMaterialPaths::WetConcrete, FLinearColor(0.052f, 0.058f, 0.066f, 1.0f), 0.0f);
-	ApplyMat(RubbleInstances, PSMaterialPaths::WetConcrete, FLinearColor(0.072f, 0.076f, 0.082f, 1.0f), 0.0f);
+	// Floor & Concrete Rubble -> WetConcrete (lifted base albedo so dark surfaces catch light cleanly)
+	ApplyMat(FloorInstances, PSMaterialPaths::WetConcrete, FLinearColor(0.10f, 0.11f, 0.125f, 1.0f), 0.0f);
+	ApplyMat(RubbleInstances, PSMaterialPaths::WetConcrete, FLinearColor(0.13f, 0.135f, 0.145f, 1.0f), 0.0f);
 
 	// Walls & Ceiling -> DarkLabWall
-	ApplyMat(WallInstances, PSMaterialPaths::DarkLabWall, FLinearColor(0.072f, 0.080f, 0.088f, 1.0f), 0.0f);
-	ApplyMat(CeilingMesh, PSMaterialPaths::DarkLabWall, FLinearColor(0.042f, 0.048f, 0.056f, 1.0f), 0.0f);
+	ApplyMat(WallInstances, PSMaterialPaths::DarkLabWall, FLinearColor(0.13f, 0.145f, 0.16f, 1.0f), 0.0f);
+	ApplyMat(CeilingMesh, PSMaterialPaths::DarkLabWall, FLinearColor(0.08f, 0.09f, 0.105f, 1.0f), 0.0f);
 
 	// Rusted metal frames, desks, server racks, overturned carts, pipes, cables, crates, ribs -> RustedMetal
 	ApplyMat(TrimPillarInstances, PSMaterialPaths::RustedMetal, FLinearColor(0.14f, 0.12f, 0.11f, 1.0f), 0.0f);
@@ -1325,7 +1325,7 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 		PP.bOverride_AutoExposureMaxBrightness = true;
 		PP.AutoExposureMaxBrightness = 0.35f;
 		PP.bOverride_AutoExposureBias = true;
-		PP.AutoExposureBias = 0.0f;
+		PP.AutoExposureBias = 2.2f;
 		PP.bOverride_AutoExposureSpeedUp = true;
 		PP.AutoExposureSpeedUp = 20.0f;
 		PP.bOverride_AutoExposureSpeedDown = true;
@@ -1336,16 +1336,16 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 		PP.ColorSaturation = FVector4(0.86f, 0.88f, 0.92f, 1.0f);
 	}
 
-	// 2. Softened Dark Slate-Blue Atmospheric Exponential Height Fog (depth without blacking out at 5m)
+	// 2. Softened Dark Slate-Blue Atmospheric Exponential Height Fog (clear mid-range readability)
 	if (AExponentialHeightFog* Fog = SpawnSectorActor<AExponentialHeightFog>(FVector(4750.0f, 3750.0f, 150.0f), FRotator::ZeroRotator, TEXT("PS_SectorB_DarkFog")))
 	{
 		if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
 		{
-			FogComp->SetFogDensity(0.026f);
+			FogComp->SetFogDensity(0.016f);
 			FogComp->SetFogHeightFalloff(0.14f);
 			FogComp->SetFogInscatteringColor(FLinearColor(0.015f, 0.022f, 0.032f, 1.0f));
-			FogComp->SetFogMaxOpacity(0.72f);
-			FogComp->SetStartDistance(300.0f);
+			FogComp->SetFogMaxOpacity(0.55f);
+			FogComp->SetStartDistance(450.0f);
 		}
 	}
 
@@ -1391,8 +1391,9 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 			{
 				PLC->SetMobility(EComponentMobility::Movable);
 				PLC->SetLightColor(Color);
-				PLC->SetIntensity(Intensity);
-				PLC->SetAttenuationRadius(Radius);
+				// Milestone 6.1 readability boost (~2.5x intensity, ~1.25x attenuation radius; preserves flicker & fixture ratios)
+				PLC->SetIntensity(Intensity * 2.5f);
+				PLC->SetAttenuationRadius(Radius * 1.25f);
 				PLC->SetSourceRadius(12.0f);
 				PLC->SetCastShadows(bCastShadows);
 			}

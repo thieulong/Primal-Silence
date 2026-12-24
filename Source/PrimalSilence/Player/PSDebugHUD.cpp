@@ -1,5 +1,6 @@
 #include "Player/PSDebugHUD.h"
 #include "Player/PSPlayerCharacter.h"
+#include "Player/PSPlayerController.h"
 #include "Player/PSVisibilityComponent.h"
 #include "Player/PSSignalTrackerComponent.h"
 #include "AI/PSRaptorCharacter.h"
@@ -315,6 +316,13 @@ void APSDebugHUD::DrawDebugOverlay()
 	if (!bFoundRaptor)
 	{
 		Lines.Add(TEXT("Raptor AI: NONE IN LEVEL"));
+	}
+
+	if (const APSPlayerController* PSController = Cast<APSPlayerController>(GetOwningPlayerController()))
+	{
+		Lines.Add(FString::Printf(TEXT("Lighting [F5]: %s (%+.1f EV)"),
+			*PSController->GetBrightnessPresetName(),
+			PSController->GetBrightnessPresetBias()));
 	}
 
 	// Recent noise pings

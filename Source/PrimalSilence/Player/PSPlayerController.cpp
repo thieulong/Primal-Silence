@@ -5,7 +5,9 @@
 #include "Core/PSGameMode.h"
 #include "Core/PSTypes.h"
 
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
@@ -55,11 +57,15 @@ void APSPlayerController::BuildControllerInputMappings()
 	ToggleGhostModeAction = NewObject<UInputAction>(this, TEXT("IA_PSToggleGhostMode"));
 	ToggleGhostModeAction->ValueType = EInputActionValueType::Boolean;
 
+	CycleBrightnessAction = NewObject<UInputAction>(this, TEXT("IA_PSCycleBrightness"));
+	CycleBrightnessAction->ValueType = EInputActionValueType::Boolean;
+
 	RestartRunAction = NewObject<UInputAction>(this, TEXT("IA_PSRestartRun"));
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::F3);
 	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::F4);
+	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::F5);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
 }
 
@@ -73,6 +79,7 @@ void APSPlayerController::SetupInputComponent()
 	{
 		EnhancedInput->BindAction(ToggleDebugHUDAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleDebugHUD);
 		EnhancedInput->BindAction(ToggleGhostModeAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleGhostMode);
+		EnhancedInput->BindAction(CycleBrightnessAction, ETriggerEvent::Started, this, &APSPlayerController::HandleCycleBrightnessPreset);
 		EnhancedInput->BindAction(RestartRunAction, ETriggerEvent::Started, this, &APSPlayerController::HandleRestartRun);
 	}
 }
@@ -110,6 +117,63 @@ void APSPlayerController::HandleToggleGhostMode()
 				}
 			}
 		}
+	}
+}
+
+FString APSPlayerController::GetBrightnessPresetName() const
+{
+	switch (BrightnessPresetIndex)
+	{
+	case 1:  return TEXT("Bright Inspection");
+	case 2:  return TEXT("Deep Horror");
+	default: return TEXT("Readable Horror");
+	}
+}
+
+float APSPlayerController::GetBrightnessPresetBias() const
+{
+	switch (BrightnessPresetIndex)
+	{
+	case 1:  return 3.4f;
+	case 2:  return 1.2f;
+	default: return 2.2f;
+	}
+}
+
+void APSPlayerController::HandleCycleBrightnessPreset()
+{
+	BrightnessPresetIndex = (BrightnessPresetIndex + 1) % 3;
+	ApplyBrightnessPreset(true);
+}
+
+void APSPlayerController::ApplyBrightnessPreset(bool bShowOnScreenMessage)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const float TargetBias = GetBrightnessPresetBias();
+	const FString PresetName = GetBrightnessPresetName();
+
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		if (APostProcessVolume* PPV = *It)
+		{
+			if (PPV->bUnbound)
+			{
+				PPV->Settings.bOverride_AutoExposureBias = true;
+				PPV->Settings.AutoExposureBias = TargetBias;
+			}
+		}
+	}
+
+	const FString Msg = FString::Printf(TEXT("[F5] Lighting Preset %d: %s (%+.1f EV)"), BrightnessPresetIndex, *PresetName, TargetBias);
+	UE_LOG(LogTemp, Log, TEXT("[Lighting] %s"), *Msg);
+	if (bShowOnScreenMessage && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(405, 3.0f, FColor(120, 235, 225), Msg);
 	}
 }
 
