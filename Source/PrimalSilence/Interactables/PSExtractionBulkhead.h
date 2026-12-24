@@ -6,6 +6,7 @@
 #include "PSExtractionBulkhead.generated.h"
 
 class UBoxComponent;
+class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class UPrimitiveComponent;
 class UStaticMeshComponent;
@@ -82,6 +83,18 @@ protected:
 	TObjectPtr<UStaticMeshComponent> FrameTopMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> LeftFrameRibMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> RightFrameRibMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> LeftButtressRibMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> RightButtressRibMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> LeftDoorLeafMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -91,7 +104,16 @@ protected:
 	TObjectPtr<UStaticMeshComponent> OverrideConsoleMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> ConsoleScreenMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> OverheadBeaconMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> StatusLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPointLightComponent> ConsoleLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UBoxComponent> ExtractionTriggerVolume;
@@ -99,6 +121,13 @@ protected:
 private:
 	float GrindTimeRemaining = 0.0f;
 	float NextGrindNoiseTimer = 0.0f;
+	float BeaconPulseTime = 0.0f;
 	bool bExtractionNotified = false;
 	TWeakObjectPtr<AActor> GrindInstigator;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ConsoleScreenMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> OverheadBeaconMaterial;
 };

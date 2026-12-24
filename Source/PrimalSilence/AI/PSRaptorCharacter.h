@@ -33,6 +33,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
 	bool IsFlinching() const { return FlinchRemainingTime > 0.f; }
 
+	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
+	bool IsChaseTelegraphing() const { return bIsChaseTelegraphing; }
+
+	/** Enters/exits the 0.75s chase wind-up telegraph (stops movement and lowers head/snout pose). */
+	void SetChaseTelegraphing(bool bInTelegraphing);
+
 	/** Returns true if the raptor currently has unobstructed sight to TargetActor within its vision cone. */
 	UFUNCTION(BlueprintPure, Category = "Raptor|Perception")
 	bool HasLineOfSightToActor(const AActor* TargetActor) const;
@@ -70,7 +76,7 @@ public:
 	float StalkAmbushSpeed = 380.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float ChaseSpeed = 720.f;
+	float ChaseSpeed = 675.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
 	float SearchSpeed = 400.f;
@@ -173,11 +179,14 @@ protected:
 	float TargetHeadYaw = 0.f;
 	float CurrentHeadYaw = 0.f;
 	float CurrentHeadPitch = 0.f;
+	float CurrentCrouchOffset = 0.f;
 
 	float GaitCycleTime = 0.f;
 	float StepDistanceAccum = 0.f;
 	float LastChaseShriekTime = -100.f;
 	bool bBreathLoopAttempted = false;
+	float LastAppliedBreathVolume = 0.f;
+	bool bIsChaseTelegraphing = false;
 	float DoorRamPulseTimer = 0.f;
 	bool bCaptureTriggered = false;
 };

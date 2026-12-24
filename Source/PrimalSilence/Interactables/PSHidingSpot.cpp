@@ -3,7 +3,11 @@
 #include "Player/PSPlayerCharacter.h"
 #include "Player/PSVisibilityComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
 
 APSHidingSpot::APSHidingSpot()
 {
@@ -18,6 +22,27 @@ APSHidingSpot::APSHidingSpot()
 	HideVolume->SetBoxExtent(HideBoxExtent);
 	HideVolume->SetCollisionProfileName(TEXT("Trigger"));
 	HideVolume->SetGenerateOverlapEvents(true);
+
+	FloorClearanceStripMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FloorClearanceStripMesh"));
+	FloorClearanceStripMesh->SetupAttachment(SceneRoot);
+	FloorClearanceStripMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -53.5f));
+	FloorClearanceStripMesh->SetRelativeScale3D(FVector(0.18f, 1.35f, 0.025f));
+	FloorClearanceStripMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FloorClearanceStripMesh->SetCastShadow(false);
+
+	DiegeticCueLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("DiegeticCueLight"));
+	DiegeticCueLight->SetupAttachment(SceneRoot);
+	DiegeticCueLight->SetRelativeLocation(FVector(0.0f, 0.0f, -32.0f));
+	DiegeticCueLight->SetLightColor(DiegeticCueColor);
+	DiegeticCueLight->SetIntensity(600.0f);
+	DiegeticCueLight->SetAttenuationRadius(220.0f);
+	DiegeticCueLight->SetCastShadows(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (CubeMeshAsset.Succeeded())
+	{
+		FloorClearanceStripMesh->SetStaticMesh(CubeMeshAsset.Object);
+	}
 }
 
 void APSHidingSpot::BeginPlay()
@@ -30,6 +55,9 @@ void APSHidingSpot::BeginPlay()
 		HideVolume->OnComponentBeginOverlap.AddDynamic(this, &APSHidingSpot::HandleVolumeBeginOverlap);
 		HideVolume->OnComponentEndOverlap.AddDynamic(this, &APSHidingSpot::HandleVolumeEndOverlap);
 	}
+
+	FloorStripMaterial = FloorClearanceStripMesh ? FloorClearanceStripMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	UpdateDiegeticCueVisuals();
 }
 
 void APSHidingSpot::Tick(float DeltaTime)
@@ -139,5 +167,38 @@ void APSHidingSpot::SetPlayerConcealedState(APSPlayerCharacter* PlayerChar, bool
 		{
 			VisComp->SetHiddenState(bPlayerConcealed, bPlayerConcealed ? bEnteredUnseen : false);
 		}
+	}
+
+	UpdateDiegeticCueVisuals();
+}
+
+void APSHidingSpot::UpdateDiegeticCueVisuals()
+{
+	const float SafeIntensity = FMath::Clamp(DiegeticCueIntensity, 0.0f, 800.0f);
+	const float SafeRadius = FMath::Clamp(DiegeticCueRadius, 50.0f, 250.0f);
+
+	if (FloorClearanceStripMesh)
+	{
+		FloorClearanceStripMesh->SetVisibility(bShowDiegeticCue);
+	}
+
+	if (FloorStripMaterial)
+	{
+		const float EmissiveScale = bPlayerConcealed ? 0.85f : 1.85f;
+		const FLinearColor StripColor(
+			DiegeticCueColor.R * EmissiveScale,
+			DiegeticCueColor.G * EmissiveScale,
+			DiegeticCueColor.B * EmissiveScale,
+			1.0f);
+		FloorStripMaterial->SetVectorParameterValue(TEXT("Color"), StripColor);
+		FloorStripMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), StripColor);
+	}
+
+	if (DiegeticCueLight)
+	{
+		DiegeticCueLight->SetVisibility(bShowDiegeticCue);
+		DiegeticCueLight->SetLightColor(DiegeticCueColor);
+		DiegeticCueLight->SetAttenuationRadius(SafeRadius);
+		DiegeticCueLight->SetIntensity(bShowDiegeticCue ? (bPlayerConcealed ? SafeIntensity * 0.35f : SafeIntensity) : 0.0f);
 	}
 }

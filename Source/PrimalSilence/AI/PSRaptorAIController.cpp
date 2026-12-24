@@ -28,7 +28,7 @@ APSRaptorAIController::APSRaptorAIController()
 	SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(TEXT("SightConfig"));
 	SightConfig->SightRadius = SightMaxRange;
 	SightConfig->LoseSightRadius = SightMaxRange + 400.f;
-	SightConfig->PeripheralVisionAngleDegrees = SightHalfAngleDeg;
+	SightConfig->PeripheralVisionAngleDegrees = 55.f;
 	SightConfig->SetMaxAge(5.f);
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;
@@ -51,8 +51,31 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 
+	RunElapsedTime = 0.f;
+	bZone1GraceBroken = false;
+	ChaseTelegraphTimer = 0.f;
+
 	CachePatrolWaypoints();
 	TransitionToState(EPSRaptorState::Patrol);
+}
+
+bool APSRaptorAIController::IsZone1AntiCampActive() const
+{
+	return !bZone1GraceBroken && RunElapsedTime < Zone1GraceDuration;
+}
+
+bool APSRaptorAIController::IsWaypointRestrictedByAntiCamp(const APSPatrolWaypoint* Waypoint) const
+{
+	if (!Waypoint || !IsZone1AntiCampActive())
+	{
+		return false;
+	}
+
+	static const FName Zone1Name(TEXT("Zone1"));
+	static const FName AirlockName(TEXT("Airlock"));
+	return Waypoint->ZoneName == Zone1Name ||
+	       Waypoint->ZoneName == AirlockName ||
+	       Waypoint->GetActorLocation().X < Zone1MaxX;
 }
 
 void APSRaptorAIController::CachePatrolWaypoints()
@@ -75,21 +98,56 @@ void APSRaptorAIController::CachePatrolWaypoints()
 		return A.WaypointIndex < B.WaypointIndex;
 	});
 
-	// Start from the closest waypoint to our spawn position.
+	// Start from the closest allowed waypoint to our spawn position.
 	if (PatrolWaypoints.Num() > 0 && GetPawn())
 	{
 		const FVector MyLoc = GetPawn()->GetActorLocation();
-		float BestDistSq = FLT_MAX;
+		float BestAllowedDistSq = FLT_MAX;
+		int32 BestAllowedIdx = INDEX_NONE;
+		float BestAnyDistSq = FLT_MAX;
+		int32 BestAnyIdx = 0;
+
 		for (int32 i = 0; i < PatrolWaypoints.Num(); ++i)
 		{
 			const float DistSq = FVector::DistSquared(MyLoc, PatrolWaypoints[i]->GetActorLocation());
-			if (DistSq < BestDistSq)
+			if (DistSq < BestAnyDistSq)
 			{
-				BestDistSq = DistSq;
-				CurrentWaypointIndex = i;
+				BestAnyDistSq = DistSq;
+				BestAnyIdx = i;
+			}
+			if (!IsWaypointRestrictedByAntiCamp(PatrolWaypoints[i]) && DistSq < BestAllowedDistSq)
+			{
+				BestAllowedDistSq = DistSq;
+				BestAllowedIdx = i;
 			}
 		}
+
+		CurrentWaypointIndex = (BestAllowedIdx != INDEX_NONE) ? BestAllowedIdx : BestAnyIdx;
 	}
+}
+
+APSPatrolWaypoint* APSRaptorAIController::PickNextPatrolWaypoint()
+{
+	const int32 NumWaypoints = PatrolWaypoints.Num();
+	if (NumWaypoints == 0)
+	{
+		return nullptr;
+	}
+
+	for (int32 Offset = 1; Offset <= NumWaypoints; ++Offset)
+	{
+		const int32 CandidateIdx = (CurrentWaypointIndex + Offset) % NumWaypoints;
+		APSPatrolWaypoint* Candidate = PatrolWaypoints[CandidateIdx];
+		if (Candidate && !IsWaypointRestrictedByAntiCamp(Candidate))
+		{
+			CurrentWaypointIndex = CandidateIdx;
+			return Candidate;
+		}
+	}
+
+	// Fallback if all waypoints are restricted: advance normally so raptor never stalls.
+	CurrentWaypointIndex = (CurrentWaypointIndex + 1) % NumWaypoints;
+	return PatrolWaypoints[CurrentWaypointIndex];
 }
 
 void APSRaptorAIController::AdvancePatrolWaypoint()
@@ -99,13 +157,9 @@ void APSRaptorAIController::AdvancePatrolWaypoint()
 		CachePatrolWaypoints();
 	}
 
-	if (PatrolWaypoints.Num() > 0)
+	if (APSPatrolWaypoint* NextWP = PickNextPatrolWaypoint())
 	{
-		CurrentWaypointIndex = (CurrentWaypointIndex + 1) % PatrolWaypoints.Num();
-		if (APSPatrolWaypoint* NextWP = PatrolWaypoints[CurrentWaypointIndex])
-		{
-			MoveToLocation(NextWP->GetActorLocation(), 70.f, true, true, false, true);
-		}
+		MoveToLocation(NextWP->GetActorLocation(), 70.f, true, true, false, true);
 		return;
 	}
 
@@ -126,6 +180,11 @@ void APSRaptorAIController::AdvancePatrolWaypoint()
 void APSRaptorAIController::NotifyFlareFlinch(const FVector& FlareLocation)
 {
 	StopMovement();
+	ChaseTelegraphTimer = 0.f;
+	if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
+	{
+		Raptor->SetChaseTelegraphing(false);
+	}
 	LastNoiseLocation = FlareLocation;
 }
 
@@ -134,6 +193,11 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 	const EPSRaptorState OldState = CurrentState;
 	CurrentState = NewState;
 	StateElapsedTime = 0.f;
+
+	if (NewState != EPSRaptorState::Chase)
+	{
+		ChaseTelegraphTimer = 0.f;
+	}
 
 	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
 	if (Raptor)
@@ -152,7 +216,9 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		{
 			CachePatrolWaypoints();
 		}
-		if (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) && PatrolWaypoints[CurrentWaypointIndex])
+		if (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) &&
+		    PatrolWaypoints[CurrentWaypointIndex] &&
+		    !IsWaypointRestrictedByAntiCamp(PatrolWaypoints[CurrentWaypointIndex]))
 		{
 			MoveToLocation(PatrolWaypoints[CurrentWaypointIndex]->GetActorLocation(), 70.f, true, true, false, true);
 		}
@@ -219,6 +285,19 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		if (TrackedPlayer.IsValid())
 		{
 			LastKnownPlayerLocation = TrackedPlayer->GetActorLocation();
+		}
+
+		if (OldState != EPSRaptorState::Chase)
+		{
+			ChaseTelegraphTimer = ChaseTelegraphDuration;
+			StopMovement();
+			if (Raptor)
+			{
+				Raptor->SetChaseTelegraphing(true);
+			}
+		}
+		else if (TrackedPlayer.IsValid())
+		{
 			MoveToActor(TrackedPlayer.Get(), 60.f, true, true, false);
 		}
 		else
@@ -359,6 +438,15 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	LastNoiseLocation = Stimulus.StimulusLocation;
 	LastNoiseTag = Tag;
 
+	if (Tag == PSNoiseTags::FlareBoxBreak ||
+	    Tag == PSNoiseTags::DoorSlam ||
+	    Tag == PSNoiseTags::ExtractionGrind ||
+	    Tag == PSNoiseTags::BreakerReset ||
+	    Stimulus.Strength >= 0.85f)
+	{
+		bZone1GraceBroken = true;
+	}
+
 	if (APSPlayerCharacter* Player = Cast<APSPlayerCharacter>(Actor))
 	{
 		TrackedPlayer = Player;
@@ -438,6 +526,7 @@ void APSRaptorAIController::Tick(float DeltaTime)
 		return;
 	}
 
+	RunElapsedTime += DeltaTime;
 	StateElapsedTime += DeltaTime;
 
 	// Check close-range lit flares for flinch escape valve
@@ -682,6 +771,23 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 	if (!Raptor || !Player)
 	{
 		TransitionToState(EPSRaptorState::Search);
+		return;
+	}
+
+	// 0.75s chase wind-up telegraph: hold ground, turn to face player, then burst into sprint
+	if (ChaseTelegraphTimer > 0.f)
+	{
+		ChaseTelegraphTimer = FMath::Max(0.f, ChaseTelegraphTimer - DeltaTime);
+		StopMovement();
+		FaceLocationSmooth(Player->GetActorLocation(), DeltaTime, 10.f);
+		LastKnownPlayerLocation = Player->GetActorLocation();
+		LastKnownPlayerVelocity = Player->GetVelocity();
+
+		if (ChaseTelegraphTimer <= 0.f)
+		{
+			Raptor->SetChaseTelegraphing(false);
+			MoveToActor(Player, 50.f, true, true, false);
+		}
 		return;
 	}
 

@@ -6,7 +6,10 @@
 
 class APSPlayerCharacter;
 class UBoxComponent;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
 class UPrimitiveComponent;
+class UStaticMeshComponent;
 struct FHitResult;
 
 UCLASS()
@@ -34,6 +37,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HidingSpot")
 	FVector HideBoxExtent = FVector(90.0f, 90.0f, 65.0f);
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HidingSpot|Visuals")
+	bool bShowDiegeticCue = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HidingSpot|Visuals")
+	FLinearColor DiegeticCueColor = FLinearColor(0.22f, 0.78f, 0.85f, 1.0f);
+
+	// Keep dim enough to preserve shadow stealth and never trigger PSVisibilityComponent floodlight illumination.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HidingSpot|Visuals", meta = (ClampMin = "0.0", ClampMax = "800.0"))
+	float DiegeticCueIntensity = 600.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HidingSpot|Visuals", meta = (ClampMin = "50.0", ClampMax = "250.0"))
+	float DiegeticCueRadius = 220.0f;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -55,12 +71,19 @@ protected:
 
 	bool DoesAnyRaptorHaveLOS(const AActor* PlayerActor) const;
 	void SetPlayerConcealedState(APSPlayerCharacter* PlayerChar, bool bNewConcealed, bool bNewEnteredUnseen);
+	void UpdateDiegeticCueVisuals();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UBoxComponent> HideVolume;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> FloorClearanceStripMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPointLightComponent> DiegeticCueLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "HidingSpot")
 	bool bPlayerInsideVolume = false;
@@ -73,4 +96,7 @@ protected:
 
 private:
 	TWeakObjectPtr<APSPlayerCharacter> TrackedPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FloorStripMaterial;
 };

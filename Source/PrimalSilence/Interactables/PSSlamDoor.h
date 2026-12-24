@@ -6,7 +6,9 @@
 #include "PSSlamDoor.generated.h"
 
 class UBoxComponent;
+class UMaterialInstanceDynamic;
 class UNavModifierComponent;
+class UPointLightComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -68,6 +70,24 @@ protected:
 	TObjectPtr<UStaticMeshComponent> FrameTopMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> ControlJambPostMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> FrontControlPanelMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> BackControlPanelMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TArray<TObjectPtr<UStaticMeshComponent>> HazardStripeMeshes;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPointLightComponent> FrontIndicatorLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPointLightComponent> BackIndicatorLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> DoorPanelMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -79,4 +99,10 @@ protected:
 private:
 	float RaptorRamAccumulatedTime = 0.0f;
 	float LastRamNoiseTime = -10.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FrontPanelMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BackPanelMaterial;
 };

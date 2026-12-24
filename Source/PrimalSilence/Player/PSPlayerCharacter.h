@@ -93,7 +93,7 @@ public:
 	const TArray<FPSNoiseDebugPing>& GetRecentNoisePings() const { return RecentNoisePings; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
-	float MouseLookSensitivity = 0.6f;
+	float MouseLookSensitivity = 0.45f;
 
 protected:
 	void BuildInputMappings();

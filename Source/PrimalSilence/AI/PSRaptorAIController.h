@@ -34,6 +34,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
 	AActor* GetTargetPlayer() const { return TrackedPlayer.Get(); }
 
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool IsChaseTelegraphing() const { return ChaseTelegraphTimer > 0.f; }
+
 	/** Called by APSRaptorCharacter when a flare flinch occurs. */
 	void NotifyFlareFlinch(const FVector& FlareLocation);
 
@@ -48,7 +51,10 @@ protected:
 	void HandleHearingStimulus(AActor* Actor, const FAIStimulus& Stimulus);
 
 	void CachePatrolWaypoints();
+	APSPatrolWaypoint* PickNextPatrolWaypoint();
 	void AdvancePatrolWaypoint();
+	bool IsZone1AntiCampActive() const;
+	bool IsWaypointRestrictedByAntiCamp(const APSPatrolWaypoint* Waypoint) const;
 
 	void TickPatrol(float DeltaTime);
 	void TickInvestigate(float DeltaTime);
@@ -119,16 +125,30 @@ protected:
 	bool bCheckingHidingSpot = false;
 
 	// Chase state tracking
+	float ChaseTelegraphTimer = 0.f;
 	float LostSightTimer = 0.f;
 	TWeakObjectPtr<APSSlamDoor> ActiveBlockingDoor;
 	float DoorRamElapsed = 0.f;
+
+	// Run / anti-spawn-camp tracking
+	float RunElapsedTime = 0.f;
+	bool bZone1GraceBroken = false;
 
 	// Tuning parameters
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float SightMaxRange = 2400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SightHalfAngleDeg = 37.5f; // ~75 deg total FOV
+	float SightHalfAngleDeg = 55.f; // 110 deg total FOV
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float ChaseTelegraphDuration = 0.75f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float Zone1GraceDuration = 15.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float Zone1MaxX = 1800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float HearingMaxRange = 4500.f;

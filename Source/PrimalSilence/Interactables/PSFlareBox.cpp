@@ -33,18 +33,47 @@ APSFlareBox::APSFlareBox()
 	InnerFlareMesh->SetRelativeScale3D(FVector(0.08f, 0.08f, 0.35f));
 	InnerFlareMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	TrimTopMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrimTopMesh"));
+	TrimTopMesh->SetupAttachment(SceneRoot);
+	TrimTopMesh->SetRelativeLocation(FVector(14.5f, 0.0f, 30.5f));
+	TrimTopMesh->SetRelativeScale3D(FVector(0.05f, 0.54f, 0.045f));
+	TrimTopMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	TrimBottomMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrimBottomMesh"));
+	TrimBottomMesh->SetupAttachment(SceneRoot);
+	TrimBottomMesh->SetRelativeLocation(FVector(14.5f, 0.0f, -30.5f));
+	TrimBottomMesh->SetRelativeScale3D(FVector(0.05f, 0.54f, 0.045f));
+	TrimBottomMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	TrimLeftMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrimLeftMesh"));
+	TrimLeftMesh->SetupAttachment(SceneRoot);
+	TrimLeftMesh->SetRelativeLocation(FVector(14.5f, -24.5f, 0.0f));
+	TrimLeftMesh->SetRelativeScale3D(FVector(0.05f, 0.045f, 0.65f));
+	TrimLeftMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	TrimRightMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrimRightMesh"));
+	TrimRightMesh->SetupAttachment(SceneRoot);
+	TrimRightMesh->SetRelativeLocation(FVector(14.5f, 24.5f, 0.0f));
+	TrimRightMesh->SetRelativeScale3D(FVector(0.05f, 0.045f, 0.65f));
+	TrimRightMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	AccentLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("AccentLight"));
 	AccentLight->SetupAttachment(SceneRoot);
-	AccentLight->SetRelativeLocation(FVector(30.0f, 0.0f, 0.0f));
-	AccentLight->SetLightColor(FLinearColor(1.0f, 0.15f, 0.10f, 1.0f));
-	AccentLight->SetIntensity(900.0f);
-	AccentLight->SetAttenuationRadius(260.0f);
+	AccentLight->SetRelativeLocation(FVector(36.0f, 0.0f, 0.0f));
+	AccentLight->SetLightColor(FLinearColor(1.0f, 0.08f, 0.05f, 1.0f));
+	AccentLight->SetIntensity(3500.0f);
+	AccentLight->SetAttenuationRadius(550.0f);
+	AccentLight->SetCastShadows(false);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeMeshAsset.Succeeded())
 	{
 		BoxHousingMesh->SetStaticMesh(CubeMeshAsset.Object);
 		GlassPanelMesh->SetStaticMesh(CubeMeshAsset.Object);
+		TrimTopMesh->SetStaticMesh(CubeMeshAsset.Object);
+		TrimBottomMesh->SetStaticMesh(CubeMeshAsset.Object);
+		TrimLeftMesh->SetStaticMesh(CubeMeshAsset.Object);
+		TrimRightMesh->SetStaticMesh(CubeMeshAsset.Object);
 	}
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMeshAsset(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -68,7 +97,22 @@ void APSFlareBox::BeginPlay()
 	}
 	if (UMaterialInstanceDynamic* FlareMat = InnerFlareMesh->CreateAndSetMaterialInstanceDynamic(0))
 	{
-		FlareMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.95f, 0.18f, 0.12f, 1.0f));
+		const FLinearColor FlareColor(2.2f, 0.22f, 0.12f, 1.0f);
+		FlareMat->SetVectorParameterValue(TEXT("Color"), FlareColor);
+		FlareMat->SetVectorParameterValue(TEXT("EmissiveColor"), FlareColor);
+	}
+
+	TrimMaterials.Reset();
+	UStaticMeshComponent* TrimMeshes[] = { TrimTopMesh, TrimBottomMesh, TrimLeftMesh, TrimRightMesh };
+	for (UStaticMeshComponent* TrimMesh : TrimMeshes)
+	{
+		if (TrimMesh)
+		{
+			if (UMaterialInstanceDynamic* TrimMat = TrimMesh->CreateAndSetMaterialInstanceDynamic(0))
+			{
+				TrimMaterials.Add(TrimMat);
+			}
+		}
 	}
 
 	UpdateVisuals();
@@ -147,8 +191,23 @@ void APSFlareBox::UpdateVisuals()
 		InnerFlareMesh->SetVisibility(!bIsBroken);
 	}
 
+	const FLinearColor TrimColor = bIsBroken
+		? FLinearColor(0.18f, 0.03f, 0.02f, 1.0f)
+		: FLinearColor(3.5f, 0.16f, 0.08f, 1.0f);
+
+	for (UMaterialInstanceDynamic* TrimMat : TrimMaterials)
+	{
+		if (TrimMat)
+		{
+			TrimMat->SetVectorParameterValue(TEXT("Color"), TrimColor);
+			TrimMat->SetVectorParameterValue(TEXT("EmissiveColor"), TrimColor);
+		}
+	}
+
 	if (AccentLight)
 	{
-		AccentLight->SetIntensity(bIsBroken ? 120.0f : 900.0f);
+		AccentLight->SetLightColor(FLinearColor(1.0f, 0.08f, 0.05f, 1.0f));
+		AccentLight->SetIntensity(bIsBroken ? 150.0f : 3500.0f);
+		AccentLight->SetAttenuationRadius(bIsBroken ? 180.0f : 550.0f);
 	}
 }

@@ -5,6 +5,7 @@
 #include "Interactables/PSInteractableInterface.h"
 #include "PSBreakerTerminal.generated.h"
 
+class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class UStaticMeshComponent;
 
@@ -17,6 +18,8 @@ class PRIMALSILENCE_API APSBreakerTerminal : public AActor, public IPSInteractab
 
 public:
 	APSBreakerTerminal();
+
+	virtual void Tick(float DeltaTime) override;
 
 	virtual void OnInteract(AActor* Interactor) override;
 	virtual FText GetInteractPrompt() const override;
@@ -71,10 +74,29 @@ protected:
 	TObjectPtr<UStaticMeshComponent> IndicatorMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> BeaconHousingMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> StatusLightBarMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> BeaconCapMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> IndicatorLight;
 
 private:
 	FTimerHandle SustainedNoiseTimerHandle;
 	float SustainedNoiseElapsed = 0.0f;
+	float BeaconPulseTime = 0.0f;
 	TWeakObjectPtr<AActor> LastInteractor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> IndicatorMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> StatusBarMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BeaconCapMaterial;
 };

@@ -3,6 +3,7 @@
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -25,6 +26,55 @@ APSSlamDoor::APSSlamDoor()
 	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 270.0f));
 	FrameTopMesh->SetRelativeScale3D(FVector(0.45f, 2.4f, 0.30f));
 
+	ControlJambPostMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ControlJambPostMesh"));
+	ControlJambPostMesh->SetupAttachment(SceneRoot);
+	ControlJambPostMesh->SetRelativeLocation(FVector(0.0f, -118.0f, 135.0f));
+	ControlJambPostMesh->SetRelativeScale3D(FVector(0.46f, 0.22f, 2.70f));
+	ControlJambPostMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	FrontControlPanelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrontControlPanelMesh"));
+	FrontControlPanelMesh->SetupAttachment(SceneRoot);
+	FrontControlPanelMesh->SetRelativeLocation(FVector(26.0f, -118.0f, 135.0f));
+	FrontControlPanelMesh->SetRelativeScale3D(FVector(0.08f, 0.26f, 0.42f));
+	FrontControlPanelMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	FrontControlPanelMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	FrontControlPanelMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+
+	BackControlPanelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BackControlPanelMesh"));
+	BackControlPanelMesh->SetupAttachment(SceneRoot);
+	BackControlPanelMesh->SetRelativeLocation(FVector(-26.0f, -118.0f, 135.0f));
+	BackControlPanelMesh->SetRelativeScale3D(FVector(0.08f, 0.26f, 0.42f));
+	BackControlPanelMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	BackControlPanelMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	BackControlPanelMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+
+	FrontIndicatorLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FrontIndicatorLight"));
+	FrontIndicatorLight->SetupAttachment(SceneRoot);
+	FrontIndicatorLight->SetRelativeLocation(FVector(48.0f, -118.0f, 145.0f));
+	FrontIndicatorLight->SetIntensity(1800.0f);
+	FrontIndicatorLight->SetAttenuationRadius(320.0f);
+	FrontIndicatorLight->SetCastShadows(false);
+
+	BackIndicatorLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BackIndicatorLight"));
+	BackIndicatorLight->SetupAttachment(SceneRoot);
+	BackIndicatorLight->SetRelativeLocation(FVector(-48.0f, -118.0f, 145.0f));
+	BackIndicatorLight->SetIntensity(1800.0f);
+	BackIndicatorLight->SetAttenuationRadius(320.0f);
+	BackIndicatorLight->SetCastShadows(false);
+
+	constexpr int32 NumHazardStripes = 5;
+	for (int32 Index = 0; Index < NumHazardStripes; ++Index)
+	{
+		const FName StripeName = *FString::Printf(TEXT("HazardStripe_%d"), Index);
+		UStaticMeshComponent* StripeMesh = CreateDefaultSubobject<UStaticMeshComponent>(StripeName);
+		StripeMesh->SetupAttachment(SceneRoot);
+		const float OffsetY = -96.0f + (Index * 48.0f);
+		StripeMesh->SetRelativeLocation(FVector(0.0f, OffsetY, 270.0f));
+		StripeMesh->SetRelativeScale3D(FVector(0.48f, 0.24f, 0.22f));
+		StripeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		HazardStripeMeshes.Add(StripeMesh);
+	}
+
 	DoorPanelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DoorPanelMesh"));
 	DoorPanelMesh->SetupAttachment(SceneRoot);
 	DoorPanelMesh->SetRelativeLocation(OpenPanelRelativeLocation);
@@ -46,7 +96,17 @@ APSSlamDoor::APSSlamDoor()
 	if (CubeMeshAsset.Succeeded())
 	{
 		FrameTopMesh->SetStaticMesh(CubeMeshAsset.Object);
+		ControlJambPostMesh->SetStaticMesh(CubeMeshAsset.Object);
+		FrontControlPanelMesh->SetStaticMesh(CubeMeshAsset.Object);
+		BackControlPanelMesh->SetStaticMesh(CubeMeshAsset.Object);
 		DoorPanelMesh->SetStaticMesh(CubeMeshAsset.Object);
+		for (UStaticMeshComponent* StripeMesh : HazardStripeMeshes)
+		{
+			if (StripeMesh)
+			{
+				StripeMesh->SetStaticMesh(CubeMeshAsset.Object);
+			}
+		}
 	}
 }
 
@@ -60,8 +120,28 @@ void APSSlamDoor::BeginPlay()
 	}
 	if (UMaterialInstanceDynamic* FrameMat = FrameTopMesh->CreateAndSetMaterialInstanceDynamic(0))
 	{
-		FrameMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.42f, 0.08f, 1.0f));
+		FrameMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.04f, 0.04f, 0.045f, 1.0f));
 	}
+	if (UMaterialInstanceDynamic* JambMat = ControlJambPostMesh->CreateAndSetMaterialInstanceDynamic(0))
+	{
+		JambMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.11f, 0.12f, 0.14f, 1.0f));
+	}
+
+	const FLinearColor HazardYellow(1.8f, 1.35f, 0.06f, 1.0f);
+	for (UStaticMeshComponent* StripeMesh : HazardStripeMeshes)
+	{
+		if (StripeMesh)
+		{
+			if (UMaterialInstanceDynamic* StripeMat = StripeMesh->CreateAndSetMaterialInstanceDynamic(0))
+			{
+				StripeMat->SetVectorParameterValue(TEXT("Color"), HazardYellow);
+				StripeMat->SetVectorParameterValue(TEXT("EmissiveColor"), HazardYellow);
+			}
+		}
+	}
+
+	FrontPanelMaterial = FrontControlPanelMesh ? FrontControlPanelMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	BackPanelMaterial = BackControlPanelMesh ? BackControlPanelMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
 
 	ApplyDoorState();
 }
@@ -220,5 +300,33 @@ void APSSlamDoor::ApplyDoorState()
 	{
 		NavModifier->SetAreaClass(bIsSlammedClosed ? UNavArea_Null::StaticClass() : UNavArea_Default::StaticClass());
 		FNavigationSystem::UpdateComponentData(*NavModifier);
+	}
+
+	const FLinearColor LightColor = bIsSlammedClosed
+		? FLinearColor(1.0f, 0.08f, 0.05f, 1.0f)
+		: FLinearColor(0.08f, 1.0f, 0.22f, 1.0f);
+	const FLinearColor PanelColor = bIsSlammedClosed
+		? FLinearColor(3.5f, 0.20f, 0.12f, 1.0f)
+		: FLinearColor(0.25f, 3.2f, 0.65f, 1.0f);
+
+	if (FrontIndicatorLight)
+	{
+		FrontIndicatorLight->SetLightColor(LightColor);
+		FrontIndicatorLight->SetIntensity(1800.0f);
+	}
+	if (BackIndicatorLight)
+	{
+		BackIndicatorLight->SetLightColor(LightColor);
+		BackIndicatorLight->SetIntensity(1800.0f);
+	}
+	if (FrontPanelMaterial)
+	{
+		FrontPanelMaterial->SetVectorParameterValue(TEXT("Color"), PanelColor);
+		FrontPanelMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), PanelColor);
+	}
+	if (BackPanelMaterial)
+	{
+		BackPanelMaterial->SetVectorParameterValue(TEXT("Color"), PanelColor);
+		BackPanelMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), PanelColor);
 	}
 }

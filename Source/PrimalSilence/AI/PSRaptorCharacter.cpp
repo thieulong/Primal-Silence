@@ -15,6 +15,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Player/PSPlayerCharacter.h"
 #include "Player/PSVisibilityComponent.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -311,30 +312,63 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 		}
 	}
 
-	const bool bShouldBreathe =
-		bMatchPlaying &&
-		!bCaptureTriggered &&
-		!IsFlinching() &&
-		(State == EPSRaptorState::Investigate ||
-		 State == EPSRaptorState::Search ||
-		 State == EPSRaptorState::StalkAmbush);
+	float TargetVolume = 0.f;
+	if (bMatchPlaying && !bCaptureTriggered && !IsFlinching())
+	{
+		switch (State)
+		{
+		case EPSRaptorState::Patrol:
+			TargetVolume = 0.45f;
+			break;
+		case EPSRaptorState::Investigate:
+		case EPSRaptorState::Search:
+		case EPSRaptorState::StalkAmbush:
+		case EPSRaptorState::SuspiciousLockOn:
+			TargetVolume = 1.0f;
+			break;
+		case EPSRaptorState::Chase:
+		default:
+			TargetVolume = 0.f;
+			break;
+		}
+	}
 
-	if (bShouldBreathe)
+	if (TargetVolume > 0.f)
 	{
 		if (!BreathAudioComp && !bBreathLoopAttempted)
 		{
 			bBreathLoopAttempted = true;
 			USceneComponent* AttachTarget = HeadPivot ? HeadPivot.Get() : GetRootComponent();
-			BreathAudioComp = UPSAudioHelper::SpawnAttachedLoop(AttachTarget, PSAudioPaths::SFX_Raptor_BreathSniff, true, 0.8f);
+			BreathAudioComp = UPSAudioHelper::SpawnAttachedLoop(AttachTarget, PSAudioPaths::SFX_Raptor_BreathSniff, true, TargetVolume);
+			if (BreathAudioComp)
+			{
+				BreathAudioComp->bAllowSpatialization = true;
+				BreathAudioComp->bOverrideAttenuation = true;
+				BreathAudioComp->AttenuationOverrides.bSpatialize = true;
+				BreathAudioComp->AttenuationOverrides.bEnableOcclusion = true;
+				BreathAudioComp->AttenuationOverrides.AttenuationShapeExtents = FVector(450.f, 0.f, 0.f);
+				BreathAudioComp->AttenuationOverrides.FalloffDistance = 2600.f;
+				LastAppliedBreathVolume = TargetVolume;
+			}
 		}
-		else if (BreathAudioComp && !BreathAudioComp->IsPlaying())
+		else if (BreathAudioComp)
 		{
-			BreathAudioComp->FadeIn(0.4f, 0.8f);
+			if (!BreathAudioComp->IsPlaying())
+			{
+				BreathAudioComp->FadeIn(0.4f, TargetVolume);
+				LastAppliedBreathVolume = TargetVolume;
+			}
+			else if (!FMath::IsNearlyEqual(LastAppliedBreathVolume, TargetVolume, 0.01f))
+			{
+				BreathAudioComp->AdjustVolume(0.35f, TargetVolume);
+				LastAppliedBreathVolume = TargetVolume;
+			}
 		}
 	}
 	else if (BreathAudioComp && BreathAudioComp->IsPlaying())
 	{
-		BreathAudioComp->FadeOut(0.35f, 0.f);
+		BreathAudioComp->FadeOut(0.25f, 0.f);
+		LastAppliedBreathVolume = 0.f;
 	}
 }
 
@@ -356,11 +390,14 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		RightLegMesh->SetRelativeRotation(FRotator(-LegSwing, 0.f, 0.f));
 	}
 
+	const float DesiredCrouchOffset = (bIsChaseTelegraphing && !IsFlinching()) ? -14.f : 0.f;
+	CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouchOffset, DeltaTime, 10.f);
+
 	if (BodyRoot)
 	{
 		const float BobZ = (Speed2D > 20.f && !IsFlinching()) ? FMath::Abs(FMath::Sin(GaitCycleTime)) * 5.f : 0.f;
 		const float RamKickX = (DoorRamPulseTimer > 0.f) ? FMath::Sin(DoorRamPulseTimer * 25.f) * 10.f : 0.f;
-		BodyRoot->SetRelativeLocation(FVector(RamKickX, 0.f, -20.f + BobZ));
+		BodyRoot->SetRelativeLocation(FVector(RamKickX, 0.f, -20.f + BobZ + CurrentCrouchOffset));
 	}
 
 	// Head pose interpolation
@@ -373,6 +410,11 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		DesiredPitch = 36.f;
 		DesiredYaw = FMath::Sin(FlinchRemainingTime * 22.f) * 18.f;
 		DesiredRoll = -16.f;
+	}
+	else if (bIsChaseTelegraphing)
+	{
+		// Menacing crouch-windup pose: snout dipped low before the lunge
+		DesiredPitch = -26.f;
 	}
 	else if (GetCurrentState() == EPSRaptorState::Chase)
 	{
@@ -391,7 +433,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 
 void APSRaptorCharacter::CheckCaptureOverlap()
 {
-	if (bCaptureTriggered || IsFlinching() || GetCurrentState() != EPSRaptorState::Chase)
+	if (bCaptureTriggered || IsFlinching() || bIsChaseTelegraphing || GetCurrentState() != EPSRaptorState::Chase)
 	{
 		return;
 	}
@@ -506,12 +548,12 @@ bool APSRaptorCharacter::HasLineOfSightToActor(const AActor* TargetActor) const
 		return false;
 	}
 
-	// Within 220 cm, peripheral awareness sees around the raptor; otherwise enforce ~75 deg FOV.
+	// Within 220 cm, peripheral awareness sees around the raptor; otherwise enforce 110 deg total FOV (55 deg half-angle).
 	if (Dist > 220.f)
 	{
 		const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
 		const FVector Dir2D = ToTarget.GetSafeNormal2D();
-		const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(37.5f));
+		const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(55.f));
 		if (FVector::DotProduct(Forward, Dir2D) < CosHalfFov)
 		{
 			return false;
@@ -552,8 +594,28 @@ void APSRaptorCharacter::SetMovementSpeedForState(EPSRaptorState State)
 	}
 }
 
+void APSRaptorCharacter::SetChaseTelegraphing(bool bInTelegraphing)
+{
+	bIsChaseTelegraphing = bInTelegraphing;
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		if (bIsChaseTelegraphing)
+		{
+			MoveComp->MaxWalkSpeed = 0.f;
+		}
+		else
+		{
+			SetMovementSpeedForState(GetCurrentState());
+		}
+	}
+}
+
 void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorState NewState)
 {
+	if (NewState != EPSRaptorState::Chase)
+	{
+		bIsChaseTelegraphing = false;
+	}
 	SetMovementSpeedForState(NewState);
 
 	// Reset head pose unless the new state sets its own

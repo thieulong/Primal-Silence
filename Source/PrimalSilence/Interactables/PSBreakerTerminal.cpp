@@ -12,7 +12,8 @@
 
 APSBreakerTerminal::APSBreakerTerminal()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -36,11 +37,30 @@ APSBreakerTerminal::APSBreakerTerminal()
 	IndicatorMesh->SetRelativeScale3D(FVector(0.18f, 0.25f, 0.15f));
 	IndicatorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	BeaconHousingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BeaconHousingMesh"));
+	BeaconHousingMesh->SetupAttachment(SceneRoot);
+	BeaconHousingMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 212.0f));
+	BeaconHousingMesh->SetRelativeScale3D(FVector(0.36f, 0.72f, 0.50f));
+	BeaconHousingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	StatusLightBarMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StatusLightBarMesh"));
+	StatusLightBarMesh->SetupAttachment(SceneRoot);
+	StatusLightBarMesh->SetRelativeLocation(FVector(18.0f, 0.0f, 224.0f));
+	StatusLightBarMesh->SetRelativeScale3D(FVector(0.12f, 0.78f, 0.18f));
+	StatusLightBarMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	BeaconCapMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BeaconCapMesh"));
+	BeaconCapMesh->SetupAttachment(SceneRoot);
+	BeaconCapMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 248.0f));
+	BeaconCapMesh->SetRelativeScale3D(FVector(0.22f, 0.22f, 0.24f));
+	BeaconCapMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	IndicatorLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("IndicatorLight"));
 	IndicatorLight->SetupAttachment(SceneRoot);
-	IndicatorLight->SetRelativeLocation(FVector(50.0f, 0.0f, 185.0f));
-	IndicatorLight->SetAttenuationRadius(350.0f);
-	IndicatorLight->SetIntensity(1200.0f);
+	IndicatorLight->SetRelativeLocation(FVector(48.0f, 0.0f, 245.0f));
+	IndicatorLight->SetAttenuationRadius(600.0f);
+	IndicatorLight->SetIntensity(0.0f);
+	IndicatorLight->SetCastShadows(false);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeMeshAsset.Succeeded())
@@ -48,6 +68,14 @@ APSBreakerTerminal::APSBreakerTerminal()
 		CabinetMesh->SetStaticMesh(CubeMeshAsset.Object);
 		LeverMesh->SetStaticMesh(CubeMeshAsset.Object);
 		IndicatorMesh->SetStaticMesh(CubeMeshAsset.Object);
+		BeaconHousingMesh->SetStaticMesh(CubeMeshAsset.Object);
+		StatusLightBarMesh->SetStaticMesh(CubeMeshAsset.Object);
+	}
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMeshAsset(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (CylinderMeshAsset.Succeeded())
+	{
+		BeaconCapMesh->SetStaticMesh(CylinderMeshAsset.Object);
 	}
 }
 
@@ -63,8 +91,47 @@ void APSBreakerTerminal::BeginPlay()
 	{
 		LeverMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.75f, 0.55f, 0.10f, 1.0f));
 	}
+	if (UMaterialInstanceDynamic* HousingMat = BeaconHousingMesh->CreateAndSetMaterialInstanceDynamic(0))
+	{
+		HousingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.10f, 0.11f, 0.13f, 1.0f));
+	}
+
+	IndicatorMaterial = IndicatorMesh ? IndicatorMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	StatusBarMaterial = StatusLightBarMesh ? StatusLightBarMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+	BeaconCapMaterial = BeaconCapMesh ? BeaconCapMesh->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
 
 	UpdateVisualState();
+}
+
+void APSBreakerTerminal::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (!bIsActiveThisRun || bIsPowered)
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
+
+	BeaconPulseTime += DeltaTime;
+	const float PulseWave = 0.5f + 0.5f * FMath::Sin(BeaconPulseTime * 3.8f);
+
+	if (IndicatorLight)
+	{
+		IndicatorLight->SetIntensity(FMath::Lerp(2800.0f, 4400.0f, PulseWave));
+	}
+
+	const float EmissiveScale = FMath::Lerp(2.0f, 4.0f, PulseWave);
+	const FLinearColor PulsedColor(1.0f * EmissiveScale, 0.25f * EmissiveScale, 0.04f * EmissiveScale, 1.0f);
+	UMaterialInstanceDynamic* GlowMats[] = { IndicatorMaterial, StatusBarMaterial, BeaconCapMaterial };
+	for (UMaterialInstanceDynamic* GlowMat : GlowMats)
+	{
+		if (GlowMat)
+		{
+			GlowMat->SetVectorParameterValue(TEXT("Color"), PulsedColor);
+			GlowMat->SetVectorParameterValue(TEXT("EmissiveColor"), PulsedColor);
+		}
+	}
 }
 
 void APSBreakerTerminal::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -185,34 +252,42 @@ void APSBreakerTerminal::EmitSustainedResetNoise()
 
 void APSBreakerTerminal::UpdateVisualState()
 {
-	FLinearColor StatusColor = FLinearColor(0.08f, 0.08f, 0.08f, 1.0f);
+	FLinearColor LightColor = FLinearColor(0.07f, 0.075f, 0.08f, 1.0f);
+	FLinearColor EmissiveColor = FLinearColor(0.07f, 0.075f, 0.08f, 1.0f);
 	float LightIntensity = 0.0f;
+	bool bShouldPulse = false;
 
 	if (bIsActiveThisRun)
 	{
 		if (bIsPowered)
 		{
-			StatusColor = FLinearColor(0.10f, 0.90f, 0.25f, 1.0f);
-			LightIntensity = 1800.0f;
+			LightColor = FLinearColor(0.08f, 1.0f, 0.25f, 1.0f);
+			EmissiveColor = FLinearColor(0.25f, 3.2f, 0.80f, 1.0f);
+			LightIntensity = 3500.0f;
 		}
 		else
 		{
-			StatusColor = FLinearColor(0.95f, 0.28f, 0.05f, 1.0f);
-			LightIntensity = 1600.0f;
+			LightColor = FLinearColor(1.0f, 0.25f, 0.04f, 1.0f);
+			EmissiveColor = FLinearColor(3.5f, 0.88f, 0.14f, 1.0f);
+			LightIntensity = 4000.0f;
+			bShouldPulse = true;
 		}
 	}
 
 	if (IndicatorLight)
 	{
-		IndicatorLight->SetLightColor(StatusColor);
+		IndicatorLight->SetLightColor(LightColor);
 		IndicatorLight->SetIntensity(LightIntensity);
+		IndicatorLight->SetAttenuationRadius(600.0f);
 	}
 
-	if (IndicatorMesh)
+	UMaterialInstanceDynamic* GlowMats[] = { IndicatorMaterial, StatusBarMaterial, BeaconCapMaterial };
+	for (UMaterialInstanceDynamic* GlowMat : GlowMats)
 	{
-		if (UMaterialInstanceDynamic* IndMat = IndicatorMesh->CreateAndSetMaterialInstanceDynamic(0))
+		if (GlowMat)
 		{
-			IndMat->SetVectorParameterValue(TEXT("Color"), StatusColor);
+			GlowMat->SetVectorParameterValue(TEXT("Color"), EmissiveColor);
+			GlowMat->SetVectorParameterValue(TEXT("EmissiveColor"), EmissiveColor);
 		}
 	}
 
@@ -220,4 +295,7 @@ void APSBreakerTerminal::UpdateVisualState()
 	{
 		LeverMesh->SetRelativeRotation(bIsPowered ? FRotator(35.0f, 0.0f, 0.0f) : FRotator(-35.0f, 0.0f, 0.0f));
 	}
+
+	BeaconPulseTime = 0.0f;
+	SetActorTickEnabled(bShouldPulse);
 }
