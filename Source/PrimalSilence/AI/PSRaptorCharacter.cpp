@@ -1,0 +1,516 @@
+#include "AI/PSRaptorCharacter.h"
+
+#include "AI/PSEQSHelper.h"
+#include "AI/PSRaptorAIController.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/PSGameMode.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Player/PSVisibilityComponent.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
+
+APSRaptorCharacter::APSRaptorCharacter()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	AIControllerClass = APSRaptorAIController::StaticClass();
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+
+	GetCapsuleComponent()->InitCapsuleSize(42.f, 82.f);
+
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationRoll = false;
+
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->bOrientRotationToMovement = true;
+		MoveComp->RotationRate = FRotator(0.f, 540.f, 0.f);
+		MoveComp->MaxWalkSpeed = PatrolSpeed;
+		MoveComp->MaxAcceleration = 1800.f;
+		MoveComp->BrakingDecelerationWalking = 1400.f;
+		MoveComp->bUseControllerDesiredRotation = false;
+	}
+
+	BuildProxyGeometry();
+}
+
+void APSRaptorCharacter::BuildProxyGeometry()
+{
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMeshFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+
+	UStaticMesh* CubeMesh = CubeMeshFinder.Succeeded() ? CubeMeshFinder.Object : nullptr;
+	UStaticMesh* SphereMesh = SphereMeshFinder.Succeeded() ? SphereMeshFinder.Object : nullptr;
+	UStaticMesh* CylinderMesh = CylinderMeshFinder.Succeeded() ? CylinderMeshFinder.Object : nullptr;
+
+	auto ConfigureProxyMesh = [](UStaticMeshComponent* MeshComp, UStaticMesh* Asset)
+	{
+		if (!MeshComp)
+		{
+			return;
+		}
+		if (Asset)
+		{
+			MeshComp->SetStaticMesh(Asset);
+		}
+		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		MeshComp->SetGenerateOverlapEvents(false);
+		MeshComp->SetCastShadow(true);
+	};
+
+	BodyRoot = CreateDefaultSubobject<USceneComponent>(TEXT("BodyRoot"));
+	BodyRoot->SetupAttachment(GetRootComponent());
+	BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, -20.f));
+
+	// Elongated dark-grey torso
+	TorsoMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TorsoMesh"));
+	TorsoMesh->SetupAttachment(BodyRoot);
+	TorsoMesh->SetRelativeLocation(FVector(0.f, 0.f, 22.f));
+	TorsoMesh->SetRelativeRotation(FRotator(-6.f, 0.f, 0.f));
+	TorsoMesh->SetRelativeScale3D(FVector(1.15f, 0.42f, 0.46f));
+	ConfigureProxyMesh(TorsoMesh, CubeMesh);
+
+	// Long counterbalance tail
+	TailBaseMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TailBaseMesh"));
+	TailBaseMesh->SetupAttachment(BodyRoot);
+	TailBaseMesh->SetRelativeLocation(FVector(-86.f, 0.f, 26.f));
+	TailBaseMesh->SetRelativeRotation(FRotator(4.f, 0.f, 0.f));
+	TailBaseMesh->SetRelativeScale3D(FVector(0.95f, 0.22f, 0.24f));
+	ConfigureProxyMesh(TailBaseMesh, CubeMesh);
+
+	TailTipMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TailTipMesh"));
+	TailTipMesh->SetupAttachment(BodyRoot);
+	TailTipMesh->SetRelativeLocation(FVector(-166.f, 0.f, 30.f));
+	TailTipMesh->SetRelativeRotation(FRotator(2.f, 0.f, 0.f));
+	TailTipMesh->SetRelativeScale3D(FVector(0.85f, 0.11f, 0.12f));
+	ConfigureProxyMesh(TailTipMesh, CubeMesh);
+
+	// Muscular hind legs
+	LeftLegMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeftLegMesh"));
+	LeftLegMesh->SetupAttachment(BodyRoot);
+	LeftLegMesh->SetRelativeLocation(FVector(-6.f, -22.f, -24.f));
+	LeftLegMesh->SetRelativeRotation(FRotator(10.f, 0.f, 0.f));
+	LeftLegMesh->SetRelativeScale3D(FVector(0.18f, 0.18f, 0.74f));
+	ConfigureProxyMesh(LeftLegMesh, CylinderMesh);
+
+	RightLegMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightLegMesh"));
+	RightLegMesh->SetupAttachment(BodyRoot);
+	RightLegMesh->SetRelativeLocation(FVector(-6.f, 22.f, -24.f));
+	RightLegMesh->SetRelativeRotation(FRotator(-10.f, 0.f, 0.f));
+	RightLegMesh->SetRelativeScale3D(FVector(0.18f, 0.18f, 0.74f));
+	ConfigureProxyMesh(RightLegMesh, CylinderMesh);
+
+	// Angled neck
+	NeckPivot = CreateDefaultSubobject<USceneComponent>(TEXT("NeckPivot"));
+	NeckPivot->SetupAttachment(BodyRoot);
+	NeckPivot->SetRelativeLocation(FVector(48.f, 0.f, 34.f));
+
+	NeckMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("NeckMesh"));
+	NeckMesh->SetupAttachment(NeckPivot);
+	NeckMesh->SetRelativeLocation(FVector(14.f, 0.f, 18.f));
+	NeckMesh->SetRelativeRotation(FRotator(-38.f, 0.f, 0.f));
+	NeckMesh->SetRelativeScale3D(FVector(0.24f, 0.22f, 0.56f));
+	ConfigureProxyMesh(NeckMesh, CylinderMesh);
+
+	// Head pivot (tilts during SuspiciousLockOn, scans during Investigate/Search, recoils on Flare flinch)
+	HeadPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeadPivot"));
+	HeadPivot->SetupAttachment(NeckPivot);
+	HeadPivot->SetRelativeLocation(FVector(26.f, 0.f, 36.f));
+
+	HeadMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadMesh"));
+	HeadMesh->SetupAttachment(HeadPivot);
+	HeadMesh->SetRelativeLocation(FVector(8.f, 0.f, 0.f));
+	HeadMesh->SetRelativeScale3D(FVector(0.36f, 0.26f, 0.26f));
+	ConfigureProxyMesh(HeadMesh, SphereMesh);
+
+	// Crimson-accented snout
+	SnoutMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SnoutMesh"));
+	SnoutMesh->SetupAttachment(HeadPivot);
+	SnoutMesh->SetRelativeLocation(FVector(32.f, 0.f, -3.f));
+	SnoutMesh->SetRelativeScale3D(FVector(0.44f, 0.18f, 0.16f));
+	ConfigureProxyMesh(SnoutMesh, CubeMesh);
+
+	// Bright yellow/red eyes
+	LeftEyeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeftEyeMesh"));
+	LeftEyeMesh->SetupAttachment(HeadPivot);
+	LeftEyeMesh->SetRelativeLocation(FVector(18.f, -12.f, 6.f));
+	LeftEyeMesh->SetRelativeScale3D(FVector(0.085f, 0.085f, 0.085f));
+	ConfigureProxyMesh(LeftEyeMesh, SphereMesh);
+
+	RightEyeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightEyeMesh"));
+	RightEyeMesh->SetupAttachment(HeadPivot);
+	RightEyeMesh->SetRelativeLocation(FVector(18.f, 12.f, 6.f));
+	RightEyeMesh->SetRelativeScale3D(FVector(0.085f, 0.085f, 0.085f));
+	ConfigureProxyMesh(RightEyeMesh, SphereMesh);
+
+	// Subtle predatory eye glint light
+	EyeGlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("EyeGlowLight"));
+	EyeGlowLight->SetupAttachment(HeadPivot);
+	EyeGlowLight->SetRelativeLocation(FVector(34.f, 0.f, 6.f));
+	EyeGlowLight->SetIntensity(800.f);
+	EyeGlowLight->SetAttenuationRadius(180.f);
+	EyeGlowLight->SetLightColor(FLinearColor(1.0f, 0.65f, 0.08f, 1.f));
+	EyeGlowLight->SetCastShadows(false);
+}
+
+void APSRaptorCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	ApplyDynamicProxyMaterials();
+}
+
+void APSRaptorCharacter::ApplyDynamicProxyMaterials()
+{
+	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (!BaseMat && TorsoMesh)
+	{
+		BaseMat = TorsoMesh->GetMaterial(0);
+	}
+	if (!BaseMat)
+	{
+		return;
+	}
+
+	auto SetMatColor = [](UMaterialInstanceDynamic* Mat, const FLinearColor& Color)
+	{
+		if (Mat)
+		{
+			Mat->SetVectorParameterValue(TEXT("Color"), Color);
+			Mat->SetVectorParameterValue(TEXT("BaseColor"), Color);
+		}
+	};
+
+	DarkGreyMat = UMaterialInstanceDynamic::Create(BaseMat, this);
+	SetMatColor(DarkGreyMat, FLinearColor(0.08f, 0.09f, 0.11f, 1.f));
+
+	CrimsonAccentMat = UMaterialInstanceDynamic::Create(BaseMat, this);
+	SetMatColor(CrimsonAccentMat, FLinearColor(0.62f, 0.05f, 0.04f, 1.f));
+
+	EyeMat = UMaterialInstanceDynamic::Create(BaseMat, this);
+	SetMatColor(EyeMat, FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
+
+	if (TorsoMesh) TorsoMesh->SetMaterial(0, DarkGreyMat);
+	if (TailBaseMesh) TailBaseMesh->SetMaterial(0, DarkGreyMat);
+	if (LeftLegMesh) LeftLegMesh->SetMaterial(0, DarkGreyMat);
+	if (RightLegMesh) RightLegMesh->SetMaterial(0, DarkGreyMat);
+	if (NeckMesh) NeckMesh->SetMaterial(0, DarkGreyMat);
+	if (HeadMesh) HeadMesh->SetMaterial(0, DarkGreyMat);
+
+	if (SnoutMesh) SnoutMesh->SetMaterial(0, CrimsonAccentMat);
+	if (TailTipMesh) TailTipMesh->SetMaterial(0, CrimsonAccentMat);
+
+	if (LeftEyeMesh) LeftEyeMesh->SetMaterial(0, EyeMat);
+	if (RightEyeMesh) RightEyeMesh->SetMaterial(0, EyeMat);
+}
+
+void APSRaptorCharacter::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (FlinchRemainingTime > 0.f)
+	{
+		FlinchRemainingTime = FMath::Max(0.f, FlinchRemainingTime - DeltaTime);
+	}
+
+	if (DoorRamPulseTimer > 0.f)
+	{
+		DoorRamPulseTimer = FMath::Max(0.f, DoorRamPulseTimer - DeltaTime);
+	}
+
+	UpdateProceduralAnimation(DeltaTime);
+	CheckCaptureOverlap();
+}
+
+void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
+{
+	const float Speed2D = GetVelocity().Size2D();
+	if (Speed2D > 20.f && !IsFlinching())
+	{
+		GaitCycleTime += DeltaTime * FMath::Clamp(Speed2D / 90.f, 2.5f, 11.f);
+	}
+
+	const float LegSwing = (Speed2D > 20.f && !IsFlinching()) ? FMath::Sin(GaitCycleTime) * 28.f : 0.f;
+	if (LeftLegMesh)
+	{
+		LeftLegMesh->SetRelativeRotation(FRotator(LegSwing, 0.f, 0.f));
+	}
+	if (RightLegMesh)
+	{
+		RightLegMesh->SetRelativeRotation(FRotator(-LegSwing, 0.f, 0.f));
+	}
+
+	if (BodyRoot)
+	{
+		const float BobZ = (Speed2D > 20.f && !IsFlinching()) ? FMath::Abs(FMath::Sin(GaitCycleTime)) * 5.f : 0.f;
+		const float RamKickX = (DoorRamPulseTimer > 0.f) ? FMath::Sin(DoorRamPulseTimer * 25.f) * 10.f : 0.f;
+		BodyRoot->SetRelativeLocation(FVector(RamKickX, 0.f, -20.f + BobZ));
+	}
+
+	// Head pose interpolation
+	float DesiredPitch = 0.f;
+	float DesiredRoll = TargetHeadRoll;
+	float DesiredYaw = TargetHeadYaw;
+
+	if (IsFlinching())
+	{
+		DesiredPitch = 36.f;
+		DesiredYaw = FMath::Sin(FlinchRemainingTime * 22.f) * 18.f;
+		DesiredRoll = -16.f;
+	}
+	else if (GetCurrentState() == EPSRaptorState::Chase)
+	{
+		DesiredPitch = -10.f;
+	}
+
+	CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredRoll, DeltaTime, 7.f);
+	CurrentHeadYaw = FMath::FInterpTo(CurrentHeadYaw, DesiredYaw, DeltaTime, 7.f);
+	CurrentHeadPitch = FMath::FInterpTo(CurrentHeadPitch, DesiredPitch, DeltaTime, 9.f);
+
+	if (HeadPivot)
+	{
+		HeadPivot->SetRelativeRotation(FRotator(CurrentHeadPitch, CurrentHeadYaw, CurrentHeadRoll));
+	}
+}
+
+void APSRaptorCharacter::CheckCaptureOverlap()
+{
+	if (bCaptureTriggered || IsFlinching() || GetCurrentState() != EPSRaptorState::Chase)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!PlayerPawn)
+	{
+		return;
+	}
+
+	const float Dist = FVector::Dist(GetActorLocation(), PlayerPawn->GetActorLocation());
+	if (Dist > CaptureRadius)
+	{
+		return;
+	}
+
+	// Respect unseen hiding spot escape valve: if player entered hide unseen and wasn't spotted entering, don't capture.
+	if (const UPSVisibilityComponent* VisComp = PlayerPawn->FindComponentByClass<UPSVisibilityComponent>())
+	{
+		const FPSPlayerStealthSnapshot Snapshot = VisComp->GetStealthSnapshot();
+		if (Snapshot.bIsHidden && Snapshot.bEnteredHideUnseen)
+		{
+			return;
+		}
+	}
+
+	if (APSGameMode* GM = World->GetAuthGameMode<APSGameMode>())
+	{
+		if (GM->GetMatchState() == EPSMatchState::Playing)
+		{
+			bCaptureTriggered = true;
+			GM->NotifyPlayerCaptured();
+		}
+	}
+}
+
+void APSRaptorCharacter::TriggerFlareFlinch(FVector FlareLocation)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const float Now = World->GetTimeSeconds();
+	if (Now - LastFlinchTriggerTime < FlinchCooldown)
+	{
+		return;
+	}
+
+	LastFlinchTriggerTime = Now;
+	FlinchRemainingTime = FlinchDuration;
+	LastFlinchSourceLocation = FlareLocation;
+
+	if (HissSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetActorLocation());
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Raptor] FLARE FLINCH triggered for %.1fs by flare at %s"), FlinchDuration, *FlareLocation.ToCompactString());
+
+	if (APSRaptorAIController* AI = Cast<APSRaptorAIController>(GetController()))
+	{
+		AI->NotifyFlareFlinch(FlareLocation);
+	}
+}
+
+EPSRaptorState APSRaptorCharacter::GetCurrentState() const
+{
+	if (const APSRaptorAIController* AI = Cast<APSRaptorAIController>(GetController()))
+	{
+		return AI->GetCurrentState();
+	}
+	return EPSRaptorState::Patrol;
+}
+
+bool APSRaptorCharacter::HasLineOfSightToActor(const AActor* TargetActor) const
+{
+	if (!TargetActor || !GetWorld())
+	{
+		return false;
+	}
+
+	const FVector EyePos = HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f));
+	const FVector TargetPos = TargetActor->GetActorLocation() + FVector(0.f, 0.f, 40.f);
+	const FVector ToTarget = TargetPos - EyePos;
+	const float Dist = ToTarget.Size();
+
+	if (Dist > 2400.f)
+	{
+		return false;
+	}
+
+	// Within 220 cm, peripheral awareness sees around the raptor; otherwise enforce ~75 deg FOV.
+	if (Dist > 220.f)
+	{
+		const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+		const FVector Dir2D = ToTarget.GetSafeNormal2D();
+		const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(37.5f));
+		if (FVector::DotProduct(Forward, Dir2D) < CosHalfFov)
+		{
+			return false;
+		}
+	}
+
+	return UPSEQSHelper::HasLineOfSight(GetWorld(), EyePos, TargetPos, this, TargetActor);
+}
+
+void APSRaptorCharacter::SetMovementSpeedForState(EPSRaptorState State)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp)
+	{
+		return;
+	}
+
+	switch (State)
+	{
+	case EPSRaptorState::Patrol:
+		MoveComp->MaxWalkSpeed = PatrolSpeed;
+		break;
+	case EPSRaptorState::Investigate:
+		MoveComp->MaxWalkSpeed = InvestigateSpeed;
+		break;
+	case EPSRaptorState::SuspiciousLockOn:
+		MoveComp->MaxWalkSpeed = SuspiciousStepSpeed;
+		break;
+	case EPSRaptorState::StalkAmbush:
+		MoveComp->MaxWalkSpeed = StalkAmbushSpeed;
+		break;
+	case EPSRaptorState::Chase:
+		MoveComp->MaxWalkSpeed = ChaseSpeed;
+		break;
+	case EPSRaptorState::Search:
+		MoveComp->MaxWalkSpeed = SearchSpeed;
+		break;
+	}
+}
+
+void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorState NewState)
+{
+	SetMovementSpeedForState(NewState);
+
+	// Reset head pose unless the new state sets its own
+	if (NewState != EPSRaptorState::SuspiciousLockOn)
+	{
+		TargetHeadRoll = 0.f;
+	}
+	if (NewState != EPSRaptorState::Investigate && NewState != EPSRaptorState::Search)
+	{
+		TargetHeadYaw = 0.f;
+	}
+
+	// Visual & audio cue feedback
+	if (NewState == EPSRaptorState::SuspiciousLockOn)
+	{
+		TargetHeadRoll = 28.f;
+		if (EyeGlowLight)
+		{
+			EyeGlowLight->SetLightColor(FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
+			EyeGlowLight->SetIntensity(1600.f);
+		}
+		if (EyeMat)
+		{
+			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
+			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
+		}
+		if (HissSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetActorLocation());
+		}
+		UE_LOG(LogTemp, Log, TEXT("[Raptor] *HISS* -> SuspiciousLockOn"));
+	}
+	else if (NewState == EPSRaptorState::Chase)
+	{
+		if (EyeGlowLight)
+		{
+			EyeGlowLight->SetLightColor(FLinearColor(1.0f, 0.05f, 0.02f, 1.f));
+			EyeGlowLight->SetIntensity(2600.f);
+		}
+		if (EyeMat)
+		{
+			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
+			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
+		}
+		if (ScreechSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, ScreechSound, GetActorLocation());
+		}
+		UE_LOG(LogTemp, Log, TEXT("[Raptor] *SCREECH* -> Chase!"));
+	}
+	else
+	{
+		if (EyeGlowLight)
+		{
+			EyeGlowLight->SetLightColor(FLinearColor(1.0f, 0.72f, 0.08f, 1.f));
+			EyeGlowLight->SetIntensity(900.f);
+		}
+		if (EyeMat)
+		{
+			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
+			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
+		}
+	}
+}
+
+void APSRaptorCharacter::SetTargetHeadTilt(float RollDegrees)
+{
+	TargetHeadRoll = RollDegrees;
+}
+
+void APSRaptorCharacter::SetTargetHeadScanYaw(float YawDegrees)
+{
+	TargetHeadYaw = YawDegrees;
+}
+
+void APSRaptorCharacter::PlayDoorRamFeedback()
+{
+	DoorRamPulseTimer = 0.25f;
+	if (DoorRamSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, DoorRamSound, GetActorLocation());
+	}
+	UE_LOG(LogTemp, Log, TEXT("[Raptor] *THUD* Ramming slammed door!"));
+}

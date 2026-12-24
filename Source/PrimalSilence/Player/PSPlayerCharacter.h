@@ -1,0 +1,219 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "Core/PSTypes.h"
+#include "PSPlayerCharacter.generated.h"
+
+class UCameraComponent;
+class UStaticMeshComponent;
+class UPointLightComponent;
+class UPSVisibilityComponent;
+class UPSSignalTrackerComponent;
+class UAIPerceptionStimuliSourceComponent;
+class UInputMappingContext;
+class UInputAction;
+struct FInputActionValue;
+
+UCLASS()
+class PRIMALSILENCE_API APSPlayerCharacter : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	APSPlayerCharacter();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Stealth")
+	void ReportNoiseEvent(FName NoiseTag, float Loudness, float MaxRange = 2500.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "Flares")
+	int32 RefillFlaresToMax();
+
+	UFUNCTION(BlueprintPure, Category = "Stealth")
+	UPSVisibilityComponent* GetVisibilityComponent() const { return VisibilityComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	UPSSignalTrackerComponent* GetSignalTrackerComponent() const { return SignalTrackerComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Camera")
+	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	UPointLightComponent* GetHeldFlareLight() const { return HeldFlareLight; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	bool IsHoldingLitFlare() const { return bIsHoldingLitFlare; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	bool IsIgnitingFlare() const { return bIsIgnitingFlare; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	float GetFlareIgniteProgress() const;
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	int32 GetFlareCount() const { return FlareCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	int32 GetMaxFlares() const { return MaxFlares; }
+
+	UFUNCTION(BlueprintPure, Category = "Movement")
+	float GetStamina() const { return CurrentStamina; }
+
+	UFUNCTION(BlueprintPure, Category = "Movement")
+	float GetMaxStamina() const { return MaxStamina; }
+
+	UFUNCTION(BlueprintPure, Category = "Movement")
+	bool IsSprinting() const { return bIsSprinting; }
+
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	FText GetCurrentInteractPrompt() const { return CurrentInteractPrompt; }
+
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	bool IsDraggingInteractable() const { return bIsDraggingInteractable; }
+
+	const TArray<FPSNoiseDebugPing>& GetRecentNoisePings() const { return RecentNoisePings; }
+
+protected:
+	void BuildInputMappings();
+	void RegisterInputMappingContext();
+
+	// Input handlers
+	void HandleMove(const FInputActionValue& Value);
+	void HandleLook(const FInputActionValue& Value);
+	void HandleSprintStart();
+	void HandleSprintStop();
+	void HandleCrouchToggle();
+	void HandleInteractStart();
+	void HandleInteractRelease();
+	void HandleStrikeFlare();
+	void HandleThrowFlare();
+	void HandleToggleTracker();
+
+	// Tick helpers
+	void UpdateMovementAndStamina(float DeltaTime);
+	void UpdateFootstepNoise(float DeltaTime);
+	void UpdateFlareState(float DeltaTime);
+	void UpdateInteractFocus();
+	void PruneOldNoisePings();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UCameraComponent> FirstPersonCamera;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPSVisibilityComponent> VisibilityComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPSSignalTrackerComponent> SignalTrackerComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> HeldFlareMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPointLightComponent> HeldFlareLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UAIPerceptionStimuliSourceComponent> StimuliSource;
+
+	// Programmatically constructed Enhanced Input assets (zero .uasset required)
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> PlayerMappingContext;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> MoveAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> LookAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> SprintAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> CrouchAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> InteractAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> StrikeFlareAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ThrowFlareAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ToggleTrackerAction;
+
+	// Movement tuning
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float WalkSpeed = 320.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float SprintSpeed = 600.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float CrouchSpeed = 160.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float StandingCameraHeight = 64.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float CrouchedCameraHeight = 32.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float MaxStamina = 100.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float StaminaDrainRate = 25.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float StaminaRegenRate = 18.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	float StaminaRegenDelay = 1.5f;
+
+	// Interaction tuning
+	UPROPERTY(EditDefaultsOnly, Category = "Interaction")
+	float InteractRange = 250.0f;
+
+	// Flare tuning
+	UPROPERTY(EditDefaultsOnly, Category = "Flares")
+	int32 MaxFlares = 3;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Flares")
+	int32 FlareCount = 2;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Flares")
+	float FlareIgniteDuration = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Flares")
+	float HeldFlareBurnDuration = 45.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Flares")
+	float FlareThrowImpulse = 900.0f;
+
+	// Runtime state
+	float CurrentStamina = 100.0f;
+	float StaminaRegenDelayTimer = 0.0f;
+	bool bWantsSprint = false;
+	bool bIsSprinting = false;
+	bool bStaminaExhausted = false;
+
+	float FootstepTimer = 0.0f;
+
+	bool bIsIgnitingFlare = false;
+	bool bIsHoldingLitFlare = false;
+	float FlareIgniteTimer = 0.0f;
+	float HeldFlareRemainingTime = 0.0f;
+	float HeldFlareNoiseTimer = 0.0f;
+	float HeldFlareFlickerPhase = 0.0f;
+
+	TWeakObjectPtr<AActor> FocusedInteractableActor;
+	TWeakObjectPtr<AActor> ActiveDragInteractableActor;
+	bool bIsDraggingInteractable = false;
+	FText CurrentInteractPrompt;
+
+	TArray<FPSNoiseDebugPing> RecentNoisePings;
+};

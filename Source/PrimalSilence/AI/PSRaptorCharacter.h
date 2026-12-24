@@ -1,0 +1,165 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "Core/PSTypes.h"
+#include "PSRaptorCharacter.generated.h"
+
+class UStaticMeshComponent;
+class UPointLightComponent;
+class UMaterialInstanceDynamic;
+class USoundBase;
+class APSRaptorAIController;
+
+UCLASS()
+class PRIMALSILENCE_API APSRaptorCharacter : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	APSRaptorCharacter();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+
+	/** Triggers a 2.0s flare flinch/recoil pause if not on cooldown. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
+	void TriggerFlareFlinch(FVector FlareLocation);
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|State")
+	EPSRaptorState GetCurrentState() const;
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
+	bool IsFlinching() const { return FlinchRemainingTime > 0.f; }
+
+	/** Returns true if the raptor currently has unobstructed sight to TargetActor within its vision cone. */
+	UFUNCTION(BlueprintPure, Category = "Raptor|Perception")
+	bool HasLineOfSightToActor(const AActor* TargetActor) const;
+
+	/** Updates character movement speed to match the current AI state. */
+	void SetMovementSpeedForState(EPSRaptorState State);
+
+	/** Updates procedural head/eye feedback and audio cues when state changes. */
+	void OnAIStateChanged(EPSRaptorState OldState, EPSRaptorState NewState);
+
+	/** Sets target head tilt (Roll in degrees) for SuspiciousLockOn curiosity pose. */
+	void SetTargetHeadTilt(float RollDegrees);
+
+	/** Sets target head scan (Yaw in degrees) for Investigate/Search scanning. */
+	void SetTargetHeadScanYaw(float YawDegrees);
+
+	/** Plays visual/audio thud feedback when ramming a slammed door. */
+	void PlayDoorRamFeedback();
+
+	/** Capture distance threshold during Chase. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
+	float CaptureRadius = 140.f;
+
+	/** Movement speeds (cm/s) per state. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
+	float PatrolSpeed = 320.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
+	float InvestigateSpeed = 420.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
+	float SuspiciousStepSpeed = 160.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
+	float StalkAmbushSpeed = 380.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
+	float ChaseSpeed = 720.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
+	float SearchSpeed = 400.f;
+
+	/** Flare flinch duration and cooldown (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
+	float FlinchDuration = 2.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
+	float FlinchCooldown = 5.5f;
+
+	/** Optional audio cues (safe if null). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
+	TObjectPtr<USoundBase> HissSound = nullptr;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
+	TObjectPtr<USoundBase> ScreechSound = nullptr;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
+	TObjectPtr<USoundBase> DoorRamSound = nullptr;
+
+protected:
+	void BuildProxyGeometry();
+	void ApplyDynamicProxyMaterials();
+	void UpdateProceduralAnimation(float DeltaTime);
+	void CheckCaptureOverlap();
+
+	/** Proxy body root */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<USceneComponent> BodyRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> TorsoMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> TailBaseMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> TailTipMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> LeftLegMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> RightLegMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<USceneComponent> NeckPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> NeckMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<USceneComponent> HeadPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> HeadMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> SnoutMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> LeftEyeMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> RightEyeMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UPointLightComponent> EyeGlowLight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DarkGreyMat;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrimsonAccentMat;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> EyeMat;
+
+	float FlinchRemainingTime = 0.f;
+	float LastFlinchTriggerTime = -100.f;
+	FVector LastFlinchSourceLocation = FVector::ZeroVector;
+
+	float TargetHeadRoll = 0.f;
+	float CurrentHeadRoll = 0.f;
+	float TargetHeadYaw = 0.f;
+	float CurrentHeadYaw = 0.f;
+	float CurrentHeadPitch = 0.f;
+
+	float GaitCycleTime = 0.f;
+	float DoorRamPulseTimer = 0.f;
+	bool bCaptureTriggered = false;
+};

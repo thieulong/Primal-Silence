@@ -1,0 +1,156 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AIController.h"
+#include "Perception/AIPerceptionTypes.h"
+#include "Core/PSTypes.h"
+#include "PSRaptorAIController.generated.h"
+
+class UAIPerceptionComponent;
+class UAISenseConfig_Sight;
+class UAISenseConfig_Hearing;
+class APSPatrolWaypoint;
+class APSRaptorCharacter;
+class APSHidingSpot;
+class APSSlamDoor;
+
+UCLASS()
+class PRIMALSILENCE_API APSRaptorAIController : public AAIController
+{
+	GENERATED_BODY()
+
+public:
+	APSRaptorAIController();
+
+	virtual void OnPossess(APawn* InPawn) override;
+	virtual void Tick(float DeltaTime) override;
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	EPSRaptorState GetCurrentState() const { return CurrentState; }
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool HasVisualOnPlayer() const { return bCurrentlySeesPlayer; }
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	AActor* GetTargetPlayer() const { return TrackedPlayer.Get(); }
+
+	/** Called by APSRaptorCharacter when a flare flinch occurs. */
+	void NotifyFlareFlinch(const FVector& FlareLocation);
+
+	/** Forces a state transition with cleanup and entry logic. */
+	void TransitionToState(EPSRaptorState NewState);
+
+protected:
+	UFUNCTION()
+	void HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
+
+	void HandleSightStimulus(AActor* Actor, const FAIStimulus& Stimulus);
+	void HandleHearingStimulus(AActor* Actor, const FAIStimulus& Stimulus);
+
+	void CachePatrolWaypoints();
+	void AdvancePatrolWaypoint();
+
+	void TickPatrol(float DeltaTime);
+	void TickInvestigate(float DeltaTime);
+	void TickSuspiciousLockOn(float DeltaTime);
+	void TickStalkAmbush(float DeltaTime);
+	void TickChase(float DeltaTime);
+	void TickSearch(float DeltaTime);
+
+	bool QueryPlayerStealth(AActor* PlayerActor, FPSPlayerStealthSnapshot& OutSnapshot) const;
+	bool EvaluateSightDetection(AActor* PlayerActor, const FPSPlayerStealthSnapshot& Snapshot, float& OutDistance) const;
+	void CheckNearbyFlares();
+	bool CheckBlockingSlamDoor(float DeltaTime);
+	APSHidingSpot* FindNearbyHidingSpot(const FVector& Center, float Radius) const;
+	APSHidingSpot* FindPlayerCurrentHidingSpot(const AActor* PlayerActor) const;
+	void FaceLocationSmooth(const FVector& TargetLocation, float DeltaTime, float InterpSpeed = 6.f);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Perception")
+	TObjectPtr<UAIPerceptionComponent> RaptorPerception;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Perception")
+	TObjectPtr<UAISenseConfig_Sight> SightConfig;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Perception")
+	TObjectPtr<UAISenseConfig_Hearing> HearingConfig;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Raptor|State")
+	EPSRaptorState CurrentState = EPSRaptorState::Patrol;
+
+	UPROPERTY()
+	TArray<TObjectPtr<APSPatrolWaypoint>> PatrolWaypoints;
+
+	int32 CurrentWaypointIndex = 0;
+
+	TWeakObjectPtr<AActor> TrackedPlayer;
+	FVector LastKnownPlayerLocation = FVector::ZeroVector;
+	FVector LastKnownPlayerVelocity = FVector::ZeroVector;
+	FVector LastNoiseLocation = FVector::ZeroVector;
+	FName LastNoiseTag = NAME_None;
+
+	bool bCurrentlySeesPlayer = false;
+	bool bSawPlayerEnterHide = false;
+	TWeakObjectPtr<APSHidingSpot> KnownPlayerHidingSpot;
+
+	float StateElapsedTime = 0.f;
+
+	// Investigate state tracking
+	bool bReachedInvestigatePoint = false;
+	bool bDidDoubleBack = false;
+	float InvestigateScanTimer = 0.f;
+	float InvestigateScanDuration = 2.5f;
+	FVector InvestigateOriginLocation = FVector::ZeroVector;
+
+	// SuspiciousLockOn state tracking
+	float LockOnTimer = 0.f;
+	int32 LockOnStepsTaken = 0;
+	FVector LockOnPlayerAnchorPos = FVector::ZeroVector;
+
+	// StalkAmbush state tracking
+	FVector AmbushLocation = FVector::ZeroVector;
+	bool bReachedAmbushSpot = false;
+	float AmbushCampDuration = 13.5f;
+	float AmbushCampElapsed = 0.f;
+
+	// Search state tracking
+	TArray<FVector> SearchSweepPoints;
+	int32 CurrentSearchPointIdx = 0;
+	float SearchPointPauseTimer = 0.f;
+	bool bCheckingHidingSpot = false;
+
+	// Chase state tracking
+	float LostSightTimer = 0.f;
+	TWeakObjectPtr<APSSlamDoor> ActiveBlockingDoor;
+	float DoorRamElapsed = 0.f;
+
+	// Tuning parameters
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SightMaxRange = 2400.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SightHalfAngleDeg = 37.5f; // ~75 deg total FOV
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float HearingMaxRange = 4500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float DarkIlluminationThreshold = 0.45f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LockOnMinDistance = 500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LockOnDuration = 4.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float StillnessMaxMoveSpeed = 15.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float StillnessMaxMouseDelta = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float FlareFlinchRange = 300.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SearchHidingSpotRadius = 900.f;
+};

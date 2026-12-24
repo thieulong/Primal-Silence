@@ -1,0 +1,320 @@
+#include "Player/PSDebugHUD.h"
+#include "Player/PSPlayerCharacter.h"
+#include "Player/PSVisibilityComponent.h"
+#include "Player/PSSignalTrackerComponent.h"
+#include "AI/PSRaptorCharacter.h"
+#include "Core/PSGameMode.h"
+#include "Interactables/PSExtractionBulkhead.h"
+
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+
+APSDebugHUD::APSDebugHUD()
+{
+	bShowDebugOverlay = false;
+}
+
+void APSDebugHUD::ToggleDebugOverlay()
+{
+	bShowDebugOverlay = !bShowDebugOverlay;
+}
+
+void APSDebugHUD::DrawHUD()
+{
+	Super::DrawHUD();
+
+	if (!Canvas || !GetWorld())
+	{
+		return;
+	}
+
+	EPSMatchState MatchState = EPSMatchState::Playing;
+	if (const APSGameMode* GM = Cast<APSGameMode>(GetWorld()->GetAuthGameMode()))
+	{
+		MatchState = GM->GetMatchState();
+	}
+
+	if (MatchState == EPSMatchState::Playing)
+	{
+		DrawCrosshairAndPrompt();
+	}
+	else
+	{
+		DrawMatchStateBanner(MatchState);
+	}
+
+	if (bShowDebugOverlay)
+	{
+		DrawDebugOverlay();
+	}
+}
+
+void APSDebugHUD::DrawCrosshairAndPrompt()
+{
+	const float CenterX = Canvas->ClipX * 0.5f;
+	const float CenterY = Canvas->ClipY * 0.5f;
+
+	// Subtle 4x4 crosshair dot
+	DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.55f), CenterX - 2.0f, CenterY - 2.0f, 4.0f, 4.0f);
+
+	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
+	if (!PlayerChar)
+	{
+		return;
+	}
+
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+
+	// Diegetic interact prompt when looking at an interactable
+	const FText Prompt = PlayerChar->GetCurrentInteractPrompt();
+	if (!Prompt.IsEmpty())
+	{
+		const FString PromptStr = Prompt.ToString();
+		float TextW = 0.0f;
+		float TextH = 0.0f;
+		GetTextSize(PromptStr, TextW, TextH, Font, 1.0f);
+
+		const float X = CenterX - TextW * 0.5f;
+		const float Y = CenterY + 28.0f;
+
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), X - 10.0f, Y - 4.0f, TextW + 20.0f, TextH + 8.0f);
+		DrawText(PromptStr, FLinearColor(0.95f, 0.95f, 0.95f, 0.95f), X, Y, Font, 1.0f);
+	}
+
+	// Subtle ignition feedback when striking a flare
+	if (PlayerChar->IsIgnitingFlare())
+	{
+		const FString IgniteStr = TEXT("Striking Flare...");
+		float TextW = 0.0f;
+		float TextH = 0.0f;
+		GetTextSize(IgniteStr, TextW, TextH, Font, 1.0f);
+
+		const float X = CenterX - TextW * 0.5f;
+		const float Y = CenterY + 62.0f;
+		DrawText(IgniteStr, FLinearColor(1.0f, 0.35f, 0.25f, 0.9f), X, Y, Font, 1.0f);
+	}
+}
+
+void APSDebugHUD::DrawMatchStateBanner(EPSMatchState MatchState)
+{
+	const float ScreenW = Canvas->ClipX;
+	const float ScreenH = Canvas->ClipY;
+
+	// Clean full-screen dim overlay
+	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f), 0.0f, 0.0f, ScreenW, ScreenH);
+
+	UFont* LargeFont = GEngine ? GEngine->GetLargeFont() : nullptr;
+	UFont* MediumFont = GEngine ? GEngine->GetMediumFont() : nullptr;
+
+	const bool bCaptured = (MatchState == EPSMatchState::Captured);
+	const FString Title = bCaptured ? TEXT("CAPTURED") : TEXT("EXTRACTED - SECTOR B CLEARED");
+	const FLinearColor TitleColor = bCaptured
+		? FLinearColor(0.95f, 0.15f, 0.12f, 1.0f)
+		: FLinearColor(0.18f, 0.92f, 0.42f, 1.0f);
+
+	const FString Subtext = TEXT("Press [R] to Restart Run");
+
+	float TitleW = 0.0f;
+	float TitleH = 0.0f;
+	GetTextSize(Title, TitleW, TitleH, LargeFont, 2.0f);
+
+	float SubW = 0.0f;
+	float SubH = 0.0f;
+	GetTextSize(Subtext, SubW, SubH, MediumFont, 1.2f);
+
+	DrawText(Title, TitleColor, (ScreenW - TitleW) * 0.5f, ScreenH * 0.42f, LargeFont, 2.0f);
+	DrawText(Subtext, FLinearColor(0.92f, 0.92f, 0.92f, 1.0f), (ScreenW - SubW) * 0.5f, ScreenH * 0.42f + TitleH + 20.0f, MediumFont, 1.2f);
+}
+
+void APSDebugHUD::DrawDebugOverlay()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
+	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
+	const APSGameMode* GameMode = Cast<APSGameMode>(World->GetAuthGameMode());
+
+	TArray<FString> Lines;
+	Lines.Add(TEXT("=== PRIMAL SILENCE [F3 DEBUG] ==="));
+
+	// Player Stance, Stamina, Stealth, Flares
+	if (PlayerChar)
+	{
+		FString StanceStr = TEXT("Standing");
+		if (PlayerChar->bIsCrouched)
+		{
+			StanceStr = TEXT("Crouched");
+		}
+		else if (PlayerChar->IsSprinting())
+		{
+			StanceStr = TEXT("Sprinting");
+		}
+
+		Lines.Add(FString::Printf(TEXT("Stance: %s | Speed: %.0f cm/s | Stamina: %.0f / %.0f"),
+			*StanceStr,
+			PlayerChar->GetVelocity().Size2D(),
+			PlayerChar->GetStamina(),
+			PlayerChar->GetMaxStamina()));
+
+		if (const UPSVisibilityComponent* VisComp = PlayerChar->GetVisibilityComponent())
+		{
+			const FPSPlayerStealthSnapshot Snap = VisComp->GetStealthSnapshot();
+			Lines.Add(FString::Printf(TEXT("Illumination: %.2f | Hidden: %s | Unseen: %s | MouseDelta: %.2f"),
+				Snap.IlluminationScore,
+				Snap.bIsHidden ? TEXT("YES") : TEXT("NO"),
+				Snap.bEnteredHideUnseen ? TEXT("YES") : TEXT("NO"),
+				Snap.RecentMouseDelta));
+		}
+
+		FString FlareStatus = TEXT("Unlit");
+		if (PlayerChar->IsHoldingLitFlare())
+		{
+			FlareStatus = TEXT("HELD LIT");
+		}
+		else if (PlayerChar->IsIgnitingFlare())
+		{
+			FlareStatus = FString::Printf(TEXT("IGNITING %.0f%%"), PlayerChar->GetFlareIgniteProgress() * 100.0f);
+		}
+
+		Lines.Add(FString::Printf(TEXT("Flares: %d / %d (%s)"),
+			PlayerChar->GetFlareCount(),
+			PlayerChar->GetMaxFlares(),
+			*FlareStatus));
+
+		if (const UPSSignalTrackerComponent* Tracker = PlayerChar->GetSignalTrackerComponent())
+		{
+			Lines.Add(FString::Printf(TEXT("Tracker: %s | Target: %s (%.1fm)"),
+				Tracker->IsTrackerRaised() ? TEXT("RAISED") : TEXT("LOWERED"),
+				Tracker->HasTarget() ? (Tracker->IsTrackingExtraction() ? TEXT("EXTRACTION") : TEXT("BREAKER")) : TEXT("NONE"),
+				Tracker->GetTargetDistance() / 100.0f));
+		}
+	}
+
+	// Objectives & Extraction
+	if (GameMode)
+	{
+		int32 Powered = 0;
+		int32 Total = 0;
+		GameMode->GetActiveBreakersStatus(Powered, Total);
+		Lines.Add(FString::Printf(TEXT("Active Breakers: %d / %d"), Powered, Total));
+	}
+
+	for (TActorIterator<APSExtractionBulkhead> It(World); It; ++It)
+	{
+		const APSExtractionBulkhead* Bulkhead = *It;
+		if (!Bulkhead)
+		{
+			continue;
+		}
+
+		FString BulkheadStatus = TEXT("LOCKED");
+		if (Bulkhead->IsOpen())
+		{
+			BulkheadStatus = TEXT("OPEN (EXTRACT!)");
+		}
+		else if (Bulkhead->IsGrinding())
+		{
+			BulkheadStatus = FString::Printf(TEXT("GRINDING (%.1fs left)"), Bulkhead->GetRemainingGrindTime());
+		}
+		else if (Bulkhead->AreBreakersUnlocked())
+		{
+			BulkheadStatus = TEXT("UNLOCKED (PULL OVERRIDE)");
+		}
+
+		Lines.Add(FString::Printf(TEXT("Extraction Bulkhead: %s"), *BulkheadStatus));
+		break;
+	}
+
+	// Raptor AI State & Distance
+	bool bFoundRaptor = false;
+	for (TActorIterator<APSRaptorCharacter> It(World); It; ++It)
+	{
+		const APSRaptorCharacter* Raptor = *It;
+		if (!Raptor)
+		{
+			continue;
+		}
+
+		bFoundRaptor = true;
+		const float DistMeters = PlayerChar ? (FVector::Dist(PlayerChar->GetActorLocation(), Raptor->GetActorLocation()) / 100.0f) : 0.0f;
+		Lines.Add(FString::Printf(TEXT("Raptor AI: %s | Dist: %.1fm%s"),
+			*RaptorStateToString(Raptor->GetCurrentState()),
+			DistMeters,
+			Raptor->IsFlinching() ? TEXT(" [FLINCHING]") : TEXT("")));
+		break;
+	}
+	if (!bFoundRaptor)
+	{
+		Lines.Add(TEXT("Raptor AI: NONE IN LEVEL"));
+	}
+
+	// Recent noise pings
+	if (PlayerChar)
+	{
+		const TArray<FPSNoiseDebugPing>& Pings = PlayerChar->GetRecentNoisePings();
+		const float Now = World->GetTimeSeconds();
+		Lines.Add(FString::Printf(TEXT("Recent Noise Pings (%d):"), Pings.Num()));
+
+		const int32 StartIdx = FMath::Max(0, Pings.Num() - 5);
+		for (int32 i = Pings.Num() - 1; i >= StartIdx; --i)
+		{
+			const FPSNoiseDebugPing& Ping = Pings[i];
+			const float Age = FMath::Max(0.0f, Now - Ping.Timestamp);
+			Lines.Add(FString::Printf(TEXT("  - %s | Loud: %.2f | %.1fs ago"), *Ping.Tag.ToString(), Ping.Loudness, Age));
+		}
+
+		// Project 3D noise ping markers onto viewport
+		for (const FPSNoiseDebugPing& Ping : Pings)
+		{
+			const FVector ScreenPos = Project(Ping.Location + FVector(0.0f, 0.0f, 35.0f));
+			if (ScreenPos.Z > 0.0f)
+			{
+				const float AgeAlpha = FMath::Clamp(1.0f - (Now - Ping.Timestamp) / 8.0f, 0.1f, 1.0f);
+				const FLinearColor PingColor(1.0f, 0.72f, 0.18f, AgeAlpha);
+				DrawRect(PingColor, ScreenPos.X - 4.0f, ScreenPos.Y - 4.0f, 8.0f, 8.0f);
+				DrawText(FString::Printf(TEXT("%s (%.2f)"), *Ping.Tag.ToString(), Ping.Loudness),
+					PingColor, ScreenPos.X + 8.0f, ScreenPos.Y - 6.0f, SmallFont, 0.9f);
+			}
+		}
+	}
+
+	// Draw compact panel background
+	const float PanelX = 16.0f;
+	const float PanelY = 16.0f;
+	const float LineHeight = 16.0f;
+	const float PanelW = 460.0f;
+	const float PanelH = 14.0f + Lines.Num() * LineHeight;
+
+	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.76f), PanelX, PanelY, PanelW, PanelH);
+
+	float CurY = PanelY + 8.0f;
+	for (int32 i = 0; i < Lines.Num(); ++i)
+	{
+		const FLinearColor LineColor = (i == 0)
+			? FLinearColor(0.35f, 0.92f, 0.85f, 1.0f)
+			: FLinearColor(0.92f, 0.94f, 0.96f, 0.95f);
+		DrawText(Lines[i], LineColor, PanelX + 10.0f, CurY, SmallFont, 1.0f);
+		CurY += LineHeight;
+	}
+}
+
+FString APSDebugHUD::RaptorStateToString(EPSRaptorState State)
+{
+	switch (State)
+	{
+	case EPSRaptorState::Patrol:			return TEXT("Patrol");
+	case EPSRaptorState::Investigate:		return TEXT("Investigate");
+	case EPSRaptorState::SuspiciousLockOn:	return TEXT("SuspiciousLockOn");
+	case EPSRaptorState::StalkAmbush:		return TEXT("StalkAmbush");
+	case EPSRaptorState::Chase:				return TEXT("Chase");
+	case EPSRaptorState::Search:			return TEXT("Search");
+	default:								return TEXT("Unknown");
+	}
+}
