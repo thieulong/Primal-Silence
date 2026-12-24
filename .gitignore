@@ -1,0 +1,46 @@
+# Unreal Engine 5 Build & Generated Artifacts
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Releases/
+Script/
+*.pdb
+*.dSYM/
+*.app/
+*.ipa
+*.apk
+
+# Local / User-Specific Configs
+Config/DefaultEditorPerProjectUserSettings.ini
+
+# IDE & Editor Project Files
+.vs/
+.vscode/
+.idea/
+.ignore
+.vsconfig
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.xcworkspace/
+*.xcodeproj/
+*.code-workspace
+compile_commands.json
+.clangd/
+.cache/
+
+# Plugin Build Artifacts
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+Plugins/*/Saved/
+
+# macOS OS Files
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
