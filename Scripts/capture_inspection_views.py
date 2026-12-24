@@ -1,5 +1,5 @@
 """
-Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 6).
+Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 7).
 
 Captures 8 inspection views of /Game/Maps/L_SectorB_Greybox into docs/screenshots/:
   1. 01_Map_TopDown.png            - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
@@ -379,7 +379,7 @@ def main():
             z1_loc,
             look_at_rotator(z1_loc, z1_target),
             fov=88.0,
-            exposure_bias=2.2,
+            exposure_bias=2.6,
             min_brightness=0.35,
             max_brightness=0.35,
             warmup_frames=5,
@@ -400,7 +400,7 @@ def main():
             z2_loc,
             look_at_rotator(z2_loc, z2_target),
             fov=92.0,
-            exposure_bias=2.2,
+            exposure_bias=2.6,
             min_brightness=0.35,
             max_brightness=0.35,
             warmup_frames=5,
@@ -422,7 +422,7 @@ def main():
             z3_loc,
             look_at_rotator(z3_loc, z3_target),
             fov=90.0,
-            exposure_bias=2.2,
+            exposure_bias=2.6,
             min_brightness=0.35,
             max_brightness=0.35,
             warmup_frames=5,
@@ -443,7 +443,7 @@ def main():
             z4_loc,
             look_at_rotator(z4_loc, z4_target),
             fov=82.0,
-            exposure_bias=2.2,
+            exposure_bias=2.6,
             min_brightness=0.35,
             max_brightness=0.35,
             warmup_frames=5,
@@ -520,7 +520,7 @@ def main():
             fg_loc,
             look_at_rotator(fg_loc, fg_target),
             fov=78.0,
-            exposure_bias=2.2,
+            exposure_bias=2.6,
             min_brightness=0.35,
             max_brightness=0.35,
             warmup_frames=5,
@@ -536,8 +536,8 @@ def main():
             raptor.call_method("ApplyPreviewStridePose", (0.35, True))
             unreal.log("[Screenshots] Applied in-memory ApplyPreviewStridePose(0.35, True) on Indoraptor.")
 
-        stride_cam_loc = r_loc + (r_fwd * 310.0) + (r_right * 370.0) + unreal.Vector(0.0, 0.0, 50.0)
-        stride_look_target = r_loc + (r_fwd * 15.0) + unreal.Vector(0.0, 0.0, 62.0)
+        stride_cam_loc = r_loc + (r_fwd * 330.0) + (r_right * 430.0) + unreal.Vector(0.0, 0.0, 40.0)
+        stride_look_target = r_loc + (r_fwd * 25.0) + unreal.Vector(0.0, 0.0, 28.0)
 
         stride_fill = spawn_temp_point_light(
             world,
@@ -563,7 +563,7 @@ def main():
                 "08_Indoraptor_MidStride.png",
                 stride_cam_loc,
                 look_at_rotator(stride_cam_loc, stride_look_target),
-                fov=56.0,
+                fov=60.0,
                 exposure_bias=0.0,
                 min_brightness=0.35,
                 max_brightness=0.35,

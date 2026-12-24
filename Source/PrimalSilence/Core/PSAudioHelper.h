@@ -32,6 +32,14 @@ namespace PSAudioPaths
 	inline constexpr const TCHAR* SFX_Raptor_FlinchRecoil = TEXT("/Game/Audio/SFX_Raptor_FlinchRecoil.SFX_Raptor_FlinchRecoil");
 	inline constexpr const TCHAR* SFX_Raptor_DoorRam = TEXT("/Game/Audio/SFX_Raptor_DoorRam.SFX_Raptor_DoorRam");
 	inline constexpr const TCHAR* SFX_Raptor_CaptureJumpScare = TEXT("/Game/Audio/SFX_Raptor_CaptureJumpScare.SFX_Raptor_CaptureJumpScare");
+	inline constexpr const TCHAR* SFX_Raptor_ClawStep_Walk = TEXT("/Game/Audio/SFX_Raptor_ClawStep_Walk.SFX_Raptor_ClawStep_Walk");
+	inline constexpr const TCHAR* SFX_Raptor_ClawStep_Run = TEXT("/Game/Audio/SFX_Raptor_ClawStep_Run.SFX_Raptor_ClawStep_Run");
+	inline constexpr const TCHAR* SFX_Raptor_Breath_Close = TEXT("/Game/Audio/SFX_Raptor_Breath_Close.SFX_Raptor_Breath_Close");
+	inline constexpr const TCHAR* SFX_Raptor_AmbientHiss = TEXT("/Game/Audio/SFX_Raptor_AmbientHiss.SFX_Raptor_AmbientHiss");
+	inline constexpr const TCHAR* SFX_Raptor_SearchSnarl = TEXT("/Game/Audio/SFX_Raptor_SearchSnarl.SFX_Raptor_SearchSnarl");
+	inline constexpr const TCHAR* SFX_Raptor_CuriousClick = TEXT("/Game/Audio/SFX_Raptor_CuriousClick.SFX_Raptor_CuriousClick");
+	inline constexpr const TCHAR* SFX_Raptor_ChaseRoar_A = TEXT("/Game/Audio/SFX_Raptor_ChaseRoar_A.SFX_Raptor_ChaseRoar_A");
+	inline constexpr const TCHAR* SFX_Raptor_ChaseRoar_B = TEXT("/Game/Audio/SFX_Raptor_ChaseRoar_B.SFX_Raptor_ChaseRoar_B");
 	inline constexpr const TCHAR* AMB_Lab_HumDrone = TEXT("/Game/Audio/AMB_Lab_HumDrone.AMB_Lab_HumDrone");
 	inline constexpr const TCHAR* AMB_Distant_Drip = TEXT("/Game/Audio/AMB_Distant_Drip.AMB_Distant_Drip");
 	inline constexpr const TCHAR* SA_Spatial3D = TEXT("/Game/Audio/SA_PS_Spatial3D.SA_PS_Spatial3D");

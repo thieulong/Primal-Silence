@@ -287,6 +287,13 @@ void APSRaptorCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	PrevActorYaw = GetActorRotation().Yaw;
+	bHasPrevActorYaw = true;
+	AmbientVocalTimer = FMath::FRandRange(5.0f, 11.0f);
+	PatrolLookTimer = FMath::FRandRange(1.2f, 2.8f);
+	PatrolPostureTimer = FMath::FRandRange(6.0f, 11.0f);
+	SuspiciousTiltSign = FMath::RandBool() ? 1.f : -1.f;
+
 	if (EyeGlowLight)
 	{
 		EyeGlowLight->SetIntensity(0.f);
@@ -374,10 +381,40 @@ void APSRaptorCharacter::Tick(float DeltaTime)
 		DoorRamPulseTimer = FMath::Max(0.f, DoorRamPulseTimer - DeltaTime);
 	}
 
+	if (VocalJawPulseTimer > 0.f)
+	{
+		VocalJawPulseTimer = FMath::Max(0.f, VocalJawPulseTimer - DeltaTime);
+	}
+
+	if (bIsPouncing)
+	{
+		PounceAirTime += DeltaTime;
+		const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+		if (PounceAirTime > 0.15f && MoveComp && !MoveComp->IsFalling())
+		{
+			bIsPouncing = false;
+			PounceAirTime = 0.f;
+		}
+	}
+
+	const EPSRaptorState CurrentState = GetCurrentState();
 	UpdateProceduralAnimation(DeltaTime);
-	UpdateFootstepAudio(DeltaTime);
-	UpdateBreathAudio(GetCurrentState());
+	UpdateAmbientVocalizations(DeltaTime, CurrentState);
+	UpdateBreathAudio(CurrentState);
 	CheckCaptureOverlap();
+}
+
+void APSRaptorCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+
+	if (bIsPouncing)
+	{
+		bIsPouncing = false;
+		PounceAirTime = 0.f;
+		const FVector FootLoc = GetActorLocation() - FVector(0.f, 0.f, 95.f);
+		UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_ClawStep_Run, FootLoc, 1.15f, FMath::FRandRange(0.86f, 0.96f));
+	}
 }
 
 FVector APSRaptorCharacter::GetHeadAudioLocation() const
@@ -390,11 +427,10 @@ FVector APSRaptorCharacter::GetHeadAudioLocation() const
 	return HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f));
 }
 
-void APSRaptorCharacter::UpdateFootstepAudio(float DeltaTime)
+void APSRaptorCharacter::OnFootPlant(bool bIsRightFoot)
 {
 	if (bCaptureTriggered || IsFlinching())
 	{
-		StepDistanceAccum = 0.f;
 		return;
 	}
 
@@ -404,57 +440,87 @@ void APSRaptorCharacter::UpdateFootstepAudio(float DeltaTime)
 		return;
 	}
 
-	const float Speed2D = GetVelocity().Size2D();
-	if (Speed2D <= 25.f)
+	if (GetVelocity().Size2D() <= 25.f)
 	{
-		StepDistanceAccum = FMath::Max(0.f, StepDistanceAccum - DeltaTime * 120.f);
 		return;
 	}
 
 	const EPSRaptorState State = GetCurrentState();
-	float StrideDistance = 175.f;
-	float StepVolume = 0.8f;
+	const TCHAR* StepAsset = (State == EPSRaptorState::Chase)
+		? PSAudioPaths::SFX_Raptor_ClawStep_Run
+		: PSAudioPaths::SFX_Raptor_ClawStep_Walk;
 
+	float StepVolume = 0.80f;
 	switch (State)
 	{
 	case EPSRaptorState::Chase:
-		StrideDistance = 135.f;
-		StepVolume = 1.0f;
-		break;
-	case EPSRaptorState::SuspiciousLockOn:
-		StrideDistance = 85.f;
-		StepVolume = 0.7f;
-		break;
-	case EPSRaptorState::StalkAmbush:
-		StrideDistance = 165.f;
-		StepVolume = 0.6f;
+		StepVolume = 1.05f;
 		break;
 	case EPSRaptorState::Investigate:
 	case EPSRaptorState::Search:
-		StrideDistance = 165.f;
-		StepVolume = 0.8f;
+		StepVolume = 0.85f;
+		break;
+	case EPSRaptorState::SuspiciousLockOn:
+	case EPSRaptorState::StalkAmbush:
+		StepVolume = 0.65f;
 		break;
 	case EPSRaptorState::Patrol:
 	default:
-		StrideDistance = 175.f;
-		StepVolume = 0.75f;
+		StepVolume = 0.78f;
 		break;
 	}
 
-	StepDistanceAccum += Speed2D * DeltaTime;
-	if (StepDistanceAccum >= StrideDistance)
+	const float PitchJitter = (State == EPSRaptorState::Chase)
+		? FMath::FRandRange(0.94f, 1.08f)
+		: FMath::FRandRange(0.92f, 1.06f);
+	const FVector FootOffset = GetActorRightVector() * (bIsRightFoot ? 26.f : -26.f) - FVector(0.f, 0.f, 95.f);
+	UPSAudioHelper::PlaySpatialSound(this, StepAsset, GetActorLocation() + FootOffset, StepVolume, PitchJitter);
+}
+
+void APSRaptorCharacter::UpdateAmbientVocalizations(float DeltaTime, EPSRaptorState State)
+{
+	if (bCaptureTriggered || IsFlinching() || bIsChaseTelegraphing)
 	{
-		StepDistanceAccum -= StrideDistance;
-		const float PitchJitter = FMath::FRandRange(0.92f, 1.08f);
-		const FVector FootLoc = GetActorLocation() - FVector(0.f, 0.f, 75.f);
-		UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_Step, FootLoc, StepVolume, PitchJitter);
+		return;
+	}
+
+	if (State != EPSRaptorState::Patrol && State != EPSRaptorState::Investigate && State != EPSRaptorState::Search)
+	{
+		return;
+	}
+
+	if (const UWorld* World = GetWorld())
+	{
+		if (const APSGameMode* GM = World->GetAuthGameMode<APSGameMode>())
+		{
+			if (GM->GetMatchState() != EPSMatchState::Playing)
+			{
+				return;
+			}
+		}
+	}
+
+	AmbientVocalTimer -= DeltaTime;
+	if (AmbientVocalTimer <= 0.f)
+	{
+		AmbientVocalTimer = FMath::FRandRange(5.0f, 11.0f);
+		const bool bPlaySnarl = (State == EPSRaptorState::Search)
+			? (FMath::FRand() < 0.65f)
+			: FMath::RandBool();
+		const TCHAR* VocalPath = bPlaySnarl
+			? PSAudioPaths::SFX_Raptor_SearchSnarl
+			: PSAudioPaths::SFX_Raptor_AmbientHiss;
+		const float Vol = (State == EPSRaptorState::Patrol) ? 0.78f : 0.90f;
+		UPSAudioHelper::PlaySpatialSound(this, VocalPath, GetHeadAudioLocation(), Vol, FMath::FRandRange(0.94f, 1.06f));
+		VocalJawPulseTimer = 0.75f;
 	}
 }
 
 void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 {
 	bool bMatchPlaying = true;
-	if (const UWorld* World = GetWorld())
+	const UWorld* World = GetWorld();
+	if (World)
 	{
 		if (const APSGameMode* GM = World->GetAuthGameMode<APSGameMode>())
 		{
@@ -463,41 +529,41 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 	}
 
 	float TargetVolume = 0.f;
-	if (bMatchPlaying && !bCaptureTriggered && !IsFlinching())
+	if (bMatchPlaying && !bCaptureTriggered && !IsFlinching() && World)
 	{
-		switch (State)
+		if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
 		{
-		case EPSRaptorState::Patrol:
-			TargetVolume = 0.45f;
-			break;
-		case EPSRaptorState::Investigate:
-		case EPSRaptorState::Search:
-		case EPSRaptorState::StalkAmbush:
-		case EPSRaptorState::SuspiciousLockOn:
-			TargetVolume = 1.0f;
-			break;
-		case EPSRaptorState::Chase:
-		default:
-			TargetVolume = 0.f;
-			break;
+			const float DistToPlayer = FVector::Dist(GetActorLocation(), PlayerPawn->GetActorLocation());
+			if (DistToPlayer <= 1000.f)
+			{
+				const float ProximityAlpha = FMath::Clamp(1.f - (DistToPlayer / 1000.f), 0.f, 1.f);
+				const float StateScale = (State == EPSRaptorState::Chase) ? 0.75f : 1.0f;
+				TargetVolume = FMath::Lerp(0.45f, 0.95f, ProximityAlpha) * StateScale;
+			}
+			else if (DistToPlayer <= 1200.f && BreathAudioComp && BreathAudioComp->IsPlaying())
+			{
+				// Hysteresis fade zone (1000..1200 cm) to prevent abrupt cutoffs
+				const float FadeAlpha = FMath::Clamp(1.f - ((DistToPlayer - 1000.f) / 200.f), 0.f, 1.f);
+				TargetVolume = 0.45f * FadeAlpha;
+			}
 		}
 	}
 
-	if (TargetVolume > 0.f)
+	if (TargetVolume > 0.02f)
 	{
 		if (!BreathAudioComp && !bBreathLoopAttempted)
 		{
 			bBreathLoopAttempted = true;
-			USceneComponent* AttachTarget = HeadPivot ? HeadPivot.Get() : GetRootComponent();
-			BreathAudioComp = UPSAudioHelper::SpawnAttachedLoop(AttachTarget, PSAudioPaths::SFX_Raptor_BreathSniff, true, TargetVolume);
+			USceneComponent* AttachTarget = IndoraptorPivot ? IndoraptorPivot.Get() : (HeadPivot ? HeadPivot.Get() : GetRootComponent());
+			BreathAudioComp = UPSAudioHelper::SpawnAttachedLoop(AttachTarget, PSAudioPaths::SFX_Raptor_Breath_Close, true, TargetVolume);
 			if (BreathAudioComp)
 			{
 				BreathAudioComp->bAllowSpatialization = true;
 				BreathAudioComp->bOverrideAttenuation = true;
 				BreathAudioComp->AttenuationOverrides.bSpatialize = true;
 				BreathAudioComp->AttenuationOverrides.bEnableOcclusion = true;
-				BreathAudioComp->AttenuationOverrides.AttenuationShapeExtents = FVector(450.f, 0.f, 0.f);
-				BreathAudioComp->AttenuationOverrides.FalloffDistance = 2600.f;
+				BreathAudioComp->AttenuationOverrides.AttenuationShapeExtents = FVector(260.f, 0.f, 0.f);
+				BreathAudioComp->AttenuationOverrides.FalloffDistance = 1350.f;
 				LastAppliedBreathVolume = TargetVolume;
 			}
 		}
@@ -505,34 +571,24 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 		{
 			if (!BreathAudioComp->IsPlaying())
 			{
-				BreathAudioComp->FadeIn(0.4f, TargetVolume);
+				BreathAudioComp->FadeIn(0.45f, TargetVolume);
 				LastAppliedBreathVolume = TargetVolume;
 			}
-			else if (!FMath::IsNearlyEqual(LastAppliedBreathVolume, TargetVolume, 0.01f))
+			else if (!FMath::IsNearlyEqual(LastAppliedBreathVolume, TargetVolume, 0.02f))
 			{
-				BreathAudioComp->AdjustVolume(0.35f, TargetVolume);
+				BreathAudioComp->AdjustVolume(0.30f, TargetVolume);
 				LastAppliedBreathVolume = TargetVolume;
 			}
 		}
 	}
 	else if (BreathAudioComp && BreathAudioComp->IsPlaying())
 	{
-		BreathAudioComp->FadeOut(0.25f, 0.f);
+		BreathAudioComp->FadeOut(0.45f, 0.f);
 		LastAppliedBreathVolume = 0.f;
 	}
 }
 
-void APSRaptorCharacter::ApplySkeletalBonePose(
-	float GaitPhaseRad,
-	float StrideWeight,
-	float TailAmpDeg,
-	float TailWavePhaseRad,
-	float SpinePitchDeg,
-	float NeckPitchDeg,
-	float NeckYawDeg,
-	float HeadRollDeg,
-	float JawOpenDeg,
-	float ArmReachDeg)
+void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Pose)
 {
 	if (!IndoraptorPoseableMesh)
 	{
@@ -595,27 +651,49 @@ void APSRaptorCharacter::ApplySkeletalBonePose(
 		}
 	};
 
-	const float SinGait = FMath::Sin(GaitPhaseRad);
+	const float GaitRad = Pose.GaitPhaseRad;
+	const float StrideW = Pose.StrideWeight;
+	const float PounceA = FMath::Clamp(Pose.PounceAlpha, 0.f, 1.f);
+	const float SinGait = FMath::Sin(GaitRad);
+	const float CosGait = FMath::Cos(GaitRad);
 	const float BreathWave = FMath::Sin(IdleBreathTime);
 
-	// 1. Pelvis counter-sway & alternating bipedal stride (Right = GaitPhaseRad, Left = GaitPhaseRad + PI)
-	SetBoneDelta(TEXT("pelvis_01"), -SpinePitchDeg * 0.15f, -SinGait * 5.0f * StrideWeight, SinGait * 3.5f * StrideWeight);
+	// 1. Pelvis weight shift & roll over the planted leg + turn banking
+	//    Right stance (0..PI): SinGait > 0 -> hip rolls slightly right (-Roll in Object_178 CS).
+	//    Left stance (PI..2PI): SinGait < 0 -> hip rolls slightly left (+Roll in Object_178 CS).
+	const float PelvisPitch = -Pose.SpinePitchDeg * 0.16f - FMath::Sin(2.f * GaitRad + 0.5f) * 2.2f * StrideW * (1.f - PounceA);
+	const float PelvisYaw = -CosGait * 6.5f * StrideW * (1.f - PounceA) + Pose.SpineYawDeg * 0.2f;
+	const float PelvisRoll = (-SinGait * 4.8f * StrideW * (1.f - PounceA)) - Pose.TurnBankDeg * 0.45f;
+	SetBoneDelta(TEXT("pelvis_01"), PelvisPitch, PelvisYaw, PelvisRoll);
 
+	// 2. Grounded bipedal stride kinematics (Right = GaitRad, Left = GaitRad + PI)
+	//    Foot plant at LegPhase = 0 (mod 2*PI):
+	//      Stance [0..PI]: Sin >= 0 (Lift = 0, foot grounded, sweeps forward-to-back via Cos)
+	//      Swing  [PI..2PI]: Sin < 0 (Lift = -Sin > 0, high knee bend + horselink flex + claw curl)
 	auto ApplyLegStride = [&](
 		const float LegPhase,
+		const float PounceThighTarget,
 		const FName ThighBone,
 		const FName KneeBone,
 		const FName HorselinkBone,
 		const FName AnkleBone)
 	{
-		const float Swing = FMath::Sin(LegPhase);                  // +1 forward, -1 push-off back
-		const float Lift = FMath::Max(0.f, FMath::Cos(LegPhase));  // peaks during forward swing lift
-		const float StanceBack = FMath::Max(0.f, -Swing);
+		const float ForeBack = FMath::Cos(LegPhase);               // +1 plant forward, -1 push-off back
+		const float SinLeg = FMath::Sin(LegPhase);
+		const float Lift = FMath::Max(0.f, -SinLeg);               // peaks at 3*PI/2 (mid-swing)
+		const float StanceMid = FMath::Max(0.f, SinLeg);           // peaks at PI/2 (mid-stance)
+		const float PushOff = FMath::Max(0.f, -ForeBack) * (1.f - Lift * 0.5f);
+		const float PlantImpact = FMath::Max(0.f, ForeBack) * StanceMid;
 
-		const float ThighPitch = (Swing * 30.f + Lift * 16.f) * StrideWeight + BreathWave * 1.2f * (1.f - FMath::Min(1.f, StrideWeight));
-		const float KneePitch = (-Lift * 38.f + StanceBack * 12.f) * StrideWeight;
-		const float HorselinkPitch = (Lift * 32.f - Swing * 10.f) * StrideWeight;
-		const float AnklePitch = (-Lift * 24.f - Swing * 8.f) * StrideWeight;
+		const float WalkThigh = (ForeBack * 28.f + Lift * 24.f) * StrideW + BreathWave * 1.1f * (1.f - FMath::Min(1.f, StrideW));
+		const float WalkKnee = (-Lift * 48.f - PlantImpact * 14.f + PushOff * 16.f) * StrideW;
+		const float WalkHorselink = (Lift * 42.f - PushOff * 18.f + StanceMid * 8.f) * StrideW;
+		const float WalkAnkle = (-Lift * 30.f + PushOff * 14.f - ForeBack * 10.f) * StrideW;
+
+		const float ThighPitch = FMath::Lerp(WalkThigh, PounceThighTarget, PounceA);
+		const float KneePitch = FMath::Lerp(WalkKnee, -14.f, PounceA);
+		const float HorselinkPitch = FMath::Lerp(WalkHorselink, 20.f, PounceA);
+		const float AnklePitch = FMath::Lerp(WalkAnkle, -22.f, PounceA);
 
 		SetBoneDelta(ThighBone, ThighPitch, 0.f, 0.f);
 		SetBoneDelta(KneeBone, KneePitch, 0.f, 0.f);
@@ -623,50 +701,70 @@ void APSRaptorCharacter::ApplySkeletalBonePose(
 		SetBoneDelta(AnkleBone, AnklePitch, 0.f, 0.f);
 	};
 
-	ApplyLegStride(GaitPhaseRad, TEXT("leg-right-thigh_090"), TEXT("leg-right-knee_091"), TEXT("leg-right-horselink_092"), TEXT("leg-right-ankle_093"));
-	ApplyLegStride(GaitPhaseRad + PI, TEXT("leg-left-thigh_0107"), TEXT("leg-left-knee_0108"), TEXT("leg-left-horselink_0109"), TEXT("leg-left-ankle_0110"));
+	ApplyLegStride(GaitRad, 30.f, TEXT("leg-right-thigh_090"), TEXT("leg-right-knee_091"), TEXT("leg-right-horselink_092"), TEXT("leg-right-ankle_093"));
+	ApplyLegStride(GaitRad + PI, 20.f, TEXT("leg-left-thigh_0107"), TEXT("leg-left-knee_0108"), TEXT("leg-left-horselink_0109"), TEXT("leg-left-ankle_0110"));
 
-	// 2. Dynamic 9-bone tail counterbalance sinusoidal wave
+	// 3. Dynamic 9-bone tail counterbalance wave (high fluid wiggle on Patrol, extended straight counterbalance on Chase/Pounce)
 	static const FName TailBones[9] = {
 		TEXT("tail-1_081"), TEXT("tail-2_082"), TEXT("tail-3_083"),
 		TEXT("tail-4_084"), TEXT("tail-5_085"), TEXT("tail-6_086"),
 		TEXT("tail-7_087"), TEXT("tail-8_088"), TEXT("tail-9_089")
 	};
+	const float EffectiveTailAmp = Pose.TailAmpDeg * (1.f - 0.65f * PounceA);
 	for (int32 k = 0; k < 9; ++k)
 	{
-		const float SegPhase = TailWavePhaseRad - static_cast<float>(k) * 0.55f;
-		const float SegWeight = 0.55f + 0.12f * static_cast<float>(k);
-		const float SegYaw = FMath::Sin(SegPhase) * TailAmpDeg * SegWeight;
-		const float SegPitch = FMath::Cos(SegPhase * 0.5f) * (TailAmpDeg * 0.18f) - SpinePitchDeg * 0.08f;
+		const float SegPhase = Pose.TailWavePhaseRad - static_cast<float>(k) * 0.52f;
+		const float SegWeight = 0.50f + 0.12f * static_cast<float>(k);
+		const float SegYaw = FMath::Sin(SegPhase) * EffectiveTailAmp * SegWeight - Pose.TurnBankDeg * (0.14f + 0.03f * static_cast<float>(k));
+		const float SegPitch = FMath::Cos(SegPhase * 0.5f) * (EffectiveTailAmp * 0.16f)
+			- Pose.SpinePitchDeg * 0.07f
+			+ Pose.TailPitchBiasDeg * (0.20f - 0.015f * static_cast<float>(k));
 		SetBoneDelta(TailBones[k], SegPitch, SegYaw, 0.f);
 	}
 
-	// 3. Expressive Spine, Neck, Head & Jaw
-	const float SpineCounterYaw = SinGait * 3.5f * StrideWeight;
-	SetBoneDelta(TEXT("spine-lower_04"), SpinePitchDeg * 0.25f + BreathWave * 0.8f, SpineCounterYaw * 0.4f, 0.f);
-	SetBoneDelta(TEXT("spine-middle-1_05"), SpinePitchDeg * 0.25f + BreathWave * 0.9f, SpineCounterYaw * 0.35f, 0.f);
-	SetBoneDelta(TEXT("spine-middle-2_06"), SpinePitchDeg * 0.25f + BreathWave * 0.7f, SpineCounterYaw * 0.25f, 0.f);
-	SetBoneDelta(TEXT("spine-upper_07"), SpinePitchDeg * 0.25f, 0.f, 0.f);
+	// 4. Expressive Spine, Neck, Head & Jaw (with turn-lead yaw & banking roll)
+	const float SpineCounterYaw = CosGait * 4.0f * StrideW * (1.f - PounceA) + Pose.SpineYawDeg;
+	const float SpineBankRoll = -Pose.TurnBankDeg * 0.12f;
+	SetBoneDelta(TEXT("spine-lower_04"), Pose.SpinePitchDeg * 0.25f + BreathWave * 0.8f, SpineCounterYaw * 0.35f, SpineBankRoll);
+	SetBoneDelta(TEXT("spine-middle-1_05"), Pose.SpinePitchDeg * 0.25f + BreathWave * 0.9f, SpineCounterYaw * 0.30f, SpineBankRoll);
+	SetBoneDelta(TEXT("spine-middle-2_06"), Pose.SpinePitchDeg * 0.25f + BreathWave * 0.7f, SpineCounterYaw * 0.20f, SpineBankRoll);
+	SetBoneDelta(TEXT("spine-upper_07"), Pose.SpinePitchDeg * 0.25f, SpineCounterYaw * 0.15f, SpineBankRoll * 0.5f);
 
-	SetBoneDelta(TEXT("head-neck-lower_011"), NeckPitchDeg * 0.28f, NeckYawDeg * 0.18f, HeadRollDeg * 0.10f);
-	SetBoneDelta(TEXT("head-neck-middle-1_012"), NeckPitchDeg * 0.24f, NeckYawDeg * 0.18f, HeadRollDeg * 0.15f);
-	SetBoneDelta(TEXT("head-neck-middle-2_013"), NeckPitchDeg * 0.20f, NeckYawDeg * 0.16f, HeadRollDeg * 0.20f);
-	SetBoneDelta(TEXT("head-neck-middle-3_014"), NeckPitchDeg * 0.14f, NeckYawDeg * 0.16f, HeadRollDeg * 0.20f);
-	SetBoneDelta(TEXT("head-neck-upper_015"), NeckPitchDeg * 0.14f, NeckYawDeg * 0.32f, HeadRollDeg * 0.35f);
+	SetBoneDelta(TEXT("head-neck-lower_011"), Pose.NeckPitchDeg * 0.28f, Pose.NeckYawDeg * 0.18f, Pose.HeadRollDeg * 0.10f);
+	SetBoneDelta(TEXT("head-neck-middle-1_012"), Pose.NeckPitchDeg * 0.24f, Pose.NeckYawDeg * 0.18f, Pose.HeadRollDeg * 0.15f);
+	SetBoneDelta(TEXT("head-neck-middle-2_013"), Pose.NeckPitchDeg * 0.20f, Pose.NeckYawDeg * 0.16f, Pose.HeadRollDeg * 0.20f);
+	SetBoneDelta(TEXT("head-neck-middle-3_014"), Pose.NeckPitchDeg * 0.14f, Pose.NeckYawDeg * 0.16f, Pose.HeadRollDeg * 0.20f);
+	SetBoneDelta(TEXT("head-neck-upper_015"), Pose.NeckPitchDeg * 0.14f, Pose.NeckYawDeg * 0.32f, Pose.HeadRollDeg * 0.35f);
 
 	// Jaw opens downward (-Pitch around +X axis)
-	SetBoneDelta(TEXT("head-jaw_016"), -FMath::Clamp(JawOpenDeg, 0.f, 52.f), 0.f, 0.f);
+	SetBoneDelta(TEXT("head-jaw_016"), -FMath::Clamp(Pose.JawOpenDeg, 0.f, 52.f), 0.f, 0.f);
 
-	// 4. Predatory forearm sway & reach
-	const float RightArmSwing = -SinGait * 12.f * StrideWeight + ArmReachDeg;
-	const float LeftArmSwing = SinGait * 12.f * StrideWeight + ArmReachDeg;
-	SetBoneDelta(TEXT("arm-right-shoulder-2_039"), RightArmSwing * 0.65f, 0.f, 0.f);
-	SetBoneDelta(TEXT("arm-right-elbow_040"), RightArmSwing * 0.35f - ArmReachDeg * 0.3f, 0.f, 0.f);
-	SetBoneDelta(TEXT("arm-right-wrist_041"), -ArmReachDeg * 0.25f, 0.f, 0.f);
+	// 5. Active Forearms & Claws (restless fidget in Patrol, reaching/swiping/clawing in Chase, outstretched grab in Pounce)
+	const float Swipe = FMath::Clamp(Pose.ArmSwipeIntensity, 0.f, 1.f);
+	const float RightSwipeWave = FMath::Sin(GaitRad + 0.45f);
+	const float LeftSwipeWave = FMath::Sin(GaitRad + PI + 0.45f);
+	const float FidgetRight = FMath::Sin(Pose.ArmFidgetPhase * 1.35f);
+	const float FidgetLeft = FMath::Sin(Pose.ArmFidgetPhase * 1.65f + 1.9f);
 
-	SetBoneDelta(TEXT("arm-left-shoulder-2_061"), LeftArmSwing * 0.65f, 0.f, 0.f);
-	SetBoneDelta(TEXT("arm-left-elbow_062"), LeftArmSwing * 0.35f - ArmReachDeg * 0.3f, 0.f, 0.f);
-	SetBoneDelta(TEXT("arm-left-wrist_063"), -ArmReachDeg * 0.25f, 0.f, 0.f);
+	const float WalkRightShPitch = -CosGait * 16.f * StrideW + Pose.ArmReachDeg + FMath::Max(0.f, RightSwipeWave) * 24.f * Swipe + FidgetRight * 4.5f;
+	const float WalkRightShYaw = (-6.f + RightSwipeWave * 15.f) * Swipe + FidgetRight * 3.f;
+	const float WalkRightElbPitch = (-10.f + RightSwipeWave * 22.f) * Swipe - Pose.ArmReachDeg * 0.22f + FidgetRight * 5.f;
+	const float WalkRightWrPitch = (-14.f - FMath::Max(0.f, RightSwipeWave) * 24.f) * (0.35f + 0.65f * Swipe) + FidgetRight * 8.f;
+	const float WalkRightWrRoll = RightSwipeWave * 18.f * Swipe;
+
+	const float WalkLeftShPitch = CosGait * 16.f * StrideW + Pose.ArmReachDeg + FMath::Max(0.f, LeftSwipeWave) * 24.f * Swipe + FidgetLeft * 4.5f;
+	const float WalkLeftShYaw = (6.f - LeftSwipeWave * 15.f) * Swipe - FidgetLeft * 3.f;
+	const float WalkLeftElbPitch = (-10.f + LeftSwipeWave * 22.f) * Swipe - Pose.ArmReachDeg * 0.22f + FidgetLeft * 5.f;
+	const float WalkLeftWrPitch = (-14.f - FMath::Max(0.f, LeftSwipeWave) * 24.f) * (0.35f + 0.65f * Swipe) + FidgetLeft * 8.f;
+	const float WalkLeftWrRoll = -LeftSwipeWave * 18.f * Swipe;
+
+	SetBoneDelta(TEXT("arm-right-shoulder-2_039"), FMath::Lerp(WalkRightShPitch, 48.f, PounceA), FMath::Lerp(WalkRightShYaw, -14.f, PounceA), 0.f);
+	SetBoneDelta(TEXT("arm-right-elbow_040"), FMath::Lerp(WalkRightElbPitch, 22.f, PounceA), 0.f, 0.f);
+	SetBoneDelta(TEXT("arm-right-wrist_041"), FMath::Lerp(WalkRightWrPitch, -30.f, PounceA), 0.f, FMath::Lerp(WalkRightWrRoll, -12.f, PounceA));
+
+	SetBoneDelta(TEXT("arm-left-shoulder-2_061"), FMath::Lerp(WalkLeftShPitch, 46.f, PounceA), FMath::Lerp(WalkLeftShYaw, 14.f, PounceA), 0.f);
+	SetBoneDelta(TEXT("arm-left-elbow_062"), FMath::Lerp(WalkLeftElbPitch, 20.f, PounceA), 0.f, 0.f);
+	SetBoneDelta(TEXT("arm-left-wrist_063"), FMath::Lerp(WalkLeftWrPitch, -30.f, PounceA), 0.f, FMath::Lerp(WalkLeftWrRoll, 12.f, PounceA));
 
 	// Single parent-to-child FK pass applying CS delta rotations cleanly on top of RefPose
 	TArray<FTransform> CurrentCS;
@@ -716,180 +814,347 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 		return;
 	}
 
+	const float PhaseRad = GaitPhase * 2.f * PI;
+	const float PelvisBounceZ = -FMath::Sin(2.f * PhaseRad + 0.5f) * 3.0f;
+	const float LateralShiftY = FMath::Sin(PhaseRad) * 3.5f;
+
 	if (IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 105.f;
-		IndoraptorPivot->SetRelativeLocation(FVector(10.f, 0.f, -CapsuleHalfHeight - 6.f));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-8.f, 0.f, 3.f));
+		// Keep planted foot squarely grounded on the concrete (no floating or floor-clipping)
+		IndoraptorPivot->SetRelativeLocation(FVector(8.f, LateralShiftY, -CapsuleHalfHeight + PelvisBounceZ));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-7.f, 0.f, 4.f));
 	}
 
-	const float PhaseRad = GaitPhase * 2.f * PI;
-	ApplySkeletalBonePose(
-		PhaseRad,
-		1.15f,                    // Bold bipedal stride: high knee lift + planted rear leg
-		13.5f,                    // Dynamic sinuous tail counterbalance wave
-		PhaseRad + 0.6f,          // Tail phase synced to stride
-		-10.f,                    // Forward predatory spine lean
-		-6.f,                     // Focused low neck lunge
-		8.f,                      // Subtle stalking head turn
-		-6.f,                     // Predatory tilt
-		bOpenJaw ? 38.f : 4.f,    // Wide-open fangs & jaw
-		18.f);                    // Forward claw reach
+	FPSRaptorBonePoseParams Pose;
+	Pose.GaitPhaseRad = PhaseRad;
+	Pose.StrideWeight = 1.18f;                // Grounded planted right foot + high lifted swinging left knee/claws
+	Pose.TurnBankDeg = 5.f;                   // Dynamic predatory lean
+	Pose.TailAmpDeg = 10.5f;                  // Extended sinuous tail counterbalance
+	Pose.TailWavePhaseRad = PhaseRad + 0.55f;
+	Pose.TailPitchBiasDeg = 2.f;
+	Pose.SpinePitchDeg = -11.f;               // Aggressive forward chase lean
+	Pose.SpineYawDeg = 4.f;
+	Pose.NeckPitchDeg = -5.f;                 // Focused lunging neck
+	Pose.NeckYawDeg = 7.f;
+	Pose.HeadRollDeg = -5.f;
+	Pose.JawOpenDeg = bOpenJaw ? 42.f : 4.f;  // Wide-open roaring jaw
+	Pose.ArmReachDeg = 24.f;                  // Active reaching/swiping forearms & claws
+	Pose.ArmSwipeIntensity = 1.0f;
+	Pose.ArmFidgetPhase = 0.f;
+	Pose.PounceAlpha = 0.f;
+
+	ApplySkeletalBonePose(Pose);
 }
 
 void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 {
 	const float Speed2D = GetVelocity().Size2D();
 	const EPSRaptorState State = GetCurrentState();
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	const bool bAirborne = (MoveComp && MoveComp->IsFalling()) || bIsPouncing;
 	IdleBreathTime += DeltaTime * 2.2f;
 
-	if (Speed2D > 20.f && !IsFlinching())
+	// Compute smooth Actor yaw angular velocity for dynamic chase/sprint turn banking
+	const float CurrentYaw = GetActorRotation().Yaw;
+	if (!bHasPrevActorYaw)
 	{
-		GaitCycleTime += DeltaTime * FMath::Clamp(Speed2D / 90.f, 2.5f, 11.f);
+		PrevActorYaw = CurrentYaw;
+		bHasPrevActorYaw = true;
+	}
+	const float DeltaYaw = FMath::FindDeltaAngleDegrees(PrevActorYaw, CurrentYaw);
+	PrevActorYaw = CurrentYaw;
+	const float RawYawRate = (DeltaTime > KINDA_SMALL_NUMBER) ? FMath::Clamp(DeltaYaw / DeltaTime, -240.f, 240.f) : 0.f;
+	SmoothedYawRate = FMath::FInterpTo(SmoothedYawRate, RawYawRate, DeltaTime, 8.f);
+
+	// Advance gait cycle and detect exact foot-plant crossings at 0.0 (Right) and PI (Left)
+	if (Speed2D > 20.f && !IsFlinching() && !bAirborne)
+	{
+		const float PrevGait = GaitCycleTime;
+		const float GaitFreq = (State == EPSRaptorState::Chase)
+			? FMath::Clamp(Speed2D / 76.f, 5.0f, 11.5f)
+			: FMath::Clamp(Speed2D / 92.f, 2.6f, 7.5f);
+		GaitCycleTime += DeltaTime * GaitFreq;
+
+		const int32 PrevHalf = FMath::FloorToInt(PrevGait / PI);
+		const int32 NewHalf = FMath::FloorToInt(GaitCycleTime / PI);
+		if (NewHalf > PrevHalf)
+		{
+			const bool bIsRightFoot = ((NewHalf & 1) == 0);
+			OnFootPlant(bIsRightFoot);
+		}
+	}
+
+	// Organic Patrol head/neck wandering & occasional posture shifts (stalking crouch vs upright bipedal scan/sniff)
+	if (State == EPSRaptorState::Patrol && !IsFlinching() && !bCaptureTriggered)
+	{
+		PatrolLookTimer -= DeltaTime;
+		if (PatrolLookTimer <= 0.f)
+		{
+			PatrolLookTimer = FMath::FRandRange(1.6f, 3.6f);
+			PatrolLookTargetYaw = FMath::FRandRange(-32.f, 32.f);
+			PatrolLookTargetPitch = FMath::FRandRange(-8.f, 16.f);
+			PatrolLookTargetRoll = FMath::FRandRange(-10.f, 10.f);
+		}
+
+		PatrolPostureTimer -= DeltaTime;
+		if (PatrolPostureTimer <= 0.f)
+		{
+			if (PatrolPostureMode == 0)
+			{
+				const float Roll = FMath::FRand();
+				PatrolPostureMode = (Roll < 0.32f) ? 1 : ((Roll < 0.60f) ? 2 : 0);
+				PatrolPostureTimer = (PatrolPostureMode == 0) ? FMath::FRandRange(5.0f, 9.0f) : FMath::FRandRange(2.4f, 4.4f);
+			}
+			else
+			{
+				PatrolPostureMode = 0;
+				PatrolPostureTimer = FMath::FRandRange(6.0f, 11.0f);
+			}
+		}
+	}
+	else
+	{
+		PatrolPostureMode = 0;
 	}
 
 	if (bHasIndoraptorMesh && IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 105.f;
-		const bool bMoving = (Speed2D > 20.f && !IsFlinching() && !bCaptureTriggered);
+		const bool bMoving = (Speed2D > 20.f && !IsFlinching() && !bCaptureTriggered && !bAirborne);
 		const bool bChasing = (State == EPSRaptorState::Chase);
 
 		const float TargetStrideWeight = bMoving
-			? FMath::Clamp(Speed2D / (bChasing ? 520.f : 320.f), 0.45f, bChasing ? 1.15f : 0.85f)
+			? FMath::Clamp(Speed2D / (bChasing ? 500.f : 310.f), 0.45f, bChasing ? 1.22f : 0.90f)
 			: 0.f;
 		CurrentStrideWeight = FMath::FInterpTo(CurrentStrideWeight, TargetStrideWeight, DeltaTime, 8.f);
 
-		const float TailFreq = bChasing ? 6.5f : (bMoving ? 3.4f : 1.6f);
+		const float TargetPounceAlpha = bAirborne ? 1.f : 0.f;
+		CurrentPounceAlpha = FMath::FInterpTo(CurrentPounceAlpha, TargetPounceAlpha, DeltaTime, bAirborne ? 14.f : 10.f);
+
+		const float TailFreq = bChasing ? 6.8f : (bMoving ? 3.8f : 1.9f);
 		TailWaveTime += DeltaTime * TailFreq;
 
+		// Dynamic body banking into left/right turns during Chase/Sprint (and lighter banking when trotting)
+		const float BankScale = bChasing ? 0.090f : (bMoving ? 0.032f : 0.f);
+		const float TurnBankDeg = FMath::Clamp(SmoothedYawRate * BankScale, -18.f, 18.f);
+		const float TurnLeadYaw = bMoving ? FMath::Clamp(SmoothedYawRate * (bChasing ? 0.075f : 0.04f), -16.f, 16.f) : 0.f;
+
 		float DesiredCrouch = 0.f;
-		float DesiredPitch = FMath::Sin(IdleBreathTime) * 1.2f;
-		float DesiredRoll = 0.f;
+		float DesiredPitch = FMath::Sin(IdleBreathTime) * 1.1f;
+		float DesiredRoll = TurnBankDeg;
 		float DesiredYaw = 0.f;
 		float DesiredLungeX = 0.f;
 
 		float DesiredSpinePitch = 0.f;
+		float DesiredSpineYaw = TurnLeadYaw * 0.45f;
 		float DesiredNeckPitch = 0.f;
-		float DesiredNeckYaw = TargetHeadYaw;
+		float DesiredNeckYaw = TargetHeadYaw + TurnLeadYaw * 0.55f;
 		float DesiredHeadRoll = TargetHeadRoll;
-		float DesiredJawOpen = 3.f + FMath::Max(0.f, FMath::Sin(IdleBreathTime)) * 2.f;
+		float DesiredJawOpen = 3.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime)) * 2.2f;
 		float DesiredArmReach = 0.f;
-		float TailAmpDeg = bMoving ? 10.5f : 5.5f;
+		float DesiredArmSwipe = 0.f;
+		float DesiredTailPitchBias = 4.f;
+		float TailAmpDeg = bMoving ? 11.5f : 6.5f;
 
 		if (bCaptureTriggered)
 		{
-			// Ferocious forward lunge & wide-open bite on capture
 			DesiredPitch = -14.f;
 			DesiredLungeX = 26.f;
 			DesiredCrouch = -8.f;
 			DesiredSpinePitch = -14.f;
 			DesiredNeckPitch = -10.f;
-			DesiredJawOpen = 44.f;
-			DesiredArmReach = 28.f;
-			TailAmpDeg = 14.f;
+			DesiredJawOpen = 46.f;
+			DesiredArmReach = 32.f;
+			DesiredArmSwipe = 1.0f;
+			DesiredTailPitchBias = 2.f;
+			TailAmpDeg = 13.f;
 		}
 		else if (IsFlinching())
 		{
-			// Recoil backward & shake head away from flare glare
 			DesiredPitch = 10.f;
 			DesiredSpinePitch = 14.f;
 			DesiredNeckPitch = 20.f;
 			DesiredNeckYaw = FMath::Sin(FlinchRemainingTime * 22.f) * 26.f;
 			DesiredHeadRoll = -22.f;
-			DesiredJawOpen = 28.f;
+			DesiredJawOpen = 30.f;
+			DesiredArmReach = -8.f;
 			TailAmpDeg = 15.f;
+		}
+		else if (bAirborne)
+		{
+			// Full airborne predatory pounce lunge pose
+			DesiredPitch = -12.f;
+			DesiredLungeX = 16.f;
+			DesiredSpinePitch = -14.f;
+			DesiredNeckPitch = -8.f;
+			DesiredJawOpen = 46.f;
+			DesiredArmReach = 38.f;
+			DesiredArmSwipe = 0.85f;
+			DesiredTailPitchBias = 4.f;
+			TailAmpDeg = 5.0f;
 		}
 		else if (bIsChaseTelegraphing)
 		{
-			// Coiled 0.75s crouch-windup with wide-open shriek before sprinting lunge
 			DesiredCrouch = -18.f;
 			DesiredPitch = -10.f;
 			DesiredSpinePitch = -16.f;
 			DesiredNeckPitch = -14.f;
-			DesiredJawOpen = 36.f;
-			DesiredArmReach = 22.f;
+			DesiredJawOpen = 38.f;
+			DesiredArmReach = 24.f;
+			DesiredArmSwipe = 0.45f;
+			DesiredTailPitchBias = -2.f;
 			TailAmpDeg = 13.f;
 		}
 		else if (bChasing)
 		{
-			// Low, aggressive forward sprint lean with open-jaw shriek/pant & stiffer tail counterbalance
-			DesiredPitch = -7.f + (bMoving ? FMath::Cos(GaitCycleTime * 2.f) * 2.2f : 0.f);
-			DesiredCrouch = -6.f;
-			DesiredSpinePitch = -12.f;
+			// Aggressive sprint: banked turns, straight counterbalance tail, active reaching/swiping forearms
+			DesiredPitch = -8.f + (bMoving ? -FMath::Sin(2.f * GaitCycleTime + 0.5f) * 2.4f : 0.f);
+			DesiredCrouch = -5.f;
+			DesiredSpinePitch = -13.f;
 			DesiredNeckPitch = -6.f;
-			DesiredJawOpen = 26.f + FMath::Sin(IdleBreathTime * 3.5f) * 6.f;
-			DesiredArmReach = 16.f;
-			TailAmpDeg = 8.5f;
+			DesiredJawOpen = 28.f + FMath::Sin(IdleBreathTime * 3.8f) * 7.f;
+			DesiredArmReach = 22.f;
+			DesiredArmSwipe = 1.0f;
+			DesiredTailPitchBias = -2.f;
+			TailAmpDeg = 5.5f;
 		}
 		else if (State == EPSRaptorState::StalkAmbush)
 		{
-			DesiredPitch = -4.f;
-			DesiredCrouch = -10.f;
-			DesiredSpinePitch = -10.f;
-			DesiredNeckPitch = -5.f;
-			DesiredJawOpen = 8.f;
-			DesiredArmReach = 10.f;
-			TailAmpDeg = 9.5f;
+			DesiredPitch = -5.f;
+			DesiredCrouch = -12.f;
+			DesiredSpinePitch = -12.f;
+			DesiredNeckPitch = -6.f;
+			DesiredJawOpen = 9.f;
+			DesiredArmReach = 12.f;
+			DesiredArmSwipe = 0.25f;
+			DesiredTailPitchBias = 2.f;
+			TailAmpDeg = 9.0f;
 		}
 		else if (State == EPSRaptorState::SuspiciousLockOn)
 		{
-			// Eerie predator head-tilt curiosity pose
-			DesiredPitch = -2.f + FMath::Sin(IdleBreathTime * 1.3f) * 1.0f;
-			DesiredSpinePitch = -4.f;
-			DesiredNeckPitch = 4.f;
-			DesiredHeadRoll = TargetHeadRoll;
-			DesiredJawOpen = 7.f;
+			// Distinct curious head tilt (22-30 deg), neck craning forward, slightly parted jaw
+			DesiredPitch = -3.f + FMath::Sin(IdleBreathTime * 1.3f) * 1.0f;
+			DesiredSpinePitch = -6.f;
+			DesiredNeckPitch = -7.f;
+			DesiredHeadRoll = FMath::IsNearlyZero(TargetHeadRoll) ? (SuspiciousTiltSign * 26.f) : TargetHeadRoll;
+			DesiredJawOpen = 11.f + FMath::Sin(IdleBreathTime * 2.5f) * 2.f;
+			DesiredArmReach = 6.f;
+			DesiredTailPitchBias = 5.f;
 			TailAmpDeg = 7.5f;
 		}
 		else if (State == EPSRaptorState::Investigate || State == EPSRaptorState::Search)
 		{
-			DesiredPitch = -2.f;
-			DesiredSpinePitch = -3.f;
-			DesiredNeckYaw = TargetHeadYaw;
-			DesiredJawOpen = 6.f;
+			// Curious head tilt + forward craning neck + parted jaw while scanning
+			DesiredPitch = -3.f;
+			DesiredSpinePitch = -6.f;
+			DesiredNeckPitch = -6.f;
+			DesiredNeckYaw = TargetHeadYaw + TurnLeadYaw * 0.4f;
+			DesiredHeadRoll = FMath::IsNearlyZero(TargetHeadRoll)
+				? (FMath::Sin(IdleBreathTime * 0.65f) * 22.f)
+				: TargetHeadRoll;
+			DesiredJawOpen = 10.f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 2.f)) * 2.5f;
+			DesiredArmReach = 5.f;
+			DesiredTailPitchBias = 5.f;
 			TailAmpDeg = 11.5f;
+		}
+		else // Patrol: natural wandering head/neck, high wiggling tail, occasional low crouch or upright scan/sniff
+		{
+			const bool bAIHasExplicitHeadYaw = !FMath::IsNearlyZero(TargetHeadYaw, 0.5f);
+			const bool bAIHasExplicitHeadRoll = !FMath::IsNearlyZero(TargetHeadRoll, 0.5f);
+			DesiredNeckYaw = (bAIHasExplicitHeadYaw ? TargetHeadYaw : PatrolLookTargetYaw) + TurnLeadYaw * 0.4f;
+			DesiredHeadRoll = bAIHasExplicitHeadRoll ? TargetHeadRoll : PatrolLookTargetRoll;
+			DesiredNeckPitch = PatrolLookTargetPitch;
+			DesiredTailPitchBias = 8.f;
+			TailAmpDeg = bMoving ? 13.5f : 8.5f;
+
+			if (PatrolPostureMode == 1)
+			{
+				// Brief low stalking crouch
+				DesiredCrouch = -13.f;
+				DesiredPitch = -5.f;
+				DesiredSpinePitch = -13.f;
+				DesiredNeckPitch = -6.f;
+				DesiredArmReach = 10.f;
+				DesiredTailPitchBias = 3.f;
+			}
+			else if (PatrolPostureMode == 2)
+			{
+				// Brief upright bipedal scan/sniff posture
+				DesiredCrouch = 2.f;
+				DesiredPitch = 5.f;
+				DesiredSpinePitch = 12.f;
+				DesiredNeckPitch = 11.f + FMath::Sin(IdleBreathTime * 4.2f) * 3.5f;
+				DesiredJawOpen = 6.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 4.2f)) * 3.f;
+				DesiredTailPitchBias = -4.f;
+			}
+		}
+
+		// Brief jaw-part pulse whenever an ambient hiss/snarl fires
+		if (VocalJawPulseTimer > 0.f)
+		{
+			DesiredJawOpen = FMath::Max(DesiredJawOpen, 18.f * FMath::Clamp(VocalJawPulseTimer / 0.75f, 0.f, 1.f));
 		}
 
 		if (bMoving)
 		{
-			const float StrideRollAmp = bChasing ? 3.5f : 2.2f;
-			const float StrideYawAmp = bChasing ? 2.5f : 1.5f;
+			const float StrideRollAmp = bChasing ? 3.2f : 2.0f;
+			const float StrideYawAmp = bChasing ? 2.4f : 1.4f;
 			DesiredRoll += FMath::Sin(GaitCycleTime) * StrideRollAmp;
-			DesiredYaw += FMath::Sin(GaitCycleTime) * StrideYawAmp;
+			DesiredYaw += FMath::Cos(GaitCycleTime) * StrideYawAmp;
 		}
 
-		CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouch, DeltaTime, 9.f);
-		CurrentBodyPitch = FMath::FInterpTo(CurrentBodyPitch, DesiredPitch, DeltaTime, 9.f);
+		CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouch, DeltaTime, 8.f);
+		CurrentBodyPitch = FMath::FInterpTo(CurrentBodyPitch, DesiredPitch, DeltaTime, 8.f);
 		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 7.f);
 		CurrentBodyYaw = FMath::FInterpTo(CurrentBodyYaw, DesiredYaw, DeltaTime, 7.f);
+		CurrentSpinePitch = FMath::FInterpTo(CurrentSpinePitch, DesiredSpinePitch, DeltaTime, 7.f);
+		CurrentSpineYaw = FMath::FInterpTo(CurrentSpineYaw, DesiredSpineYaw, DeltaTime, 7.f);
 		CurrentLungeOffset = FMath::FInterpTo(CurrentLungeOffset, DesiredLungeX, DeltaTime, 12.f);
-		CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredHeadRoll, DeltaTime, 7.f);
-		CurrentHeadYaw = FMath::FInterpTo(CurrentHeadYaw, DesiredNeckYaw, DeltaTime, 7.f);
-		CurrentHeadPitch = FMath::FInterpTo(CurrentHeadPitch, DesiredNeckPitch, DeltaTime, 9.f);
+		CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredHeadRoll, DeltaTime, 6.f);
+		CurrentHeadYaw = FMath::FInterpTo(CurrentHeadYaw, DesiredNeckYaw, DeltaTime, 6.f);
+		CurrentHeadPitch = FMath::FInterpTo(CurrentHeadPitch, DesiredNeckPitch, DeltaTime, 7.f);
 		CurrentJawOpen = FMath::FInterpTo(CurrentJawOpen, DesiredJawOpen, DeltaTime, 11.f);
+		CurrentArmReach = FMath::FInterpTo(CurrentArmReach, DesiredArmReach, DeltaTime, 9.f);
+		CurrentArmSwipe = FMath::FInterpTo(CurrentArmSwipe, DesiredArmSwipe, DeltaTime, 9.f);
+		CurrentTailPitchBias = FMath::FInterpTo(CurrentTailPitchBias, DesiredTailPitchBias, DeltaTime, 5.f);
 
-		const float BobAmp = bChasing ? 7.5f : 3.8f;
-		const float BobZ = bMoving ? FMath::Abs(FMath::Sin(GaitCycleTime)) * BobAmp : FMath::Sin(IdleBreathTime) * 1.0f;
-		const float SwayY = bMoving ? FMath::Sin(GaitCycleTime) * (bChasing ? 4.0f : 2.2f) : 0.f;
+		// True vertical pelvis bounce synced to foot strikes: -sin(2 * GaitCycle + 0.5) dips on plant, rises on push-off
+		const float BounceAmp = bChasing ? 6.5f : 3.4f;
+		const float PelvisBounceZ = bMoving
+			? (-FMath::Sin(2.f * GaitCycleTime + 0.5f) * BounceAmp)
+			: (FMath::Sin(IdleBreathTime) * 0.9f);
+		// Lateral hip shift over the planted leg (+Y Right during Right stance Sin > 0, -Y Left during Left stance Sin < 0)
+		const float LateralShiftY = bMoving
+			? (FMath::Sin(GaitCycleTime) * (bChasing ? 4.8f : 2.8f))
+			: 0.f;
 		const float RamKickX = (DoorRamPulseTimer > 0.f) ? FMath::Sin(DoorRamPulseTimer * 25.f) * 14.f : 0.f;
 
 		IndoraptorPivot->SetRelativeLocation(FVector(
 			RamKickX + CurrentLungeOffset,
-			SwayY,
-			-CapsuleHalfHeight + BobZ + CurrentCrouchOffset));
+			LateralShiftY,
+			-CapsuleHalfHeight + PelvisBounceZ + CurrentCrouchOffset));
 		IndoraptorPivot->SetRelativeRotation(FRotator(CurrentBodyPitch, CurrentBodyYaw, CurrentBodyRoll));
 
-		ApplySkeletalBonePose(
-			GaitCycleTime,
-			CurrentStrideWeight,
-			TailAmpDeg,
-			TailWaveTime,
-			DesiredSpinePitch,
-			CurrentHeadPitch,
-			CurrentHeadYaw,
-			CurrentHeadRoll,
-			CurrentJawOpen,
-			DesiredArmReach);
+		FPSRaptorBonePoseParams Pose;
+		Pose.GaitPhaseRad = GaitCycleTime;
+		Pose.StrideWeight = CurrentStrideWeight;
+		Pose.TurnBankDeg = TurnBankDeg;
+		Pose.TailAmpDeg = TailAmpDeg;
+		Pose.TailWavePhaseRad = TailWaveTime;
+		Pose.TailPitchBiasDeg = CurrentTailPitchBias;
+		Pose.SpinePitchDeg = CurrentSpinePitch;
+		Pose.SpineYawDeg = CurrentSpineYaw;
+		Pose.NeckPitchDeg = CurrentHeadPitch;
+		Pose.NeckYawDeg = CurrentHeadYaw;
+		Pose.HeadRollDeg = CurrentHeadRoll;
+		Pose.JawOpenDeg = CurrentJawOpen;
+		Pose.ArmReachDeg = CurrentArmReach;
+		Pose.ArmSwipeIntensity = CurrentArmSwipe;
+		Pose.ArmFidgetPhase = IdleBreathTime;
+		Pose.PounceAlpha = CurrentPounceAlpha;
+
+		ApplySkeletalBonePose(Pose);
 		return;
 	}
 
@@ -1052,6 +1317,46 @@ void APSRaptorCharacter::TriggerFlareFlinch(FVector FlareLocation)
 	}
 }
 
+bool APSRaptorCharacter::TriggerPounceLunge(const FVector& TargetLocation)
+{
+	if (bCaptureTriggered || IsFlinching() || bIsChaseTelegraphing)
+	{
+		return false;
+	}
+
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp || MoveComp->IsFalling())
+	{
+		return false;
+	}
+
+	const UWorld* World = GetWorld();
+	const float Now = World ? World->GetTimeSeconds() : 0.f;
+	if (Now - LastPounceTime < PounceCooldown)
+	{
+		return false;
+	}
+
+	FVector Dir = (TargetLocation - GetActorLocation()).GetSafeNormal2D();
+	if (Dir.IsNearlyZero())
+	{
+		Dir = GetActorForwardVector().GetSafeNormal2D();
+	}
+
+	SetActorRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+	LaunchCharacter(Dir * 680.f + FVector(0.f, 0.f, 340.f), true, true);
+
+	LastPounceTime = Now;
+	bIsPouncing = true;
+	PounceAirTime = 0.f;
+
+	const TCHAR* RoarPath = FMath::RandBool() ? PSAudioPaths::SFX_Raptor_ChaseRoar_A : PSAudioPaths::SFX_Raptor_ChaseRoar_B;
+	UPSAudioHelper::PlaySpatialSound(this, RoarPath, GetHeadAudioLocation(), 1.1f, FMath::FRandRange(0.96f, 1.06f));
+
+	UE_LOG(LogTemp, Log, TEXT("[Raptor] *POUNCE LUNGE* toward %s"), *TargetLocation.ToCompactString());
+	return true;
+}
+
 EPSRaptorState APSRaptorCharacter::GetCurrentState() const
 {
 	if (const APSRaptorAIController* AI = Cast<APSRaptorAIController>(GetController()))
@@ -1164,7 +1469,8 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 	// Visual & audio cue feedback (EyeGlowLight stays permanently disabled to prevent mouth-light artifact)
 	if (NewState == EPSRaptorState::SuspiciousLockOn)
 	{
-		TargetHeadRoll = 28.f;
+		SuspiciousTiltSign = FMath::RandBool() ? 1.f : -1.f;
+		TargetHeadRoll = SuspiciousTiltSign * FMath::FRandRange(22.f, 30.f);
 		if (EyeMat)
 		{
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
@@ -1176,9 +1482,9 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 		}
 		else if (OldState != NewState)
 		{
-			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_LockOnHiss, GetHeadAudioLocation(), 1.0f, FMath::FRandRange(0.95f, 1.05f));
+			UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_CuriousClick, GetHeadAudioLocation(), 1.0f, FMath::FRandRange(0.95f, 1.06f));
 		}
-		UE_LOG(LogTemp, Log, TEXT("[Raptor] *HISS* -> SuspiciousLockOn"));
+		UE_LOG(LogTemp, Log, TEXT("[Raptor] *CURIOUS CLICK* -> SuspiciousLockOn (tilt=%.1f deg)"), TargetHeadRoll);
 	}
 	else if (NewState == EPSRaptorState::Chase)
 	{
@@ -1197,10 +1503,11 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			}
 			else
 			{
-				UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_ChaseShriek, GetHeadAudioLocation(), 1.15f, FMath::FRandRange(0.96f, 1.04f));
+				const TCHAR* RoarPath = FMath::RandBool() ? PSAudioPaths::SFX_Raptor_ChaseRoar_A : PSAudioPaths::SFX_Raptor_ChaseRoar_B;
+				UPSAudioHelper::PlaySpatialSound(this, RoarPath, GetHeadAudioLocation(), 1.15f, FMath::FRandRange(0.95f, 1.05f));
 			}
 		}
-		UE_LOG(LogTemp, Log, TEXT("[Raptor] *SCREECH* -> Chase!"));
+		UE_LOG(LogTemp, Log, TEXT("[Raptor] *CHASE ROAR* -> Chase!"));
 	}
 	else
 	{

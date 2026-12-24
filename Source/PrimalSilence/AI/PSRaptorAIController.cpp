@@ -3,7 +3,10 @@
 #include "AI/PSEQSHelper.h"
 #include "AI/PSPatrolWaypoint.h"
 #include "AI/PSRaptorCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "Core/PSGameMode.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerStart.h"
 #include "Interactables/PSHidingSpot.h"
 #include "Interactables/PSSlamDoor.h"
 #include "Kismet/GameplayStatics.h"
@@ -54,14 +57,36 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	RunElapsedTime = 0.f;
 	bZone1GraceBroken = false;
 	ChaseTelegraphTimer = 0.f;
+	PounceDecisionCooldown = 0.f;
+	bHasAppliedRandomSafeSpawn = false;
+	bIsPatrolPausing = false;
+	PatrolPauseTimer = 0.f;
+	PatrolIdleRetryTimer = 0.f;
+	CurrentWaypointIndex = INDEX_NONE;
+	RecentWaypointIndices.Reset();
 
 	CachePatrolWaypoints();
+	RelocateToRandomSafeSpawn();
 	TransitionToState(EPSRaptorState::Patrol);
 }
 
 bool APSRaptorAIController::IsZone1AntiCampActive() const
 {
 	return !bZone1GraceBroken && RunElapsedTime < Zone1GraceDuration;
+}
+
+bool APSRaptorAIController::IsWaypointInZone1OrAirlock(const APSPatrolWaypoint* Waypoint) const
+{
+	if (!Waypoint)
+	{
+		return true;
+	}
+
+	static const FName Zone1Name(TEXT("Zone1"));
+	static const FName AirlockName(TEXT("Airlock"));
+	return Waypoint->ZoneName == Zone1Name ||
+	       Waypoint->ZoneName == AirlockName ||
+	       Waypoint->GetActorLocation().X < Zone1MaxX;
 }
 
 bool APSRaptorAIController::IsWaypointRestrictedByAntiCamp(const APSPatrolWaypoint* Waypoint) const
@@ -71,11 +96,7 @@ bool APSRaptorAIController::IsWaypointRestrictedByAntiCamp(const APSPatrolWaypoi
 		return false;
 	}
 
-	static const FName Zone1Name(TEXT("Zone1"));
-	static const FName AirlockName(TEXT("Airlock"));
-	return Waypoint->ZoneName == Zone1Name ||
-	       Waypoint->ZoneName == AirlockName ||
-	       Waypoint->GetActorLocation().X < Zone1MaxX;
+	return IsWaypointInZone1OrAirlock(Waypoint);
 }
 
 void APSRaptorAIController::CachePatrolWaypoints()
@@ -97,32 +118,116 @@ void APSRaptorAIController::CachePatrolWaypoints()
 	{
 		return A.WaypointIndex < B.WaypointIndex;
 	});
+}
 
-	// Start from the closest allowed waypoint to our spawn position.
-	if (PatrolWaypoints.Num() > 0 && GetPawn())
+void APSRaptorAIController::RelocateToRandomSafeSpawn()
+{
+	APawn* MyPawn = GetPawn();
+	if (bHasAppliedRandomSafeSpawn || !MyPawn || PatrolWaypoints.Num() == 0)
 	{
-		const FVector MyLoc = GetPawn()->GetActorLocation();
-		float BestAllowedDistSq = FLT_MAX;
-		int32 BestAllowedIdx = INDEX_NONE;
-		float BestAnyDistSq = FLT_MAX;
-		int32 BestAnyIdx = 0;
+		return;
+	}
 
-		for (int32 i = 0; i < PatrolWaypoints.Num(); ++i)
+	// Locate player spawn reference (APlayerStart preferred, fallback to PlayerPawn, then Zone 1 default).
+	FVector PlayerSpawnLoc(420.f, 3700.f, 100.f);
+	if (const AActor* PlayerStart = UGameplayStatics::GetActorOfClass(GetWorld(), APlayerStart::StaticClass()))
+	{
+		PlayerSpawnLoc = PlayerStart->GetActorLocation();
+	}
+	else if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0))
+	{
+		PlayerSpawnLoc = PlayerPawn->GetActorLocation();
+	}
+
+	TArray<int32> SafeCandidates;
+	TArray<int32> FallbackNonZone1Candidates;
+
+	for (int32 i = 0; i < PatrolWaypoints.Num(); ++i)
+	{
+		const APSPatrolWaypoint* WP = PatrolWaypoints[i];
+		if (!WP || IsWaypointInZone1OrAirlock(WP))
 		{
-			const float DistSq = FVector::DistSquared(MyLoc, PatrolWaypoints[i]->GetActorLocation());
-			if (DistSq < BestAnyDistSq)
-			{
-				BestAnyDistSq = DistSq;
-				BestAnyIdx = i;
-			}
-			if (!IsWaypointRestrictedByAntiCamp(PatrolWaypoints[i]) && DistSq < BestAllowedDistSq)
-			{
-				BestAllowedDistSq = DistSq;
-				BestAllowedIdx = i;
-			}
+			continue;
 		}
 
-		CurrentWaypointIndex = (BestAllowedIdx != INDEX_NONE) ? BestAllowedIdx : BestAnyIdx;
+		FallbackNonZone1Candidates.Add(i);
+
+		const float DistFromPlayerStart = FVector::Dist2D(WP->GetActorLocation(), PlayerSpawnLoc);
+		if (DistFromPlayerStart >= SafeSpawnMinDistFromPlayer)
+		{
+			SafeCandidates.Add(i);
+		}
+	}
+
+	const TArray<int32>& Pool = (SafeCandidates.Num() > 0) ? SafeCandidates : FallbackNonZone1Candidates;
+	if (Pool.Num() == 0)
+	{
+		return;
+	}
+
+	const int32 ChosenIdx = Pool[FMath::RandRange(0, Pool.Num() - 1)];
+	const APSPatrolWaypoint* ChosenWP = PatrolWaypoints[ChosenIdx];
+	if (!ChosenWP)
+	{
+		return;
+	}
+
+	FVector TargetLoc = ChosenWP->GetActorLocation();
+
+	// Resolve exact floor Z via downward line trace so the Indoraptor stands cleanly on ground + capsule half-height.
+	float GroundZ = 0.f;
+	if (UWorld* World = GetWorld())
+	{
+		FHitResult GroundHit;
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RaptorSafeSpawnGroundTrace), false, MyPawn);
+		const FVector TraceStart(TargetLoc.X, TargetLoc.Y, TargetLoc.Z + 200.f);
+		const FVector TraceEnd(TargetLoc.X, TargetLoc.Y, TargetLoc.Z - 300.f);
+		if (World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, QueryParams))
+		{
+			GroundZ = GroundHit.ImpactPoint.Z;
+		}
+	}
+
+	float CapsuleHalfHeight = 88.f;
+	if (const ACharacter* RaptorChar = Cast<ACharacter>(MyPawn))
+	{
+		if (const UCapsuleComponent* Capsule = RaptorChar->GetCapsuleComponent())
+		{
+			CapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+		}
+	}
+
+	TargetLoc.Z = GroundZ + CapsuleHalfHeight + 2.f;
+
+	MyPawn->SetActorLocation(TargetLoc, false, nullptr, ETeleportType::TeleportPhysics);
+	MyPawn->SetActorRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
+
+	CurrentWaypointIndex = ChosenIdx;
+	RecordVisitedWaypoint(ChosenIdx);
+	bHasAppliedRandomSafeSpawn = true;
+
+	const float Dist2D = FVector::Dist2D(TargetLoc, PlayerSpawnLoc);
+	UE_LOG(LogTemp, Log, TEXT("[RaptorAI] Random safe spawn at Waypoint %d (%s) at (%.0f, %.0f, %.0f) — %.0f cm from PlayerStart."),
+		ChosenWP->WaypointIndex, *ChosenWP->ZoneName.ToString(), TargetLoc.X, TargetLoc.Y, TargetLoc.Z, Dist2D);
+}
+
+void APSRaptorAIController::RecordVisitedWaypoint(int32 WaypointIdx)
+{
+	if (WaypointIdx == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (RecentWaypointIndices.Num() > 0 && RecentWaypointIndices.Last() == WaypointIdx)
+	{
+		return;
+	}
+
+	RecentWaypointIndices.Add(WaypointIdx);
+	constexpr int32 MaxRecentHistory = 3;
+	while (RecentWaypointIndices.Num() > MaxRecentHistory)
+	{
+		RecentWaypointIndices.RemoveAt(0);
 	}
 }
 
@@ -134,20 +239,130 @@ APSPatrolWaypoint* APSRaptorAIController::PickNextPatrolWaypoint()
 		return nullptr;
 	}
 
-	for (int32 Offset = 1; Offset <= NumWaypoints; ++Offset)
+	const FVector RefLoc = GetPawn()
+		? GetPawn()->GetActorLocation()
+		: (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) && PatrolWaypoints[CurrentWaypointIndex]
+			? PatrolWaypoints[CurrentWaypointIndex]->GetActorLocation()
+			: FVector::ZeroVector);
+
+	const FName CurrentZone = (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) && PatrolWaypoints[CurrentWaypointIndex])
+		? PatrolWaypoints[CurrentWaypointIndex]->ZoneName
+		: NAME_None;
+
+	TArray<int32> PreferredIndices;
+	TArray<float> PreferredWeights;
+	TArray<int32> FallbackIndices;
+
+	for (int32 i = 0; i < NumWaypoints; ++i)
 	{
-		const int32 CandidateIdx = (CurrentWaypointIndex + Offset) % NumWaypoints;
-		APSPatrolWaypoint* Candidate = PatrolWaypoints[CandidateIdx];
-		if (Candidate && !IsWaypointRestrictedByAntiCamp(Candidate))
+		const APSPatrolWaypoint* Candidate = PatrolWaypoints[i];
+		if (!Candidate || IsWaypointInZone1OrAirlock(Candidate) || IsWaypointRestrictedByAntiCamp(Candidate))
 		{
-			CurrentWaypointIndex = CandidateIdx;
-			return Candidate;
+			continue;
 		}
+
+		if (i != CurrentWaypointIndex)
+		{
+			FallbackIndices.Add(i);
+		}
+
+		if (i == CurrentWaypointIndex || RecentWaypointIndices.Contains(i))
+		{
+			continue;
+		}
+
+		const float Dist2D = FVector::Dist2D(RefLoc, Candidate->GetActorLocation());
+		// Prefer mid-range transitions (~1200–3600 cm, peaking near 2200 cm) so the Indoraptor prowls actively across rooms.
+		constexpr float IdealTransitionDist = 2200.f;
+		float Weight = (Dist2D < 400.f)
+			? 0.15f
+			: FMath::Clamp(1.5f - (FMath::Abs(Dist2D - IdealTransitionDist) / 2600.f), 0.25f, 1.5f);
+
+		// Encourage crossing between zones/wings rather than lingering in one corridor.
+		if (CurrentZone != NAME_None && Candidate->ZoneName != CurrentZone)
+		{
+			Weight *= 1.25f;
+		}
+
+		PreferredIndices.Add(i);
+		PreferredWeights.Add(Weight);
 	}
 
-	// Fallback if all waypoints are restricted: advance normally so raptor never stalls.
-	CurrentWaypointIndex = (CurrentWaypointIndex + 1) % NumWaypoints;
+	int32 ChosenIdx = INDEX_NONE;
+	if (PreferredIndices.Num() > 0)
+	{
+		float TotalWeight = 0.f;
+		for (float W : PreferredWeights)
+		{
+			TotalWeight += W;
+		}
+
+		float Roll = FMath::FRandRange(0.f, TotalWeight);
+		ChosenIdx = PreferredIndices.Last();
+		for (int32 i = 0; i < PreferredIndices.Num(); ++i)
+		{
+			Roll -= PreferredWeights[i];
+			if (Roll <= 0.f)
+			{
+				ChosenIdx = PreferredIndices[i];
+				break;
+			}
+		}
+	}
+	else if (FallbackIndices.Num() > 0)
+	{
+		ChosenIdx = FallbackIndices[FMath::RandRange(0, FallbackIndices.Num() - 1)];
+	}
+	else
+	{
+		ChosenIdx = FMath::RandRange(0, NumWaypoints - 1);
+	}
+
+	CurrentWaypointIndex = ChosenIdx;
+	RecordVisitedWaypoint(ChosenIdx);
 	return PatrolWaypoints[CurrentWaypointIndex];
+}
+
+void APSRaptorAIController::ApplyOrganicPatrolSpeed(bool bForceTrotBurst)
+{
+	if (CurrentState != EPSRaptorState::Patrol)
+	{
+		return;
+	}
+
+	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
+	UCharacterMovementComponent* MoveComp = Raptor ? Raptor->GetCharacterMovement() : nullptr;
+	if (!MoveComp)
+	{
+		return;
+	}
+
+	const bool bDoTrotBurst = bForceTrotBurst || (FMath::FRand() < 0.25f);
+	if (bDoTrotBurst)
+	{
+		PatrolCurrentSpeed = FMath::FRandRange(370.f, PatrolMaxSpeed);
+		PatrolTrotBurstRemaining = FMath::FRandRange(2.2f, 4.5f);
+	}
+	else
+	{
+		PatrolCurrentSpeed = FMath::FRandRange(PatrolMinSpeed, 355.f);
+		PatrolTrotBurstRemaining = 0.f;
+	}
+
+	MoveComp->MaxWalkSpeed = FMath::Clamp(PatrolCurrentSpeed, PatrolMinSpeed, PatrolMaxSpeed);
+}
+
+void APSRaptorAIController::StartPatrolLookAroundPause()
+{
+	StopMovement();
+	bIsPatrolPausing = true;
+	PatrolPauseTimer = 0.f;
+	PatrolPauseDuration = FMath::FRandRange(1.5f, 4.0f);
+	PatrolHeadScanFreq = FMath::FRandRange(1.6f, 2.7f);
+	PatrolHeadScanAmp = FMath::FRandRange(28.f, 46.f);
+	PatrolHeadScanDir = FMath::RandBool() ? 1.f : -1.f;
+	PatrolHeadTiltDeg = (FMath::FRand() < 0.55f) ? FMath::FRandRange(-20.f, 20.f) : 0.f;
+	PatrolIdleRetryTimer = 0.f;
 }
 
 void APSRaptorAIController::AdvancePatrolWaypoint()
@@ -156,6 +371,14 @@ void APSRaptorAIController::AdvancePatrolWaypoint()
 	{
 		CachePatrolWaypoints();
 	}
+
+	if (!bHasAppliedRandomSafeSpawn && PatrolWaypoints.Num() > 0)
+	{
+		RelocateToRandomSafeSpawn();
+	}
+
+	ApplyOrganicPatrolSpeed(false);
+	PatrolIdleRetryTimer = 0.f;
 
 	if (APSPatrolWaypoint* NextWP = PickNextPatrolWaypoint())
 	{
@@ -199,9 +422,21 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		ChaseTelegraphTimer = 0.f;
 	}
 
+	if (NewState != EPSRaptorState::Patrol)
+	{
+		bIsPatrolPausing = false;
+		PatrolPauseTimer = 0.f;
+		PatrolIdleRetryTimer = 0.f;
+	}
+
 	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
 	if (Raptor)
 	{
+		if (OldState == EPSRaptorState::Patrol && NewState != EPSRaptorState::Patrol)
+		{
+			Raptor->SetTargetHeadScanYaw(0.f);
+			Raptor->SetTargetHeadTilt(0.f);
+		}
 		Raptor->OnAIStateChanged(OldState, NewState);
 	}
 
@@ -212,20 +447,25 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		bSawPlayerEnterHide = false;
 		KnownPlayerHidingSpot.Reset();
 		ActiveBlockingDoor.Reset();
+		bIsPatrolPausing = false;
+		PatrolPauseTimer = 0.f;
+		PatrolIdleRetryTimer = 0.f;
+		PatrolTrotBurstRemaining = 0.f;
+		PatrolNextBurstCheckTimer = FMath::FRandRange(4.0f, 7.5f);
+		if (Raptor)
+		{
+			Raptor->SetTargetHeadScanYaw(0.f);
+			Raptor->SetTargetHeadTilt(0.f);
+		}
 		if (PatrolWaypoints.Num() == 0)
 		{
 			CachePatrolWaypoints();
 		}
-		if (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) &&
-		    PatrolWaypoints[CurrentWaypointIndex] &&
-		    !IsWaypointRestrictedByAntiCamp(PatrolWaypoints[CurrentWaypointIndex]))
+		if (!bHasAppliedRandomSafeSpawn && PatrolWaypoints.Num() > 0)
 		{
-			MoveToLocation(PatrolWaypoints[CurrentWaypointIndex]->GetActorLocation(), 70.f, true, true, false, true);
+			RelocateToRandomSafeSpawn();
 		}
-		else
-		{
-			AdvancePatrolWaypoint();
-		}
+		AdvancePatrolWaypoint();
 		break;
 	}
 
@@ -281,6 +521,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 	{
 		LostSightTimer = 0.f;
 		DoorRamElapsed = 0.f;
+		PounceDecisionCooldown = FMath::FRandRange(0.4f, 1.0f);
 		ActiveBlockingDoor.Reset();
 		if (TrackedPlayer.IsValid())
 		{
@@ -650,8 +891,8 @@ void APSRaptorAIController::Tick(float DeltaTime)
 
 void APSRaptorAIController::TickPatrol(float DeltaTime)
 {
-	APawn* MyPawn = GetPawn();
-	if (!MyPawn)
+	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
+	if (!Raptor)
 	{
 		return;
 	}
@@ -661,17 +902,110 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 		CachePatrolWaypoints();
 	}
 
-	const bool bIdle = GetMoveStatus() == EPathFollowingStatus::Idle;
-	bool bNearCurrent = false;
-	if (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) && PatrolWaypoints[CurrentWaypointIndex])
+	if (!bHasAppliedRandomSafeSpawn && PatrolWaypoints.Num() > 0)
 	{
-		const float Dist2D = FVector::Dist2D(MyPawn->GetActorLocation(), PatrolWaypoints[CurrentWaypointIndex]->GetActorLocation());
-		bNearCurrent = Dist2D < 130.f;
+		RelocateToRandomSafeSpawn();
+		AdvancePatrolWaypoint();
+		return;
 	}
 
-	if (bIdle || bNearCurrent)
+	// Organic pause-and-look-around stop at ~40% of waypoints
+	if (bIsPatrolPausing)
 	{
-		AdvancePatrolWaypoint();
+		PatrolPauseTimer += DeltaTime;
+		const float ScanYaw = FMath::Sin(PatrolPauseTimer * PatrolHeadScanFreq) * PatrolHeadScanAmp * PatrolHeadScanDir;
+		const float TiltEnv = FMath::Sin(FMath::Clamp(PatrolPauseTimer / FMath::Max(PatrolPauseDuration, 0.1f), 0.f, 1.f) * PI);
+		Raptor->SetTargetHeadScanYaw(ScanYaw);
+		Raptor->SetTargetHeadTilt(PatrolHeadTiltDeg * TiltEnv);
+
+		if (PatrolPauseTimer >= PatrolPauseDuration)
+		{
+			bIsPatrolPausing = false;
+			PatrolPauseTimer = 0.f;
+			Raptor->SetTargetHeadScanYaw(0.f);
+			Raptor->SetTargetHeadTilt(0.f);
+			AdvancePatrolWaypoint();
+		}
+		return;
+	}
+
+	// Check if we reached our current patrol waypoint
+	if (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) && PatrolWaypoints[CurrentWaypointIndex])
+	{
+		const float Dist2D = FVector::Dist2D(Raptor->GetActorLocation(), PatrolWaypoints[CurrentWaypointIndex]->GetActorLocation());
+		if (Dist2D < 130.f)
+		{
+			RecordVisitedWaypoint(CurrentWaypointIndex);
+			if (FMath::FRand() < PatrolPauseChance)
+			{
+				StartPatrolLookAroundPause();
+			}
+			else
+			{
+				AdvancePatrolWaypoint();
+			}
+			return;
+		}
+	}
+
+	// NavMesh-ready 0.25s retry check whenever Idle (never freeze at spawn if frame-0 MoveToLocation failed)
+	if (GetMoveStatus() == EPathFollowingStatus::Idle)
+	{
+		PatrolIdleRetryTimer += DeltaTime;
+		if (PatrolIdleRetryTimer >= PatrolMoveRetryInterval)
+		{
+			PatrolIdleRetryTimer = 0.f;
+
+			bool bIssuedMove = false;
+			if (PatrolWaypoints.IsValidIndex(CurrentWaypointIndex) &&
+			    PatrolWaypoints[CurrentWaypointIndex] &&
+			    !IsWaypointInZone1OrAirlock(PatrolWaypoints[CurrentWaypointIndex]) &&
+			    !IsWaypointRestrictedByAntiCamp(PatrolWaypoints[CurrentWaypointIndex]))
+			{
+				const float DistToTarget = FVector::Dist2D(Raptor->GetActorLocation(), PatrolWaypoints[CurrentWaypointIndex]->GetActorLocation());
+				if (DistToTarget >= 150.f)
+				{
+					const EPathFollowingRequestResult::Type MoveResult = MoveToLocation(
+						PatrolWaypoints[CurrentWaypointIndex]->GetActorLocation(), 70.f, true, true, false, true);
+					bIssuedMove = (MoveResult != EPathFollowingRequestResult::Failed);
+				}
+			}
+
+			if (!bIssuedMove)
+			{
+				AdvancePatrolWaypoint();
+			}
+		}
+		return;
+	}
+
+	PatrolIdleRetryTimer = 0.f;
+
+	// Organic mid-patrol speed modulation: ease out of inquisitive trot bursts or occasionally start one between rooms
+	if (PatrolTrotBurstRemaining > 0.f)
+	{
+		PatrolTrotBurstRemaining -= DeltaTime;
+		if (PatrolTrotBurstRemaining <= 0.f)
+		{
+			PatrolTrotBurstRemaining = 0.f;
+			PatrolCurrentSpeed = FMath::FRandRange(PatrolMinSpeed, 340.f);
+			if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+			{
+				MoveComp->MaxWalkSpeed = FMath::Clamp(PatrolCurrentSpeed, PatrolMinSpeed, PatrolMaxSpeed);
+			}
+		}
+	}
+	else
+	{
+		PatrolNextBurstCheckTimer -= DeltaTime;
+		if (PatrolNextBurstCheckTimer <= 0.f)
+		{
+			PatrolNextBurstCheckTimer = FMath::FRandRange(4.5f, 8.5f);
+			if (FMath::FRand() < 0.35f)
+			{
+				ApplyOrganicPatrolSpeed(true);
+			}
+		}
 	}
 }
 
@@ -868,6 +1202,32 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 		LostSightTimer = 0.f;
 		LastKnownPlayerLocation = Player->GetActorLocation();
 		LastKnownPlayerVelocity = Player->GetVelocity();
+
+		// Predatory Pounce Lunge at 350–650 cm with clear LOS and no blocking slam door
+		PounceDecisionCooldown = FMath::Max(0.f, PounceDecisionCooldown - DeltaTime);
+		const float DistToPlayer = FVector::Dist(Raptor->GetActorLocation(), LastKnownPlayerLocation);
+		if (DistToPlayer >= PounceMinRange &&
+		    DistToPlayer <= PounceMaxRange &&
+		    PounceDecisionCooldown <= 0.f &&
+		    Raptor->HasLineOfSightToActor(Player))
+		{
+			if (FMath::FRand() < 0.45f)
+			{
+				if (Raptor->TriggerPounceLunge(LastKnownPlayerLocation))
+				{
+					PounceDecisionCooldown = FMath::FRandRange(4.5f, 7.0f);
+				}
+				else
+				{
+					PounceDecisionCooldown = 1.5f;
+				}
+			}
+			else
+			{
+				PounceDecisionCooldown = FMath::FRandRange(1.2f, 2.0f);
+			}
+		}
+
 		MoveToActor(Player, 50.f, true, true, false);
 	}
 	else

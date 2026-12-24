@@ -51,8 +51,13 @@ protected:
 	void HandleHearingStimulus(AActor* Actor, const FAIStimulus& Stimulus);
 
 	void CachePatrolWaypoints();
+	void RelocateToRandomSafeSpawn();
+	bool IsWaypointInZone1OrAirlock(const APSPatrolWaypoint* Waypoint) const;
 	APSPatrolWaypoint* PickNextPatrolWaypoint();
 	void AdvancePatrolWaypoint();
+	void ApplyOrganicPatrolSpeed(bool bForceTrotBurst = false);
+	void StartPatrolLookAroundPause();
+	void RecordVisitedWaypoint(int32 WaypointIdx);
 	bool IsZone1AntiCampActive() const;
 	bool IsWaypointRestrictedByAntiCamp(const APSPatrolWaypoint* Waypoint) const;
 
@@ -86,7 +91,22 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<APSPatrolWaypoint>> PatrolWaypoints;
 
-	int32 CurrentWaypointIndex = 0;
+	int32 CurrentWaypointIndex = INDEX_NONE;
+	TArray<int32> RecentWaypointIndices;
+	bool bHasAppliedRandomSafeSpawn = false;
+
+	// Organic Patrol state tracking
+	bool bIsPatrolPausing = false;
+	float PatrolPauseTimer = 0.f;
+	float PatrolPauseDuration = 0.f;
+	float PatrolHeadScanFreq = 2.0f;
+	float PatrolHeadScanAmp = 36.f;
+	float PatrolHeadScanDir = 1.f;
+	float PatrolHeadTiltDeg = 0.f;
+	float PatrolIdleRetryTimer = 0.f;
+	float PatrolCurrentSpeed = 320.f;
+	float PatrolTrotBurstRemaining = 0.f;
+	float PatrolNextBurstCheckTimer = 5.f;
 
 	TWeakObjectPtr<AActor> TrackedPlayer;
 	FVector LastKnownPlayerLocation = FVector::ZeroVector;
@@ -127,6 +147,7 @@ protected:
 	// Chase state tracking
 	float ChaseTelegraphTimer = 0.f;
 	float LostSightTimer = 0.f;
+	float PounceDecisionCooldown = 0.f;
 	TWeakObjectPtr<APSSlamDoor> ActiveBlockingDoor;
 	float DoorRamElapsed = 0.f;
 
@@ -179,4 +200,25 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float SearchHidingSpotRadius = 900.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SafeSpawnMinDistFromPlayer = 2500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PatrolMoveRetryInterval = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PatrolPauseChance = 0.40f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PatrolMinSpeed = 260.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PatrolMaxSpeed = 410.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PounceMinRange = 350.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PounceMaxRange = 650.f;
 };

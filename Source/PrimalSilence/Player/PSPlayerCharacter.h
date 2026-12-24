@@ -29,6 +29,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Stealth")
 	void ReportNoiseEvent(FName NoiseTag, float Loudness, float MaxRange = 2500.0f);
@@ -115,6 +116,8 @@ protected:
 	void HandleSprintStart();
 	void HandleSprintStop();
 	void HandleCrouchToggle();
+	void HandleJumpStart();
+	void HandleJumpStop();
 	void HandleInteractStart();
 	void HandleInteractRelease();
 	void HandleStrikeFlare();
@@ -165,6 +168,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> CrouchAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> JumpAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> InteractAction;

@@ -24,6 +24,7 @@ LOOPING_ASSETS = {
     "SFX_Flare_BurnLoop",
     "SFX_Heartbeat_Loop",
     "SFX_Raptor_BreathSniff",
+    "SFX_Raptor_Breath_Close",
     "AMB_Lab_HumDrone",
 }
 
@@ -788,22 +789,30 @@ def gen_raptor_chase_shriek():
 def gen_raptor_flinch_recoil():
     """
     ~1.1s: Sharp startled guttural snort/hiss-grunt recoiling downward in pitch
-    with heavy breath expulsion.
+    with heavy breath expulsion and multi-formant (240/620/1450 Hz) throat rasp.
     """
     dur = 1.1
     n = int(SAMPLE_RATE * dur)
     inv_sr = 1.0 / SAMPLE_RATE
 
-    # Startled vocal fold grunt plunging rapidly from 134 Hz -> 58 Hz
+    # Startled vocal fold grunt plunging rapidly from 128 Hz -> 56 Hz
     glottal = glottal_pulse_train(
         n,
-        f0_fn=lambda t: 58.0 + 76.0 * math.exp(-t * 5.2),
+        f0_fn=lambda t: 56.0 + 72.0 * math.exp(-t * 5.0),
         jitter=0.085,
         shimmer=0.26,
-        subharmonic=0.40,
-        drive=2.6,
+        subharmonic=0.42,
+        drive=2.7,
     )
-    rattle = make_rattle_mod(n, lambda t: 34.0 - 14.0 * (t / dur), depth=0.64, jitter=0.22)
+    glottal_sub = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 55.0 + 28.0 * math.exp(-t * 4.5),
+        jitter=0.09,
+        shimmer=0.28,
+        subharmonic=0.46,
+        drive=2.5,
+    )
+    rattle = make_rattle_mod(n, lambda t: 32.0 - 11.0 * (t / dur), depth=0.64, jitter=0.22)
 
     grunt_src = [0.0] * n
     snort_breath = [0.0] * n
@@ -811,22 +820,26 @@ def gen_raptor_flinch_recoil():
 
     for i in range(n):
         t = i * inv_sr
-        # Sharp startled guttural grunt (0..0.48s)
-        g_env = (1.0 - math.exp(-t * 85.0)) * math.exp(-t * 5.4)
-        grunt_src[i] = (glottal[i] * 0.85 + random.uniform(-0.55, 0.55)) * g_env * rattle[i]
+        # Sharp startled guttural grunt (0..0.50s)
+        g_env = (1.0 - math.exp(-t * 90.0)) * math.exp(-t * 5.2)
+        grunt_src[i] = (
+            glottal[i] * 0.72
+            + glottal_sub[i] * 0.42
+            + random.uniform(-0.52, 0.52)
+        ) * g_env * rattle[i]
 
-        # Heavy startled breath expulsion / snort-hiss (two bursts: sharp initial snort + recoil exhale)
-        b1 = (1.0 - math.exp(-t * 90.0)) * math.exp(-t * 7.0)
+        # Heavy startled breath expulsion / snort-hiss
+        b1 = (1.0 - math.exp(-t * 95.0)) * math.exp(-t * 6.8)
         b2 = (
-            math.sin(math.pi * clamp((t - 0.18) / 0.78, 0.0, 1.0)) ** 1.15
-            if 0.18 <= t <= 0.96
+            math.sin(math.pi * clamp((t - 0.17) / 0.80, 0.0, 1.0)) ** 1.15
+            if 0.17 <= t <= 0.97
             else 0.0
         )
-        snort_breath[i] = random.uniform(-1.0, 1.0) * (b1 * 0.95 + b2 * 0.80) * (0.52 + 0.48 * rattle[i])
+        snort_breath[i] = random.uniform(-1.0, 1.0) * (b1 * 0.95 + b2 * 0.82) * (0.50 + 0.50 * rattle[i])
 
-        # Heavy scrambling claw/foot recoil scuffs (dull concrete grit, no tonal pings)
+        # Heavy scrambling claw/foot recoil scuffs on concrete
         sc = 0.0
-        for st, amp in ((0.20, 0.75), (0.41, 0.62), (0.64, 0.45)):
+        for st, amp in ((0.19, 0.78), (0.40, 0.65), (0.63, 0.48)):
             dt = t - st
             if 0.0 <= dt < 0.075:
                 sc += random.uniform(-1.0, 1.0) * math.exp(-dt * 42.0) * amp
@@ -835,37 +848,39 @@ def gen_raptor_flinch_recoil():
     # Downward vocal tract sweep for startled recoil grunt
     grunt_sweep = svf_bandpass_dynamic(
         grunt_src,
-        freq_fn=lambda t: 320.0 + 600.0 * math.exp(-t * 4.5),
+        freq_fn=lambda t: 280.0 + 640.0 * math.exp(-t * 4.4),
         q=3.0,
     )
-    grunt_chest = formant_bank(grunt_src, [
-        (140.0, 2.6, 1.30),
-        (380.0, 3.0, 0.85),
-        (820.0, 3.2, 0.55),
+    grunt_formants = formant_bank(grunt_src, [
+        (240.0, 2.6, 1.35),
+        (620.0, 3.0, 0.95),
+        (1450.0, 3.2, 0.62),
     ])
+    sub_chest = lowpass(grunt_src, 130.0)
 
     # Heavy breath expulsion through nasal/throat formants + high-passed air rush
     breath_formants = formant_bank(snort_breath, [
-        (380.0, 2.2, 0.45),
-        (820.0, 2.5, 0.80),
-        (2100.0, 2.2, 0.92),
+        (240.0, 2.2, 0.42),
+        (620.0, 2.5, 0.82),
+        (1450.0, 2.4, 0.92),
     ])
-    breath_air = bandpass(snort_breath, 2100.0, 5500.0)
+    breath_air = bandpass(snort_breath, 1900.0, 5400.0)
 
-    scuff_low = lowpass(scuff_src, 320.0)
-    scuff_grit = bandpass(scuff_src, 900.0, 3400.0)
+    scuff_low = lowpass(scuff_src, 280.0)
+    scuff_grit = bandpass(scuff_src, 1400.0, 4400.0)
 
     mix = [
-        grunt_chest[i] * 0.95
+        sub_chest[i] * 0.52
+        + grunt_formants[i] * 0.95
         + grunt_sweep[i] * 0.95
         + breath_formants[i] * 0.82
-        + breath_air[i] * 0.52
-        + scuff_low[i] * 0.50
-        + scuff_grit[i] * 0.35
+        + breath_air[i] * 0.55
+        + scuff_low[i] * 0.48
+        + scuff_grit[i] * 0.42
         for i in range(n)
     ]
     mix = add_reverb(mix, [(24, 0.30), (54, 0.19)], decay=0.52)
-    return normalize(apply_fade(soft_clip(mix, 2.1), 0.003, 0.09), 0.92)
+    return normalize(apply_fade(soft_clip(mix, 2.15), 0.003, 0.09), 0.93)
 
 
 def gen_raptor_door_ram():
@@ -961,17 +976,17 @@ def gen_raptor_capture_jumpscare():
     sub_impact = lowpass(impact_src, 125.0)
     sub_growl = lowpass(snarl_src, 145.0)
 
-    # Full trachea & chest cavity formant bank
+    # Full trachea & chest cavity multi-formant bank (240/620/1450 Hz + upper rasp)
     snarl_formants = formant_bank(snarl_src, [
-        (140.0, 2.4, 1.55),
-        (380.0, 2.8, 1.05),
-        (820.0, 3.0, 0.78),
-        (2100.0, 2.6, 0.45),
+        (240.0, 2.5, 1.55),
+        (620.0, 2.9, 1.15),
+        (1450.0, 3.0, 0.85),
+        (2350.0, 2.6, 0.42),
     ])
-    # Sweeping jaw/mouth cavity roar (920 Hz -> 290 Hz)
+    # Sweeping jaw/mouth cavity roar (940 Hz -> 260 Hz)
     roar_sweep = svf_bandpass_dynamic(
         snarl_src,
-        freq_fn=lambda t: 290.0 + 630.0 * math.exp(-t * 2.0),
+        freq_fn=lambda t: 260.0 + 680.0 * math.exp(-t * 2.0),
         q=3.0,
     )
 
@@ -996,6 +1011,622 @@ def gen_raptor_capture_jumpscare():
     ]
     mix = add_reverb(mix, [(27, 0.42), (63, 0.30), (124, 0.20)], decay=0.68)
     return normalize(apply_fade(soft_clip(mix, 2.2), 0.001, 0.12), 0.98)
+
+
+def gen_raptor_clawstep_walk():
+    """
+    ~0.22s: Crisp hard keratin claw-click transient on wet concrete
+    (2.4-5.5 kHz sharp tap + subtle damp pad thud at 140 Hz). Zero pure sine tones.
+    """
+    dur = 0.22
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    pad_src = [0.0] * n
+    claw_src = [0.0] * n
+    wet_src = [0.0] * n
+
+    for i in range(n):
+        t = i * inv_sr
+        # Subtle damp fleshy pad thud on concrete (0.0..0.09s)
+        pad_env = (1.0 - math.exp(-t * 160.0)) * math.exp(-t * 34.0)
+        pad_src[i] = random.uniform(-1.0, 1.0) * pad_env
+
+        # Crisp keratin sickle-claw click (t=0.010s) + lighter secondary toe tap (t=0.038s)
+        c = 0.0
+        for ct, amp, dec in ((0.010, 1.0, 175.0), (0.038, 0.46, 220.0)):
+            dt = t - ct
+            if 0.0 <= dt < 0.035:
+                c += random.uniform(-1.0, 1.0) * (1.0 - math.exp(-dt * 2400.0)) * math.exp(-dt * dec) * amp
+        claw_src[i] = c
+
+        # Subtle wet concrete micro-splash/grit tail (0.008..0.11s)
+        if t >= 0.008:
+            wt = t - 0.008
+            splat = 1.65 if random.random() < 0.06 else 0.70
+            wet_src[i] = random.uniform(-1.0, 1.0) * math.exp(-wt * 36.0) * splat
+
+    pad_thud = formant_bank(pad_src, [
+        (140.0, 2.2, 1.40),
+        (82.0, 1.8, 0.65),
+    ])
+    pad_low = lowpass(pad_src, 190.0)
+
+    # Hard keratin click resonances in 2.4-5.5 kHz
+    claw_click = formant_bank(claw_src, [
+        (2650.0, 4.2, 1.15),
+        (3850.0, 4.6, 1.05),
+        (5150.0, 4.2, 0.78),
+    ])
+    claw_band = bandpass(claw_src, 2400.0, 5500.0)
+    wet_grit = bandpass(wet_src, 1800.0, 5200.0)
+
+    mix = [
+        pad_thud[i] * 0.72
+        + pad_low[i] * 0.42
+        + claw_click[i] * 1.45
+        + claw_band[i] * 0.95
+        + wet_grit[i] * 0.32
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(17, 0.26), (39, 0.16)], decay=0.48)
+    return normalize(apply_fade(soft_clip(mix, 1.65), 0.001, 0.018), 0.88)
+
+
+def gen_raptor_clawstep_run():
+    """
+    ~0.28s: Heavy rapid claw scrape + weighty concrete foot-thud
+    (70-160 Hz punch + gritty 1.8-4.8 kHz claw drag). Zero pure sine tones.
+    """
+    dur = 0.28
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    thud_src = [0.0] * n
+    scrape_src = [0.0] * n
+    flick_src = [0.0] * n
+
+    for i in range(n):
+        t = i * inv_sr
+        # Weighty predator foot-thud punch (0.0..0.14s)
+        thud_env = (1.0 - math.exp(-t * 210.0)) * math.exp(-t * 24.0)
+        thud_src[i] = random.uniform(-1.0, 1.0) * thud_env
+
+        # Hard initial claw strike + gritty concrete claw-drag scrape (0.006..0.18s)
+        sc = 0.0
+        if 0.006 <= t < 0.045:
+            dt = t - 0.006
+            sc += random.uniform(-1.0, 1.0) * math.exp(-dt * 120.0) * 1.35
+        if 0.020 <= t < 0.175:
+            u = (t - 0.020) / 0.155
+            drag_env = math.sin(math.pi * u) ** 0.75
+            # Irregular concrete grain roughness during claw skid
+            grain = 1.9 if random.random() < 0.12 else 0.72
+            sc += random.uniform(-1.0, 1.0) * drag_env * grain * 0.95
+        scrape_src[i] = sc
+
+        # Rapid push-off claw flick on concrete at t=0.165s
+        ft = t - 0.165
+        if 0.0 <= ft < 0.032:
+            flick_src[i] = random.uniform(-1.0, 1.0) * math.exp(-ft * 165.0) * 0.85
+
+    # 70-160 Hz weighty concrete punch
+    thud_punch = formant_bank(thud_src, [
+        (82.0, 2.0, 1.45),
+        (142.0, 2.4, 1.15),
+    ])
+    thud_sub = lowpass(thud_src, 160.0)
+
+    # 1.8-4.8 kHz gritty claw drag + keratin bite
+    scrape_formants = formant_bank(scrape_src, [
+        (2100.0, 3.4, 1.10),
+        (3350.0, 3.8, 1.05),
+        (4550.0, 3.6, 0.75),
+    ])
+    scrape_band = bandpass(scrape_src, 1800.0, 4800.0)
+    flick_band = bandpass(flick_src, 2200.0, 5000.0)
+
+    mix = [
+        thud_punch[i] * 1.05
+        + thud_sub[i] * 0.78
+        + scrape_formants[i] * 1.15
+        + scrape_band[i] * 1.05
+        + flick_band[i] * 0.85
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(21, 0.30), (47, 0.18), (83, 0.10)], decay=0.55)
+    return normalize(apply_fade(soft_clip(mix, 1.95), 0.001, 0.022), 0.94)
+
+
+def gen_raptor_breath_close():
+    """
+    ~3.2s seamless loop (bLooping=True): Deep, wet, raspy rhythmic close-range
+    breathing & low throat rumble (65-120 Hz chest resonance + wet exhale turbulence)
+    for eerie stalking within 10m. Zero pure sine tones.
+    """
+    xf = 0.25
+    dur = 3.2
+    n = int(SAMPLE_RATE * (dur + xf))
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Deep sub-bass chest/throat rumble during exhale (65-115 Hz)
+    glottal = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 94.0 - 22.0 * ((t % dur) / dur) + 12.0 * math.sin(TWO_PI * (t % dur) / dur),
+        jitter=0.07,
+        shimmer=0.24,
+        subharmonic=0.38,
+        drive=2.3,
+    )
+    rattle = make_rattle_mod(n, lambda t: 21.0 + 4.5 * math.sin(TWO_PI * 0.65 * t), depth=0.58, jitter=0.18)
+
+    inhale_src = [0.0] * n
+    exhale_turb = [0.0] * n
+    chest_src = [0.0] * n
+    wet_src = [0.0] * n
+
+    for i in range(n):
+        t = (i * inv_sr) % dur
+        # Phase 1: Deep wet raspy nostril/trachea inhale (0.08..1.24s)
+        if 0.08 <= t < 1.24:
+            u = (t - 0.08) / 1.16
+            in_env = (math.sin(math.pi * u) ** 1.15)
+            inhale_src[i] = random.uniform(-1.0, 1.0) * in_env * (0.68 + 0.32 * rattle[i])
+            if random.random() < 0.007:
+                wet_src[i] += random.uniform(-1.0, 1.0) * in_env * 2.2
+
+        # Phase 2: Heavy close-range wet exhale + low chest rumble (1.36..3.02s)
+        if 1.36 <= t < 3.02:
+            u = (t - 1.36) / 1.66
+            ex_env = (math.sin(math.pi * u) ** 0.85)
+            chest_src[i] = (glottal[i] * 0.85 + random.uniform(-0.32, 0.32)) * ex_env * rattle[i]
+            exhale_turb[i] = random.uniform(-1.0, 1.0) * ex_env * (0.48 + 0.52 * rattle[i])
+            if random.random() < 0.011:
+                wet_src[i] += random.uniform(-1.0, 1.0) * ex_env * 2.4
+
+    # 65-120 Hz chest resonance + throat formants
+    chest_sub = lowpass(chest_src, 120.0)
+    chest_formants = formant_bank(chest_src, [
+        (92.0, 2.4, 1.45),
+        (240.0, 2.8, 0.82),
+        (620.0, 3.0, 0.45),
+    ])
+
+    inhale_f = formant_bank(inhale_src, [
+        (320.0, 2.2, 0.55),
+        (780.0, 2.5, 0.82),
+        (1950.0, 2.4, 0.72),
+    ])
+    exhale_f = formant_bank(exhale_turb, [
+        (240.0, 2.2, 0.52),
+        (620.0, 2.4, 0.85),
+        (1450.0, 2.2, 0.90),
+    ])
+    exhale_air = bandpass(exhale_turb, 1600.0, 4400.0)
+    wet_bubbles = bandpass(wet_src, 950.0, 3400.0)
+
+    mix = [
+        chest_sub[i] * 0.62
+        + chest_formants[i] * 0.92
+        + inhale_f[i] * 0.78
+        + exhale_f[i] * 1.15
+        + exhale_air[i] * 0.62
+        + wet_bubbles[i] * 0.58
+        for i in range(n)
+    ]
+    mix = make_seamless_loop(soft_clip(mix, 1.6), xf)
+    return normalize(mix, 0.86)
+
+
+def gen_raptor_ambient_hiss():
+    """
+    ~1.3s: Low searching breathy hiss + subtle predatory throat clicks.
+    Zero pure sine tones.
+    """
+    dur = 1.3
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    glottal = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 88.0 - 16.0 * (t / dur),
+        jitter=0.07,
+        shimmer=0.22,
+        subharmonic=0.35,
+        drive=2.1,
+    )
+    rattle = make_rattle_mod(n, lambda t: 20.0 + 5.0 * (t / dur), depth=0.52, jitter=0.18)
+
+    hiss_src = [0.0] * n
+    low_src = [0.0] * n
+    click_src = [0.0] * n
+    click_times = (0.05, 0.14, 0.27, 0.72, 1.04)
+
+    for i in range(n):
+        t = i * inv_sr
+        # Subtle low searching chest undertone
+        low_env = (1.0 - math.exp(-t * 10.0)) * math.exp(-max(0.0, t - 0.75) * 3.8)
+        low_src[i] = (glottal[i] * 0.75 + random.uniform(-0.30, 0.30)) * low_env * rattle[i]
+
+        # Breathy searching hiss wave (0.10..1.18s)
+        h1 = math.sin(math.pi * clamp((t - 0.08) / 0.56, 0.0, 1.0)) ** 1.1 if 0.08 <= t <= 0.64 else 0.0
+        h2 = math.sin(math.pi * clamp((t - 0.44) / 0.76, 0.0, 1.0)) ** 1.0 if 0.44 <= t <= 1.20 else 0.0
+        h_env = clamp(h1 * 0.80 + h2 * 0.95, 0.0, 1.0)
+        hiss_src[i] = random.uniform(-1.0, 1.0) * h_env * (0.58 + 0.42 * rattle[i])
+
+        # Subtle predatory throat clicks (damped broadband impulses)
+        c = 0.0
+        for ct in click_times:
+            dt = t - ct
+            if 0.0 <= dt < 0.015:
+                c += random.uniform(-1.0, 1.0) * math.exp(-dt * 280.0) * (1.0 - math.exp(-dt * 1900.0))
+        click_src[i] = c
+
+    low_chest = formant_bank(low_src, [
+        (125.0, 2.6, 1.15),
+        (260.0, 3.0, 0.68),
+    ])
+    hiss_formants = formant_bank(hiss_src, [
+        (320.0, 2.2, 0.38),
+        (780.0, 2.6, 0.78),
+        (1950.0, 2.4, 0.92),
+    ])
+    hiss_air = bandpass(hiss_src, 2000.0, 5200.0)
+    clicks = formant_bank(click_src, [
+        (720.0, 4.6, 0.85),
+        (1650.0, 5.0, 0.65),
+    ])
+
+    mix = [
+        low_chest[i] * 0.62
+        + hiss_formants[i] * 1.35
+        + hiss_air[i] * 0.88
+        + clicks[i] * 1.15
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(26, 0.32), (61, 0.20)], decay=0.52)
+    return normalize(apply_fade(soft_clip(mix, 1.75), 0.006, 0.10), 0.88)
+
+
+def gen_raptor_search_snarl():
+    """
+    ~1.5s: Low guttural searching huff-snarl (80-260 Hz raspy growl bursts).
+    Zero pure sine tones.
+    """
+    dur = 1.5
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Two-burst low guttural vocal fold growl (82-152 Hz)
+    glottal_a = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 118.0 - 28.0 * (t / dur) + 18.0 * math.sin(TWO_PI * 1.5 * t),
+        jitter=0.08,
+        shimmer=0.25,
+        subharmonic=0.44,
+        drive=2.7,
+    )
+    glottal_b = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 82.0 + 16.0 * math.exp(-t * 2.0),
+        jitter=0.09,
+        shimmer=0.26,
+        subharmonic=0.48,
+        drive=2.5,
+    )
+    rattle = make_rattle_mod(n, lambda t: 25.0 - 4.0 * (t / dur), depth=0.64, jitter=0.20)
+
+    growl_src = [0.0] * n
+    huff_src = [0.0] * n
+
+    for i in range(n):
+        t = i * inv_sr
+        # Two rhythmic searching huff-snarl bursts: 0.04..0.68s and 0.60..1.40s
+        e1 = math.sin(math.pi * clamp((t - 0.04) / 0.64, 0.0, 1.0)) ** 0.85 if 0.04 <= t <= 0.68 else 0.0
+        e2 = math.sin(math.pi * clamp((t - 0.60) / 0.80, 0.0, 1.0)) ** 0.80 if 0.60 <= t <= 1.40 else 0.0
+        env = clamp(e1 * 0.92 + e2 * 1.0, 0.0, 1.0)
+
+        growl_src[i] = (
+            glottal_a[i] * 0.68
+            + glottal_b[i] * 0.52
+            + random.uniform(-0.46, 0.46)
+        ) * env * rattle[i]
+
+        # Heavy nasal huff bursts at the onset of each snarl
+        h1 = (1.0 - math.exp(-max(0.0, t - 0.03) * 65.0)) * math.exp(-max(0.0, t - 0.03) * 5.2) if t >= 0.03 else 0.0
+        h2 = (1.0 - math.exp(-max(0.0, t - 0.59) * 55.0)) * math.exp(-max(0.0, t - 0.59) * 4.2) if t >= 0.59 else 0.0
+        huff_src[i] = random.uniform(-1.0, 1.0) * (h1 * 0.85 + h2 * 0.95) * (0.52 + 0.48 * rattle[i])
+
+    # Strong 80-260 Hz guttural growl body + raspy throat formants
+    growl_low = formant_bank(growl_src, [
+        (115.0, 2.2, 1.50),
+        (225.0, 2.6, 1.35),
+        (620.0, 3.0, 0.85),
+        (1450.0, 3.2, 0.48),
+    ])
+    growl_sweep = svf_bandpass_dynamic(
+        growl_src,
+        freq_fn=lambda t: 210.0 + 280.0 * (0.5 + 0.5 * math.sin(TWO_PI * 1.45 * t)),
+        q=2.8,
+    )
+    sub_floor = lowpass(growl_src, 145.0)
+    huff_f = formant_bank(huff_src, [
+        (340.0, 2.2, 0.55),
+        (820.0, 2.5, 0.82),
+        (1850.0, 2.4, 0.72),
+    ])
+    huff_air = bandpass(huff_src, 1900.0, 4800.0)
+
+    mix = [
+        sub_floor[i] * 0.55
+        + growl_low[i] * 1.05
+        + growl_sweep[i] * 1.15
+        + huff_f[i] * 0.88
+        + huff_air[i] * 0.52
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(29, 0.34), (67, 0.22), (115, 0.12)], decay=0.58)
+    return normalize(apply_fade(soft_clip(mix, 2.1), 0.005, 0.10), 0.92)
+
+
+def gen_raptor_curious_click():
+    """
+    ~0.9s: Distinct reptilian throat clicks & low inquisitive chuff for
+    SuspiciousLockOn head-tilt. Zero pure sine tones.
+    """
+    dur = 0.90
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Low inquisitive throat chuff/murmur (slight upward inflection 82 -> 114 Hz)
+    glottal = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 82.0 + 32.0 * clamp((t - 0.44) / 0.36, 0.0, 1.0),
+        jitter=0.065,
+        shimmer=0.20,
+        subharmonic=0.32,
+        drive=2.2,
+    )
+    rattle = make_rattle_mod(n, lambda t: 24.0 + 6.0 * (t / dur), depth=0.55, jitter=0.16)
+
+    click_src = [0.0] * n
+    chuff_src = [0.0] * n
+    air_src = [0.0] * n
+
+    # Distinctive 4-click reptilian cadence before head-tilt chuff
+    clicks_spec = (
+        (0.055, 0.95, 240.0),
+        (0.165, 1.15, 210.0),
+        (0.300, 0.85, 250.0),
+        (0.415, 1.05, 225.0),
+    )
+
+    for i in range(n):
+        t = i * inv_sr
+        c = 0.0
+        for ct, amp, dec in clicks_spec:
+            dt = t - ct
+            if 0.0 <= dt < 0.024:
+                c += random.uniform(-1.0, 1.0) * (1.0 - math.exp(-dt * 2200.0)) * math.exp(-dt * dec) * amp
+        click_src[i] = c
+
+        # Low inquisitive chuff/murmur (0.45..0.84s)
+        if 0.45 <= t < 0.84:
+            u = (t - 0.45) / 0.39
+            env = math.sin(math.pi * u) ** 0.9
+            chuff_src[i] = (glottal[i] * 0.82 + random.uniform(-0.35, 0.35)) * env * rattle[i]
+            air_src[i] = random.uniform(-1.0, 1.0) * env * (0.55 + 0.45 * rattle[i])
+
+    # Hollow woody/cartilaginous reptilian trachea clicks
+    clicks_res = formant_bank(click_src, [
+        (520.0, 5.2, 1.10),
+        (1180.0, 5.6, 1.25),
+        (2350.0, 5.0, 0.78),
+    ])
+    chuff_formants = formant_bank(chuff_src, [
+        (220.0, 2.8, 1.25),
+        (580.0, 3.2, 0.85),
+        (1350.0, 3.4, 0.48),
+    ])
+    chuff_air = bandpass(air_src, 1200.0, 3800.0)
+
+    mix = [
+        clicks_res[i] * 1.45
+        + chuff_formants[i] * 0.95
+        + chuff_air[i] * 0.58
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(22, 0.28), (51, 0.16)], decay=0.48)
+    return normalize(apply_fade(soft_clip(mix, 1.7), 0.002, 0.06), 0.90)
+
+
+def gen_raptor_chase_roar_a():
+    """
+    ~1.6s: Terrifying Chase Roar Variant A -- deep sub-bass (55-130 Hz) + raspy
+    multi-formant (240/620/1450 Hz) bellowing roar with guttural glottal rattle
+    (20-32 Hz) and ragged exhale tail. Zero pure sine/FM siren tones.
+    """
+    dur = 1.6
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Primary vocal fold bellow plunging 128 Hz -> 58 Hz
+    glottal_main = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 58.0 + 70.0 * math.exp(-t * 2.1) + 7.0 * math.sin(TWO_PI * 4.2 * t),
+        jitter=0.08,
+        shimmer=0.26,
+        subharmonic=0.45,
+        drive=2.9,
+    )
+    # Ventricular false-fold sub-bass rumble (55-88 Hz)
+    glottal_sub = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 55.0 + 33.0 * math.exp(-t * 1.9),
+        jitter=0.095,
+        shimmer=0.28,
+        subharmonic=0.50,
+        drive=2.7,
+    )
+    rattle = make_rattle_mod(n, lambda t: 31.0 - 10.5 * (t / dur), depth=0.65, jitter=0.20)
+
+    punch_src = [0.0] * n
+    roar_src = [0.0] * n
+    exhale_src = [0.0] * n
+
+    for i in range(n):
+        t = i * inv_sr
+        # Explosive chest punch onset (0..0.28s)
+        punch_env = (1.0 - math.exp(-t * 150.0)) * math.exp(-t * 9.5)
+        punch_src[i] = (glottal_sub[i] * 1.15 + random.uniform(-0.85, 0.85)) * punch_env
+
+        # Sustained bellowing roar body (0..1.15s)
+        roar_env = (1.0 - math.exp(-t * 50.0)) * math.exp(-max(0.0, t - 0.78) * 3.5)
+        roar_src[i] = (
+            glottal_main[i] * 0.72
+            + glottal_sub[i] * 0.55
+            + random.uniform(-0.52, 0.52)
+        ) * roar_env * rattle[i]
+
+        # Ragged breathy exhale tail (0.55..1.60s)
+        ex_env = (1.0 - math.exp(-t * 16.0)) * math.exp(-max(0.0, t - 0.96) * 3.4)
+        tail_w = 0.45 + 0.75 * clamp((t - 0.55) / 0.45, 0.0, 1.0)
+        exhale_src[i] = random.uniform(-1.0, 1.0) * ex_env * tail_w * (0.48 + 0.52 * rattle[i])
+
+    sub_bass = lowpass(punch_src, 130.0)
+    sub_body = lowpass(roar_src, 125.0)
+
+    # Core multi-formant bank: 240 / 620 / 1450 Hz
+    roar_formants = formant_bank(roar_src, [
+        (240.0, 2.5, 1.55),
+        (620.0, 2.9, 1.25),
+        (1450.0, 3.0, 0.92),
+    ])
+    # Sweeping jaw-opening resonance (960 Hz -> 310 Hz)
+    jaw_sweep = svf_bandpass_dynamic(
+        roar_src,
+        freq_fn=lambda t: 310.0 + 650.0 * math.exp(-t * 2.1),
+        q=3.1,
+    )
+
+    exhale_f = formant_bank(exhale_src, [
+        (620.0, 2.2, 0.62),
+        (1450.0, 2.2, 0.85),
+    ])
+    exhale_air = bandpass(exhale_src, 1800.0, 5200.0)
+
+    mix = [
+        sub_bass[i] * 0.62
+        + sub_body[i] * 0.42
+        + roar_formants[i] * 1.15
+        + jaw_sweep[i] * 1.65
+        + exhale_f[i] * 1.05
+        + exhale_air[i] * 0.82
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(31, 0.40), (71, 0.28), (134, 0.18)], decay=0.66)
+    return normalize(apply_fade(soft_clip(mix, 2.35), 0.002, 0.11), 0.96)
+
+
+def gen_raptor_chase_roar_b():
+    """
+    ~1.5s: Terrifying Chase Roar Variant B -- distinct two-stage aggressive bark
+    into furious raspy roar (55-130 Hz sub-bass + 240/620/1450 Hz multi-formants
+    + 22-32 Hz guttural glottal rattle + ragged exhale tail). Zero pure sine tones.
+    """
+    dur = 1.5
+    n = int(SAMPLE_RATE * dur)
+    inv_sr = 1.0 / SAMPLE_RATE
+
+    # Two-stage pitch contour: sharp bark (125 Hz) -> surging ferocious roar (130 -> 60 Hz)
+    def f0_variant_b(t):
+        if t < 0.24:
+            return 95.0 + 32.0 * math.exp(-t * 7.0)
+        u = t - 0.24
+        return 60.0 + 70.0 * math.exp(-u * 2.4) + 6.5 * math.sin(TWO_PI * 5.8 * u)
+
+    glottal_main = glottal_pulse_train(
+        n,
+        f0_fn=f0_variant_b,
+        jitter=0.085,
+        shimmer=0.28,
+        subharmonic=0.46,
+        drive=3.0,
+    )
+    glottal_sub = glottal_pulse_train(
+        n,
+        f0_fn=lambda t: 56.0 + 34.0 * math.exp(-max(0.0, t - 0.22) * 2.2),
+        jitter=0.095,
+        shimmer=0.30,
+        subharmonic=0.50,
+        drive=2.8,
+    )
+    rattle = make_rattle_mod(n, lambda t: 32.0 - 9.5 * (t / dur), depth=0.68, jitter=0.22)
+
+    roar_src = [0.0] * n
+    punch_src = [0.0] * n
+    exhale_src = [0.0] * n
+
+    for i in range(n):
+        t = i * inv_sr
+        # Stage 1: sharp aggressive bark (0.0..0.26s)
+        bark_env = (1.0 - math.exp(-t * 130.0)) * math.exp(-t * 9.0) if t < 0.30 else 0.0
+        # Stage 2: surging ferocious sustained roar (0.20..1.08s)
+        surge_env = (
+            (1.0 - math.exp(-(t - 0.20) * 45.0)) * math.exp(-max(0.0, t - 0.72) * 3.9)
+            if t >= 0.20
+            else 0.0
+        )
+        env = clamp(bark_env * 0.92 + surge_env * 1.05, 0.0, 1.1)
+
+        punch_src[i] = (glottal_sub[i] * 1.1 + random.uniform(-0.8, 0.8)) * (
+            bark_env * 0.85 + ((1.0 - math.exp(-max(0.0, t - 0.20) * 110.0)) * math.exp(-max(0.0, t - 0.20) * 8.0) if t >= 0.20 else 0.0)
+        )
+        roar_src[i] = (
+            glottal_main[i] * 0.74
+            + glottal_sub[i] * 0.52
+            + random.uniform(-0.56, 0.56)
+        ) * env * rattle[i]
+
+        # Ragged hissing exhale tail (0.65..1.50s)
+        ex_env = (1.0 - math.exp(-max(0.0, t - 0.22) * 18.0)) * math.exp(-max(0.0, t - 0.90) * 3.8) if t >= 0.22 else 0.0
+        tail_w = 0.40 + 0.80 * clamp((t - 0.62) / 0.38, 0.0, 1.0)
+        exhale_src[i] = random.uniform(-1.0, 1.0) * ex_env * tail_w * (0.45 + 0.55 * rattle[i])
+
+    sub_punch = lowpass(punch_src, 130.0)
+    sub_body = lowpass(roar_src, 125.0)
+
+    # Multi-formant bank (240 / 620 / 1450 Hz) with brighter aggressive rasp
+    roar_formants = formant_bank(roar_src, [
+        (240.0, 2.4, 1.45),
+        (620.0, 2.8, 1.32),
+        (1450.0, 2.9, 1.08),
+        (2200.0, 2.6, 0.45),
+    ])
+    # Sweeping snarl cavity formant
+    snarl_sweep = svf_bandpass_dynamic(
+        roar_src,
+        freq_fn=lambda t: 360.0 + 720.0 * math.exp(-max(0.0, t - 0.20) * 2.5),
+        q=3.0,
+    )
+
+    exhale_f = formant_bank(exhale_src, [
+        (620.0, 2.2, 0.58),
+        (1450.0, 2.2, 0.88),
+    ])
+    exhale_air = bandpass(exhale_src, 1950.0, 5400.0)
+
+    mix = [
+        sub_punch[i] * 0.58
+        + sub_body[i] * 0.40
+        + roar_formants[i] * 1.18
+        + snarl_sweep[i] * 1.55
+        + exhale_f[i] * 1.00
+        + exhale_air[i] * 0.88
+        for i in range(n)
+    ]
+    mix = add_reverb(mix, [(28, 0.38), (65, 0.26), (126, 0.16)], decay=0.64)
+    return normalize(apply_fade(soft_clip(mix, 2.4), 0.002, 0.10), 0.96)
 
 
 def gen_amb_lab_hum_drone():
@@ -1068,6 +1699,14 @@ def synthesize_all_wavs(output_dir=STAGING_DIR, only_names=None):
         "SFX_Raptor_FlinchRecoil": gen_raptor_flinch_recoil,
         "SFX_Raptor_DoorRam": gen_raptor_door_ram,
         "SFX_Raptor_CaptureJumpScare": gen_raptor_capture_jumpscare,
+        "SFX_Raptor_ClawStep_Walk": gen_raptor_clawstep_walk,
+        "SFX_Raptor_ClawStep_Run": gen_raptor_clawstep_run,
+        "SFX_Raptor_Breath_Close": gen_raptor_breath_close,
+        "SFX_Raptor_AmbientHiss": gen_raptor_ambient_hiss,
+        "SFX_Raptor_SearchSnarl": gen_raptor_search_snarl,
+        "SFX_Raptor_CuriousClick": gen_raptor_curious_click,
+        "SFX_Raptor_ChaseRoar_A": gen_raptor_chase_roar_a,
+        "SFX_Raptor_ChaseRoar_B": gen_raptor_chase_roar_b,
         "AMB_Lab_HumDrone": gen_amb_lab_hum_drone,
         "AMB_Distant_Drip": gen_amb_distant_drip,
     }

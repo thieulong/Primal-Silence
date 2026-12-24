@@ -25,10 +25,18 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 	/** Triggers a 2.0s flare flinch/recoil pause if not on cooldown. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
 	void TriggerFlareFlinch(FVector FlareLocation);
+
+	/** Launches a predatory forward-upward pounce lunge toward TargetLocation if grounded and off cooldown. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
+	bool TriggerPounceLunge(const FVector& TargetLocation);
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
+	bool IsPouncing() const { return bIsPouncing; }
 
 	UFUNCTION(BlueprintPure, Category = "Raptor|State")
 	EPSRaptorState GetCurrentState() const;
@@ -95,6 +103,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
 	float FlinchCooldown = 5.5f;
 
+	/** Cooldown (seconds) between predatory pounce lunges. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
+	float PounceCooldown = 5.0f;
+
 	/** Optional audio cues (safe if null). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	TObjectPtr<USoundBase> HissSound = nullptr;
@@ -118,23 +130,34 @@ public:
 	float IndoraptorMeshScale = 1.96f;
 
 protected:
+	struct FPSRaptorBonePoseParams
+	{
+		float GaitPhaseRad = 0.f;
+		float StrideWeight = 0.f;
+		float TurnBankDeg = 0.f;
+		float TailAmpDeg = 8.f;
+		float TailWavePhaseRad = 0.f;
+		float TailPitchBiasDeg = 0.f;
+		float SpinePitchDeg = 0.f;
+		float SpineYawDeg = 0.f;
+		float NeckPitchDeg = 0.f;
+		float NeckYawDeg = 0.f;
+		float HeadRollDeg = 0.f;
+		float JawOpenDeg = 4.f;
+		float ArmReachDeg = 0.f;
+		float ArmSwipeIntensity = 0.f;
+		float ArmFidgetPhase = 0.f;
+		float PounceAlpha = 0.f;
+	};
+
 	void SetupIndoraptorMesh();
 	void BuildProxyGeometry();
 	void HideProxyGeometry();
 	void ApplyDynamicProxyMaterials();
 	void UpdateProceduralAnimation(float DeltaTime);
-	void ApplySkeletalBonePose(
-		float GaitPhaseRad,
-		float StrideWeight,
-		float TailAmpDeg,
-		float TailWavePhaseRad,
-		float SpinePitchDeg,
-		float NeckPitchDeg,
-		float NeckYawDeg,
-		float HeadRollDeg,
-		float JawOpenDeg,
-		float ArmReachDeg);
-	void UpdateFootstepAudio(float DeltaTime);
+	void ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Pose);
+	void OnFootPlant(bool bIsRightFoot);
+	void UpdateAmbientVocalizations(float DeltaTime, EPSRaptorState State);
 	void UpdateBreathAudio(EPSRaptorState State);
 	void CheckCaptureOverlap();
 	FVector GetHeadAudioLocation() const;
@@ -221,7 +244,6 @@ protected:
 
 	float GaitCycleTime = 0.f;
 	float IdleBreathTime = 0.f;
-	float StepDistanceAccum = 0.f;
 	float LastChaseShriekTime = -100.f;
 	bool bBreathLoopAttempted = false;
 	float LastAppliedBreathVolume = 0.f;
@@ -229,11 +251,40 @@ protected:
 	float DoorRamPulseTimer = 0.f;
 	bool bCaptureTriggered = false;
 
+	// Pounce lunge state
+	bool bIsPouncing = false;
+	float LastPounceTime = -100.f;
+	float PounceAirTime = 0.f;
+	float CurrentPounceAlpha = 0.f;
+
+	// Dynamic banking (computed from Actor yaw angular velocity)
+	float PrevActorYaw = 0.f;
+	bool bHasPrevActorYaw = false;
+	float SmoothedYawRate = 0.f;
+
+	// Organic Patrol head wandering & posture shifts
+	float PatrolLookTimer = 1.5f;
+	float PatrolLookTargetYaw = 0.f;
+	float PatrolLookTargetPitch = 0.f;
+	float PatrolLookTargetRoll = 0.f;
+	float PatrolPostureTimer = 7.0f;
+	int32 PatrolPostureMode = 0; // 0 = Normal Prowl, 1 = Low Stalking Crouch, 2 = Upright Bipedal Scan/Sniff
+	float SuspiciousTiltSign = 1.f;
+
+	// Intermittent ambient vocalizations & jaw pulse
+	float AmbientVocalTimer = 6.5f;
+	float VocalJawPulseTimer = 0.f;
+
 	float CurrentBodyPitch = 0.f;
 	float CurrentBodyYaw = 0.f;
 	float CurrentBodyRoll = 0.f;
+	float CurrentSpinePitch = 0.f;
+	float CurrentSpineYaw = 0.f;
 	float CurrentLungeOffset = 0.f;
 	float CurrentJawOpen = 3.f;
 	float CurrentStrideWeight = 0.f;
+	float CurrentArmReach = 0.f;
+	float CurrentArmSwipe = 0.f;
+	float CurrentTailPitchBias = 0.f;
 	float TailWaveTime = 0.f;
 };

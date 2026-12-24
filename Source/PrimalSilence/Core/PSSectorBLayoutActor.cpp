@@ -1325,7 +1325,7 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 		PP.bOverride_AutoExposureMaxBrightness = true;
 		PP.AutoExposureMaxBrightness = 0.35f;
 		PP.bOverride_AutoExposureBias = true;
-		PP.AutoExposureBias = 2.2f;
+		PP.AutoExposureBias = 2.6f;
 		PP.bOverride_AutoExposureSpeedUp = true;
 		PP.AutoExposureSpeedUp = 20.0f;
 		PP.bOverride_AutoExposureSpeedDown = true;

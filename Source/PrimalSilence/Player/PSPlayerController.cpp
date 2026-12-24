@@ -134,9 +134,9 @@ float APSPlayerController::GetBrightnessPresetBias() const
 {
 	switch (BrightnessPresetIndex)
 	{
-	case 1:  return 3.4f;
-	case 2:  return 1.2f;
-	default: return 2.2f;
+	case 1:  return 3.6f;
+	case 2:  return 1.5f;
+	default: return 2.6f;
 	}
 }
 

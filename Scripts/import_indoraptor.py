@@ -1,7 +1,11 @@
 """
-Import the Indoraptor GLB model into /Game/Characters/Indoraptor using UE 5.9 Interchange / AssetImportTask,
-build clean skeletal-mesh PBR materials (M_Indoraptor_Body & M_Indoraptor_Eyes) sampling indoraptor_jwe_texture_0,
-assign them to Object_178 and Object_180, and save all assets.
+Bake real 2K tangent-space Normal and Roughness/Micro-AO PBR maps from
+Models/indoraptor-jwe/textures/gltf_embedded_0.png combined with crisp
+multi-scale Voronoi reptilian scale-cell relief, pebbly skin grain, and
+skin-fold wrinkles. Import them into /Game/Characters/Indoraptor, build
+/Game/Characters/Indoraptor/M_Indoraptor_Body_PBR, assign to Object_178
+(keeping M_Indoraptor_Eyes on Object_180), save all assets, and clean up
+/tmp/ps_indoraptor_tex/.
 
 Run via:
   /Volumes/SSD-250GB/UnrealEngine/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd \
@@ -11,16 +15,30 @@ Run via:
 """
 
 import os
+import shutil
+import struct
+import subprocess
+import zlib
 import unreal
 
 
 PROJECT_DIR = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 SOURCE_GLB = os.path.normpath(os.path.join(PROJECT_DIR, "Models", "indoraptor-jwe", "source", "indoraptor_jwe.glb"))
+SOURCE_ALBEDO_PNG = os.path.normpath(
+    os.path.join(PROJECT_DIR, "Models", "indoraptor-jwe", "textures", "gltf_embedded_0.png")
+)
+TMP_TEX_DIR = "/tmp/ps_indoraptor_tex"
+
 DEST_PATH = "/Game/Characters/Indoraptor"
-TEXTURE_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/Textures/indoraptor_jwe_texture_0"
+ALBEDO_TEX_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/Textures/indoraptor_jwe_texture_0"
+NORMAL_TEX_NAME = "T_Indoraptor_Normal"
+ROUGHNESS_TEX_NAME = "T_Indoraptor_Roughness"
+NORMAL_TEX_PATH = f"{DEST_PATH}/{NORMAL_TEX_NAME}"
+ROUGHNESS_TEX_PATH = f"{DEST_PATH}/{ROUGHNESS_TEX_NAME}"
+
 BODY_MESH_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_178"
 EYES_MESH_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_180"
-BODY_MAT_NAME = "M_Indoraptor_Body_Scales"
+BODY_MAT_NAME = "M_Indoraptor_Body_PBR"
 EYES_MAT_NAME = "M_Indoraptor_Eyes"
 
 
@@ -28,207 +46,700 @@ def log(msg: str) -> None:
     unreal.log(f"[ImportIndoraptor] {msg}")
 
 
-def create_or_update_material(mat_name: str, texture: unreal.Texture2D, is_eyes: bool) -> unreal.Material:
+# ---------------------------------------------------------------------------
+# Minimal pure-Python PNG reader/writer (8-bit RGB, non-interlaced)
+# ---------------------------------------------------------------------------
+def _paeth_predictor(a: int, b: int, c: int) -> int:
+    p = a + b - c
+    pa = abs(p - a)
+    pb = abs(p - b)
+    pc = abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    elif pb <= pc:
+        return b
+    return c
+
+
+def read_png_rgb(path: str):
+    """Decode an 8-bit non-interlaced RGB/RGBA PNG into (width, height, rgb_bytes)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"Not a PNG file: {path}")
+
+    pos = 8
+    width = height = bit_depth = color_type = 0
+    idat_chunks = []
+
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        chunk_type = data[pos + 4 : pos + 8]
+        chunk_data = data[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+
+        if chunk_type == b"IHDR":
+            width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(">IIBBBBB", chunk_data)
+            if bit_depth != 8 or color_type not in (2, 6) or interlace != 0:
+                raise ValueError(
+                    f"Unsupported PNG format: {width}x{height} depth={bit_depth} color={color_type} interlace={interlace}"
+                )
+        elif chunk_type == b"IDAT":
+            idat_chunks.append(chunk_data)
+        elif chunk_type == b"IEND":
+            break
+
+    bpp = 3 if color_type == 2 else 4
+    stride = width * bpp
+    raw = zlib.decompress(b"".join(idat_chunks))
+
+    recon = bytearray(height * stride)
+    in_pos = 0
+    for y in range(height):
+        filt_type = raw[in_pos]
+        in_pos += 1
+        row_start = y * stride
+        prev_start = (y - 1) * stride
+
+        if filt_type == 0:
+            recon[row_start : row_start + stride] = raw[in_pos : in_pos + stride]
+        elif filt_type == 1:
+            for i in range(stride):
+                left = recon[row_start + i - bpp] if i >= bpp else 0
+                recon[row_start + i] = (raw[in_pos + i] + left) & 0xFF
+        elif filt_type == 2:
+            for i in range(stride):
+                up = recon[prev_start + i] if y > 0 else 0
+                recon[row_start + i] = (raw[in_pos + i] + up) & 0xFF
+        elif filt_type == 3:
+            for i in range(stride):
+                left = recon[row_start + i - bpp] if i >= bpp else 0
+                up = recon[prev_start + i] if y > 0 else 0
+                recon[row_start + i] = (raw[in_pos + i] + ((left + up) >> 1)) & 0xFF
+        elif filt_type == 4:
+            for i in range(stride):
+                left = recon[row_start + i - bpp] if i >= bpp else 0
+                up = recon[prev_start + i] if y > 0 else 0
+                up_left = recon[prev_start + i - bpp] if (y > 0 and i >= bpp) else 0
+                recon[row_start + i] = (raw[in_pos + i] + _paeth_predictor(left, up, up_left)) & 0xFF
+        else:
+            raise ValueError(f"Unknown PNG filter type {filt_type} at row {y}")
+        in_pos += stride
+
+    if bpp == 4:
+        rgb = bytearray(width * height * 3)
+        rgb[0::3] = recon[0::4]
+        rgb[1::3] = recon[1::4]
+        rgb[2::3] = recon[2::4]
+        return width, height, bytes(rgb)
+
+    return width, height, bytes(recon)
+
+
+def _png_chunk(chunk_type: bytes, chunk_data: bytes) -> bytes:
+    crc = zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF
+    return struct.pack(">I", len(chunk_data)) + chunk_type + chunk_data + struct.pack(">I", crc)
+
+
+def write_png_rgb(path: str, width: int, height: int, rgb_bytes: bytes) -> None:
+    """Write an 8-bit RGB PNG file."""
+    stride = width * 3
+    raw_rows = bytearray(height * (stride + 1))
+    for y in range(height):
+        dst = y * (stride + 1)
+        src = y * stride
+        raw_rows[dst] = 0
+        raw_rows[dst + 1 : dst + 1 + stride] = rgb_bytes[src : src + stride]
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(raw_rows), level=6)
+    png_bytes = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(png_bytes)
+
+
+# ---------------------------------------------------------------------------
+# Fast C kernel: 2K bicubic diffuse relief + multi-scale Voronoi reptilian
+# scales + pebbly leather grain + Scharr normal + crevice roughness & micro-AO
+# ---------------------------------------------------------------------------
+BAKE_C_SOURCE = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <math.h>
+
+static inline int clampi(int v, int lo, int hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static inline float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static inline float smoothstep(float e0, float e1, float x) {
+    float t = clampf((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static inline float catmull_rom(float p0, float p1, float p2, float p3, float t) {
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return 0.5f * ((2.0f * p1) +
+                   (-p0 + p2) * t +
+                   (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+                   (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
+}
+
+// Deterministic integer hash -> [0, 1)
+static inline uint32_t hash2i(int x, int y, uint32_t seed) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + seed * 1442695041u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+static inline float hash2f(int x, int y, uint32_t seed) {
+    return (float)(hash2i(x, y, seed) & 0x00FFFFFFu) / 16777216.0f;
+}
+
+// Smooth value noise for organic scale domain warp and skin wrinkles
+static float value_noise(float x, float y, uint32_t seed) {
+    int ix = (int)floorf(x);
+    int iy = (int)floorf(y);
+    float fx = x - (float)ix;
+    float fy = y - (float)iy;
+    float ux = fx * fx * (3.0f - 2.0f * fx);
+    float uy = fy * fy * (3.0f - 2.0f * fy);
+
+    float a = hash2f(ix,     iy,     seed);
+    float b = hash2f(ix + 1, iy,     seed);
+    float c = hash2f(ix,     iy + 1, seed);
+    float d = hash2f(ix + 1, iy + 1, seed);
+    return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+}
+
+// Tileable Voronoi F2-F1 cellular distance for plump 3D reptilian scales
+// Returns edge distance (0 at crevice between scales, ~0.7 at scale crown) and cell random height
+static void voronoi_scales(float u, float v, int freq_x, int freq_y, uint32_t seed,
+                           float *out_edge, float *out_cell_rand) {
+    float px = u * (float)freq_x;
+    float py = v * (float)freq_y;
+    int ix = (int)floorf(px);
+    int iy = (int)floorf(py);
+    float fx = px - (float)ix;
+    float fy = py - (float)iy;
+
+    float d1 = 1e9f, d2 = 1e9f;
+    float best_rand = 0.5f;
+
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            int cx = ((ix + dx) % freq_x + freq_x) % freq_x;
+            int cy = ((iy + dy) % freq_y + freq_y) % freq_y;
+
+            // Jittered feature point inside cell (0.15..0.85 for even, organic reptile scales)
+            float jx = 0.15f + 0.70f * hash2f(cx, cy, seed);
+            float jy = 0.15f + 0.70f * hash2f(cx, cy, seed + 17u);
+
+            float rx = (float)dx + jx - fx;
+            float ry = (float)dy + jy - fy;
+            float dist = sqrtf(rx * rx + ry * ry);
+
+            if (dist < d1) {
+                d2 = d1;
+                d1 = dist;
+                best_rand = hash2f(cx, cy, seed + 53u);
+            } else if (dist < d2) {
+                d2 = dist;
+            }
+        }
+    }
+
+    *out_edge = clampf(d2 - d1, 0.0f, 1.0f);
+    *out_cell_rand = best_rand;
+}
+
+static void gaussian_blur(const float *src, float *dst, float *tmp, int w, int h, float sigma) {
+    int radius = (int)ceilf(sigma * 3.0f);
+    if (radius < 1) radius = 1;
+    int ksize = radius * 2 + 1;
+    float *k = (float *)malloc(sizeof(float) * ksize);
+    float sum = 0.0f;
+    float inv2s2 = 1.0f / (2.0f * sigma * sigma);
+    for (int i = -radius; i <= radius; ++i) {
+        float val = expf(-(float)(i * i) * inv2s2);
+        k[i + radius] = val;
+        sum += val;
+    }
+    for (int i = 0; i < ksize; ++i) k[i] /= sum;
+
+    for (int y = 0; y < h; ++y) {
+        const float *row = src + y * w;
+        float *out = tmp + y * w;
+        for (int x = 0; x < w; ++x) {
+            float acc = 0.0f;
+            for (int i = -radius; i <= radius; ++i) {
+                int sx = clampi(x + i, 0, w - 1);
+                acc += row[sx] * k[i + radius];
+            }
+            out[x] = acc;
+        }
+    }
+
+    for (int y = 0; y < h; ++y) {
+        float *out = dst + y * w;
+        for (int x = 0; x < w; ++x) {
+            float acc = 0.0f;
+            for (int i = -radius; i <= radius; ++i) {
+                int sy = clampi(y + i, 0, h - 1);
+                acc += tmp[sy * w + x] * k[i + radius];
+            }
+            out[x] = acc;
+        }
+    }
+    free(k);
+}
+
+static inline void scharr_grad(const float *img, int w, int h, int x, int y, float *gx, float *gy) {
+    int xm = clampi(x - 1, 0, w - 1);
+    int xp = clampi(x + 1, 0, w - 1);
+    int ym = clampi(y - 1, 0, h - 1);
+    int yp = clampi(y + 1, 0, h - 1);
+
+    float tl = img[ym * w + xm], tc = img[ym * w + x], tr = img[ym * w + xp];
+    float ml = img[y  * w + xm],                       mr = img[y  * w + xp];
+    float bl = img[yp * w + xm], bc = img[yp * w + x], br = img[yp * w + xp];
+
+    *gx = (-3.0f * tl + 3.0f * tr - 10.0f * ml + 10.0f * mr - 3.0f * bl + 3.0f * br) / 32.0f;
+    *gy = (-3.0f * tl - 10.0f * tc - 3.0f * tr + 3.0f * bl + 10.0f * bc + 3.0f * br) / 32.0f;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 7) {
+        fprintf(stderr, "Usage: bake_maps <in_rgb> <sw> <sh> <dw> <dh> <out_dir>\n");
+        return 1;
+    }
+    const char *in_path = argv[1];
+    int sw = atoi(argv[2]);
+    int sh = atoi(argv[3]);
+    int dw = atoi(argv[4]);
+    int dh = atoi(argv[5]);
+    const char *out_dir = argv[6];
+
+    size_t src_bytes = (size_t)sw * sh * 3;
+    uint8_t *rgb = (uint8_t *)malloc(src_bytes);
+    FILE *fi = fopen(in_path, "rb");
+    if (!fi || fread(rgb, 1, src_bytes, fi) != src_bytes) {
+        fprintf(stderr, "Failed to read %s\n", in_path);
+        return 2;
+    }
+    fclose(fi);
+
+    // 1. Extract diffuse luminance height at native 1024x1024
+    float *h_src = (float *)malloc(sizeof(float) * sw * sh);
+    for (int i = 0; i < sw * sh; ++i) {
+        float r = rgb[i * 3 + 0] / 255.0f;
+        float g = rgb[i * 3 + 1] / 255.0f;
+        float b = rgb[i * 3 + 2] / 255.0f;
+        float lum = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+        h_src[i] = powf(clampf(lum, 0.0f, 1.0f), 0.72f);
+    }
+    free(rgb);
+
+    // 2. Bicubic upscale diffuse height to 2048x2048
+    size_t dst_px = (size_t)dw * dh;
+    float *h_diff = (float *)malloc(sizeof(float) * dst_px);
+    for (int y = 0; y < dh; ++y) {
+        float fy = ((float)y + 0.5f) * ((float)sh / (float)dh) - 0.5f;
+        int iy = (int)floorf(fy);
+        float ty = fy - (float)iy;
+        int y0 = clampi(iy - 1, 0, sh - 1);
+        int y1 = clampi(iy,     0, sh - 1);
+        int y2 = clampi(iy + 1, 0, sh - 1);
+        int y3 = clampi(iy + 2, 0, sh - 1);
+
+        for (int x = 0; x < dw; ++x) {
+            float fx = ((float)x + 0.5f) * ((float)sw / (float)dw) - 0.5f;
+            int ix = (int)floorf(fx);
+            float tx = fx - (float)ix;
+            int x0 = clampi(ix - 1, 0, sw - 1);
+            int x1 = clampi(ix,     0, sw - 1);
+            int x2 = clampi(ix + 1, 0, sw - 1);
+            int x3 = clampi(ix + 2, 0, sw - 1);
+
+            float r0 = catmull_rom(h_src[y0*sw+x0], h_src[y0*sw+x1], h_src[y0*sw+x2], h_src[y0*sw+x3], tx);
+            float r1 = catmull_rom(h_src[y1*sw+x0], h_src[y1*sw+x1], h_src[y1*sw+x2], h_src[y1*sw+x3], tx);
+            float r2 = catmull_rom(h_src[y2*sw+x0], h_src[y2*sw+x1], h_src[y2*sw+x2], h_src[y2*sw+x3], tx);
+            float r3 = catmull_rom(h_src[y3*sw+x0], h_src[y3*sw+x1], h_src[y3*sw+x2], h_src[y3*sw+x3], tx);
+            h_diff[y * dw + x] = clampf(catmull_rom(r0, r1, r2, r3, ty), 0.0f, 1.0f);
+        }
+    }
+    free(h_src);
+
+    // 3. Multi-scale Gaussian pyramid of diffuse height (macro ridges + dorsal spine + osteoderms)
+    float *tmp     = (float *)malloc(sizeof(float) * dst_px);
+    float *d_fine  = (float *)malloc(sizeof(float) * dst_px);
+    float *d_med   = (float *)malloc(sizeof(float) * dst_px);
+    float *d_macro = (float *)malloc(sizeof(float) * dst_px);
+
+    gaussian_blur(h_diff, d_fine,  tmp, dw, dh, 1.0f);
+    gaussian_blur(h_diff, d_med,   tmp, dw, dh, 3.2f);
+    gaussian_blur(h_diff, d_macro, tmp, dw, dh, 10.0f);
+
+    // 4. Synthesize crisp 2K multi-scale procedural reptilian scale-cell height field
+    //    - Primary plump diamond/Voronoi reptile scales (~150x180 cells -> ~13px per scale at 2K)
+    //    - Secondary fine pebbly micro-scales (~340x360 cells -> ~6px per pebble)
+    //    - Organic domain warp + subtle leathery skin-fold creases
+    float *h_scales = (float *)malloc(sizeof(float) * dst_px);
+    float *scale_crown_mask = (float *)malloc(sizeof(float) * dst_px);
+
+    for (int y = 0; y < dh; ++y) {
+        float v = (float)y / (float)dh;
+        for (int x = 0; x < dw; ++x) {
+            float u = (float)x / (float)dw;
+            size_t idx = (size_t)y * dw + x;
+
+            // Gentle organic domain warp so scale rows follow natural contours instead of straight lines
+            float wx = (value_noise(u * 26.0f, v * 26.0f, 101u) - 0.5f) * 0.0085f;
+            float wy = (value_noise(u * 26.0f, v * 26.0f, 202u) - 0.5f) * 0.0085f;
+            float uw = u + wx;
+            float vw = v + wy;
+
+            // Primary reptile scales (slightly elongated along body flow)
+            float edge1, rand1;
+            voronoi_scales(uw, vw, 150, 180, 701u, &edge1, &rand1);
+            // Plump domed scale profile with crisp narrow crevice between scales
+            float dome1 = powf(smoothstep(0.015f, 0.32f, edge1), 0.52f);
+            float scale1 = dome1 * (0.78f + 0.22f * rand1);
+
+            // Secondary fine pebbly micro-scales / skin grain
+            float edge2, rand2;
+            voronoi_scales(uw * 1.0f + 0.13f, vw * 1.0f + 0.29f, 340, 360, 919u, &edge2, &rand2);
+            float dome2 = powf(smoothstep(0.02f, 0.34f, edge2), 0.60f);
+            float scale2 = dome2 * (0.80f + 0.20f * rand2);
+
+            // Subtle anatomical skin-fold creases (broad leathery wrinkles across neck/limbs)
+            float w_phase = (v * 52.0f) + value_noise(u * 16.0f, v * 16.0f, 303u) * 3.8f;
+            float wrinkle = 0.5f + 0.5f * sinf(w_phase * 6.2831853f);
+            wrinkle = powf(wrinkle, 1.8f);
+
+            // Combine scale layers into a unified micro-relief height field [0, 1]
+            float h_micro = scale1 * 0.64f + scale2 * 0.24f + wrinkle * 0.12f;
+            h_scales[idx] = h_micro;
+
+            // Crown mask (0 in deep scale crevices, 1 on raised scale crowns)
+            float crown = clampf(dome1 * 0.72f + dome2 * 0.28f, 0.0f, 1.0f);
+            scale_crown_mask[idx] = crown;
+        }
+    }
+
+    // Light anti-aliasing pass (sigma=0.65px) on procedural scale height so Scharr normals have zero pixel stair-stepping
+    float *h_scales_aa = (float *)malloc(sizeof(float) * dst_px);
+    gaussian_blur(h_scales, h_scales_aa, tmp, dw, dh, 0.65f);
+    free(tmp);
+    free(h_scales);
+
+    // 5. Bake Tangent-Space Normal Map + Roughness/Micro-AO Map
+    //    Roughness PNG channels:
+    //      R = Roughness (0.42 on raised scale crowns -> 0.82 in deep scale crevices)
+    //      G = Micro-AO  (0.66 in deep scale crevices -> 1.00 on raised scale crowns)
+    //      B = Roughness (copy of R for clean visual preview)
+    uint8_t *norm_rgb  = (uint8_t *)malloc(dst_px * 3);
+    uint8_t *rough_rgb = (uint8_t *)malloc(dst_px * 3);
+
+    double rough_sum = 0.0, ao_sum = 0.0;
+    float rough_min = 1.0f, rough_max = 0.0f;
+
+    for (int y = 0; y < dh; ++y) {
+        for (int x = 0; x < dw; ++x) {
+            size_t idx = (size_t)y * dw + x;
+
+            // Macro/osteoderm gradients from diffuse
+            float gxf, gyf, gxm, gym, gxb, gyb;
+            scharr_grad(d_fine,  dw, dh, x, y, &gxf, &gyf);
+            scharr_grad(d_med,   dw, dh, x, y, &gxm, &gym);
+            scharr_grad(d_macro, dw, dh, x, y, &gxb, &gyb);
+
+            // Crisp 3D procedural reptile scale gradients
+            float gxs, gys;
+            scharr_grad(h_scales_aa, dw, dh, x, y, &gxs, &gys);
+
+            float dx = gxf * 5.0f + gxm * 4.0f + gxb * 2.8f + gxs * 5.2f;
+            float dy = gyf * 5.0f + gym * 4.0f + gyb * 2.8f + gys * 5.2f;
+
+            // OpenGL / UE tangent-space normal: R=dX, G=dY, B=Z
+            float nx = -dx;
+            float ny = -dy;
+            float nz = 1.0f;
+            float inv_len = 1.0f / sqrtf(nx * nx + ny * ny + nz * nz);
+            nx *= inv_len;
+            ny *= inv_len;
+            nz *= inv_len;
+
+            norm_rgb[idx * 3 + 0] = (uint8_t)clampi((int)lroundf((nx * 0.5f + 0.5f) * 255.0f), 0, 255);
+            norm_rgb[idx * 3 + 1] = (uint8_t)clampi((int)lroundf((ny * 0.5f + 0.5f) * 255.0f), 0, 255);
+            norm_rgb[idx * 3 + 2] = (uint8_t)clampi((int)lroundf((nz * 0.5f + 0.5f) * 255.0f), 0, 255);
+
+            // Combine procedural scale crown + diffuse local crestness
+            float diff_crest = clampf(0.5f + (d_fine[idx] - d_macro[idx]) * 4.5f, 0.0f, 1.0f);
+            float crown = clampf(scale_crown_mask[idx] * 0.78f + diff_crest * 0.22f, 0.0f, 1.0f);
+
+            // Roughness: 0.42 on individual raised scale crowns, 0.84 in scale crevices
+            // Breaks up broad plastic specular into sharp individual reptilian scale glints!
+            float roughness = 0.84f - crown * (0.84f - 0.42f);
+            roughness = clampf(roughness, 0.40f, 0.86f);
+
+            // Micro-AO: subtle crevice darkening (0.68 in deep scale grooves -> 1.00 on crowns)
+            float micro_ao = 0.68f + crown * (1.00f - 0.68f);
+            micro_ao = clampf(micro_ao, 0.65f, 1.00f);
+
+            if (roughness < rough_min) rough_min = roughness;
+            if (roughness > rough_max) rough_max = roughness;
+            rough_sum += roughness;
+            ao_sum += micro_ao;
+
+            uint8_t rv = (uint8_t)clampi((int)lroundf(roughness * 255.0f), 0, 255);
+            uint8_t av = (uint8_t)clampi((int)lroundf(micro_ao  * 255.0f), 0, 255);
+            rough_rgb[idx * 3 + 0] = rv;
+            rough_rgb[idx * 3 + 1] = av;
+            rough_rgb[idx * 3 + 2] = rv;
+        }
+    }
+
+    char out_norm[512], out_rough[512];
+    snprintf(out_norm,  sizeof(out_norm),  "%s/normal_2k.rgb",    out_dir);
+    snprintf(out_rough, sizeof(out_rough), "%s/roughness_2k.rgb", out_dir);
+
+    FILE *fn = fopen(out_norm, "wb");
+    fwrite(norm_rgb, 1, dst_px * 3, fn);
+    fclose(fn);
+
+    FILE *fr = fopen(out_rough, "wb");
+    fwrite(rough_rgb, 1, dst_px * 3, fr);
+    fclose(fr);
+
+    printf("BAKED_OK rough_min=%.3f rough_mean=%.3f rough_max=%.3f ao_mean=%.3f\n",
+           rough_min, rough_sum / (double)dst_px, rough_max, ao_sum / (double)dst_px);
+
+    free(h_diff); free(d_fine); free(d_med); free(d_macro);
+    free(h_scales_aa); free(scale_crown_mask);
+    free(norm_rgb); free(rough_rgb);
+    return 0;
+}
+"""
+
+
+def bake_pbr_maps(albedo_png: str, out_dir: str):
+    """Bake 2048x2048 Normal and Roughness/Micro-AO PNGs into out_dir from albedo_png."""
+    os.makedirs(out_dir, exist_ok=True)
+    log(f"Reading source albedo PNG: {albedo_png}")
+    sw, sh, rgb_bytes = read_png_rgb(albedo_png)
+    log(f"Decoded albedo PNG: {sw}x{sh} RGB ({len(rgb_bytes)} bytes)")
+
+    raw_in_path = os.path.join(out_dir, "albedo_src.rgb")
+    with open(raw_in_path, "wb") as f:
+        f.write(rgb_bytes)
+
+    c_src_path = os.path.join(out_dir, "bake_maps.c")
+    bin_path = os.path.join(out_dir, "bake_maps")
+    with open(c_src_path, "w") as f:
+        f.write(BAKE_C_SOURCE)
+
+    log("Compiling 2K multi-scale Voronoi reptilian scale Normal/Roughness baker...")
+    subprocess.check_call(["/usr/bin/clang", "-O3", c_src_path, "-lm", "-o", bin_path])
+
+    dw, dh = 2048, 2048
+    out_text = subprocess.check_output(
+        [bin_path, raw_in_path, str(sw), str(sh), str(dw), str(dh), out_dir],
+        text=True,
+    ).strip()
+    log(f"Baker output: {out_text}")
+
+    norm_raw = os.path.join(out_dir, "normal_2k.rgb")
+    rough_raw = os.path.join(out_dir, "roughness_2k.rgb")
+    norm_png = os.path.join(out_dir, f"{NORMAL_TEX_NAME}.png")
+    rough_png = os.path.join(out_dir, f"{ROUGHNESS_TEX_NAME}.png")
+
+    with open(norm_raw, "rb") as f:
+        write_png_rgb(norm_png, dw, dh, f.read())
+    with open(rough_raw, "rb") as f:
+        write_png_rgb(rough_png, dw, dh, f.read())
+
+    log(f"Wrote {norm_png} ({os.path.getsize(norm_png)} bytes)")
+    log(f"Wrote {rough_png} ({os.path.getsize(rough_png)} bytes)")
+    return norm_png, rough_png
+
+
+def import_baked_texture(png_path: str, asset_name: str, is_normal: bool) -> unreal.Texture2D:
+    task = unreal.AssetImportTask()
+    task.filename = png_path
+    task.destination_path = DEST_PATH
+    task.destination_name = asset_name
+    task.automated = True
+    task.replace_existing = True
+    task.replace_existing_settings = True
+    task.save = True
+
+    asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+    asset_tools.import_asset_tasks([task])
+
+    asset_path = f"{DEST_PATH}/{asset_name}"
+    tex = unreal.EditorAssetLibrary.load_asset(asset_path)
+    if not tex:
+        unreal.log_error(f"[ImportIndoraptor] Failed to import texture {asset_path}")
+        return None
+
+    if is_normal:
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        tex.set_editor_property("srgb", False)
+    else:
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+        tex.set_editor_property("srgb", False)
+
+    unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
+    log(
+        f"Imported & configured {tex.get_path_name()} "
+        f"(compression={tex.get_editor_property('compression_settings')}, srgb={tex.get_editor_property('srgb')})"
+    )
+    return tex
+
+
+def create_body_pbr_material(
+    mat_name: str,
+    albedo_tex: unreal.Texture2D,
+    normal_tex: unreal.Texture2D,
+    roughness_tex: unreal.Texture2D,
+) -> unreal.Material:
+    mat_path = f"{DEST_PATH}/{mat_name}"
+    mel = unreal.MaterialEditingLibrary
+
+    # Never call delete_all_material_expressions on an existing material in UE 5.9 (!IsRooted() hazard).
+    if unreal.EditorAssetLibrary.does_asset_exist(mat_path):
+        mat = unreal.EditorAssetLibrary.load_asset(mat_path)
+        if mat:
+            log(f"Loaded existing PBR material: {mat.get_path_name()}")
+            return mat
+
+    asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mat = asset_tools.create_asset(mat_name, DEST_PATH, unreal.Material, unreal.MaterialFactoryNew())
+    if not mat:
+        unreal.log_error(f"[ImportIndoraptor] Failed to create material {mat_path}")
+        return None
+
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mat.set_editor_property("two_sided", True)
+
+    # Shared Roughness / Micro-AO texture sample (R = Roughness 0.42..0.84, G = Scale Crevice Micro-AO 0.68..1.00)
+    rough_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -680, 40)
+    rough_node.set_editor_property("texture", roughness_tex)
+    rough_node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+
+    # 1. BaseColor: True Indoraptor albedo (dark reptilian scales, armored spine plates, golden-yellow flank stripes)
+    #    Multiplied by subtle scale-crevice micro-AO (rough_node.G) so every 3D scale groove reads crisply.
+    albedo_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -680, -240)
+    albedo_node.set_editor_property("texture", albedo_tex)
+    albedo_node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+
+    pow_exp = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -500, -120)
+    pow_exp.set_editor_property("r", 1.15)
+
+    albedo_pow = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -380, -220)
+    mel.connect_material_expressions(albedo_node, "RGB", albedo_pow, "Base")
+    mel.connect_material_expressions(pow_exp, "", albedo_pow, "Exp")
+
+    albedo_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -380, -100)
+    albedo_scale.set_editor_property("r", 0.98)
+
+    albedo_scaled = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -220, -200)
+    mel.connect_material_expressions(albedo_pow, "", albedo_scaled, "A")
+    mel.connect_material_expressions(albedo_scale, "", albedo_scaled, "B")
+
+    albedo_ao = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, -180)
+    mel.connect_material_expressions(albedo_scaled, "", albedo_ao, "A")
+    mel.connect_material_expressions(rough_node, "G", albedo_ao, "B")
+    mel.connect_material_property(albedo_ao, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    # 2. Normal Map: Real baked 2K Voronoi-scale + macro Scharr Normal Map boosted by (1.9, 1.9, 1.0) -> Normalize
+    normal_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -680, 280)
+    normal_node.set_editor_property("texture", normal_tex)
+    normal_node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+
+    normal_boost = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -680, 500)
+    normal_boost.set_editor_property("constant", unreal.LinearColor(1.9, 1.9, 1.0, 1.0))
+
+    normal_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -380, 340)
+    mel.connect_material_expressions(normal_node, "RGB", normal_mul, "A")
+    mel.connect_material_expressions(normal_boost, "", normal_mul, "B")
+
+    normal_norm = mel.create_material_expression(mat, unreal.MaterialExpressionNormalize, -160, 340)
+    mel.connect_material_expressions(normal_mul, "", normal_norm, "VectorInput")
+    mel.connect_material_property(normal_norm, "", unreal.MaterialProperty.MP_NORMAL)
+
+    # 3. Roughness Map: R channel (0.42 raised scale crowns -> 0.84 matte crevices)
+    mel.connect_material_property(rough_node, "R", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    # 4. Organic Leathery Specular (0.38) & Metallic (0.02)
+    spec_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -220, -20)
+    spec_node.set_editor_property("r", 0.38)
+    mel.connect_material_property(spec_node, "", unreal.MaterialProperty.MP_SPECULAR)
+
+    metal_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -220, -90)
+    metal_node.set_editor_property("r", 0.02)
+    mel.connect_material_property(metal_node, "", unreal.MaterialProperty.MP_METALLIC)
+
+    mel.layout_material_expressions(mat)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(mat_path, only_if_is_dirty=False)
+    log(f"Created & compiled PBR material: {mat.get_path_name()} (used_with_skeletal_mesh=True, two_sided=True)")
+    return mat
+
+
+def create_or_load_eyes_material(mat_name: str, texture: unreal.Texture2D) -> unreal.Material:
     mat_path = f"{DEST_PATH}/{mat_name}"
     mel = unreal.MaterialEditingLibrary
 
     if unreal.EditorAssetLibrary.does_asset_exist(mat_path):
         mat = unreal.EditorAssetLibrary.load_asset(mat_path)
         if mat:
-            log(f"Loaded existing material: {mat.get_path_name()}")
+            log(f"Loaded existing eyes material: {mat.get_path_name()}")
             return mat
 
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     mat = asset_tools.create_asset(mat_name, DEST_PATH, unreal.Material, unreal.MaterialFactoryNew())
-
     if not mat:
-        unreal.log_error(f"[ImportIndoraptor] Failed to create/load material {mat_path}")
+        unreal.log_error(f"[ImportIndoraptor] Failed to create eyes material {mat_path}")
         return None
 
     mat.set_editor_property("used_with_skeletal_mesh", True)
-    mat.set_editor_property("two_sided", not is_eyes)
+    mat.set_editor_property("two_sided", False)
 
-    # Sample the obsidian-black & gold scale texture directly
     tex_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -620, -120)
     tex_node.set_editor_property("texture", texture)
     tex_node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    mel.connect_material_property(tex_node, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    if is_eyes:
-        mel.connect_material_property(tex_node, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 240)
+    rough_node.set_editor_property("r", 0.14)
+    mel.connect_material_property(rough_node, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
-        rough_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 240)
-        rough_node.set_editor_property("r", 0.14)
-        mel.connect_material_property(rough_node, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    spec_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 340)
+    spec_node.set_editor_property("r", 0.85)
+    mel.connect_material_property(spec_node, "", unreal.MaterialProperty.MP_SPECULAR)
 
-        spec_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 340)
-        spec_node.set_editor_property("r", 0.85)
-        mel.connect_material_property(spec_node, "", unreal.MaterialProperty.MP_SPECULAR)
+    metal_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 140)
+    metal_node.set_editor_property("r", 0.0)
+    mel.connect_material_property(metal_node, "", unreal.MaterialProperty.MP_METALLIC)
 
-        metal_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 140)
-        metal_node.set_editor_property("r", 0.0)
-        mel.connect_material_property(metal_node, "", unreal.MaterialProperty.MP_METALLIC)
-
-        # Subtle fiery amber glow on the slit eyes in dark corridors
-        emissive_mult = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, -140)
-        emissive_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, -180)
-        emissive_scale.set_editor_property("r", 2.4)
-        mel.connect_material_expressions(tex_node, "RGB", emissive_mult, "A")
-        mel.connect_material_expressions(emissive_scale, "", emissive_mult, "B")
-        mel.connect_material_property(emissive_mult, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    else:
-        # 1. Smooth UV-locked Reptilian Scale Height (NOISEFUNCTION_SIMPLEX_ALU + UV finite differences -> 0 DDX/DDY glitter!)
-        uv_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1300, 260)
-        uv_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -1300, 360)
-        uv_scale.set_editor_property("r", 22.0)
-        uv_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1140, 280)
-        mel.connect_material_expressions(uv_node, "", uv_mul, "A")
-        mel.connect_material_expressions(uv_scale, "", uv_mul, "B")
-
-        def make_pos3(uv_expr, x_pos, y_pos):
-            z0 = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, x_pos - 120, y_pos + 60)
-            z0.set_editor_property("r", 0.0)
-            p3 = mel.create_material_expression(mat, unreal.MaterialExpressionAppendVector, x_pos, y_pos)
-            mel.connect_material_expressions(uv_expr, "", p3, "A")
-            mel.connect_material_expressions(z0, "", p3, "B")
-            return p3
-
-        def make_scale_noise(pos_expr, x_pos, y_pos):
-            n = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, x_pos, y_pos)
-            n.set_editor_property("noise_function", unreal.NoiseFunction.NOISEFUNCTION_SIMPLEX_TEX)
-            n.set_editor_property("scale", 1.5)
-            n.set_editor_property("levels", 2)
-            n.set_editor_property("quality", 1)
-            n.set_editor_property("output_min", 0.0)
-            n.set_editor_property("output_max", 1.0)
-            mel.connect_material_expressions(pos_expr, "", n, "Position")
-            return n
-
-        # UV offsets for smooth analytic-style tangent normal (eps = 0.05 in scaled UV space -> anti-aliased scales)
-        eps_x = mel.create_material_expression(mat, unreal.MaterialExpressionConstant2Vector, -1140, 420)
-        eps_x.set_editor_property("r", 0.05)
-        eps_x.set_editor_property("g", 0.0)
-        uv_dx = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -980, 400)
-        mel.connect_material_expressions(uv_mul, "", uv_dx, "A")
-        mel.connect_material_expressions(eps_x, "", uv_dx, "B")
-
-        eps_y = mel.create_material_expression(mat, unreal.MaterialExpressionConstant2Vector, -1140, 540)
-        eps_y.set_editor_property("r", 0.0)
-        eps_y.set_editor_property("g", 0.05)
-        uv_dy = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -980, 520)
-        mel.connect_material_expressions(uv_mul, "", uv_dy, "A")
-        mel.connect_material_expressions(eps_y, "", uv_dy, "B")
-
-        pos_0 = make_pos3(uv_mul, -820, 260)
-        pos_x = make_pos3(uv_dx, -820, 400)
-        pos_y = make_pos3(uv_dy, -820, 540)
-
-        h0 = make_scale_noise(pos_0, -640, 260)
-        hx = make_scale_noise(pos_x, -640, 400)
-        hy = make_scale_noise(pos_y, -640, 540)
-
-        # Gentle Voronoi scale plate modulation for roughness & subtle crevice darkening (NOT fed to DDX/DDY!)
-        voronoi_rough = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -640, 120)
-        voronoi_rough.set_editor_property("noise_function", unreal.NoiseFunction.NOISEFUNCTION_VORONOI_ALU)
-        voronoi_rough.set_editor_property("scale", 1.35)
-        voronoi_rough.set_editor_property("levels", 1)
-        voronoi_rough.set_editor_property("quality", 1)
-        voronoi_rough.set_editor_property("output_min", 0.0)
-        voronoi_rough.set_editor_property("output_max", 1.0)
-        mel.connect_material_expressions(pos_0, "", voronoi_rough, "Position")
-
-        # 2. BaseColor: sleek obsidian-black hide with subtle scale crevice AO so gold stripe pops cleanly
-        tint_mult = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -340, -120)
-        tint_const = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -540, -20)
-        tint_const.set_editor_property("constant", unreal.LinearColor(0.22, 0.22, 0.25, 1.0))
-        mel.connect_material_expressions(tex_node, "RGB", tint_mult, "A")
-        mel.connect_material_expressions(tint_const, "", tint_mult, "B")
-
-        ao_min = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -460, 40)
-        ao_min.set_editor_property("r", 0.86)
-        ao_max = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -460, 100)
-        ao_max.set_editor_property("r", 1.0)
-        scale_ao = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -300, 40)
-        mel.connect_material_expressions(ao_min, "", scale_ao, "A")
-        mel.connect_material_expressions(ao_max, "", scale_ao, "B")
-        mel.connect_material_expressions(h0, "", scale_ao, "Alpha")
-
-        base_final = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -140, -80)
-        mel.connect_material_expressions(tint_mult, "", base_final, "A")
-        mel.connect_material_expressions(scale_ao, "", base_final, "B")
-        mel.connect_material_property(base_final, "", unreal.MaterialProperty.MP_BASE_COLOR)
-
-        # 3. Clean Anti-Aliased Tangent-Space Normal (gentle strength 0.55, zero screen-space DDX/DDY spikes)
-        sub_x = mel.create_material_expression(mat, unreal.MaterialExpressionSubtract, -420, 400)
-        mel.connect_material_expressions(h0, "", sub_x, "A")
-        mel.connect_material_expressions(hx, "", sub_x, "B")
-
-        sub_y = mel.create_material_expression(mat, unreal.MaterialExpressionSubtract, -420, 520)
-        mel.connect_material_expressions(h0, "", sub_y, "A")
-        mel.connect_material_expressions(hy, "", sub_y, "B")
-
-        bump_strength = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -420, 640)
-        bump_strength.set_editor_property("r", 0.55)
-
-        dx_scaled = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, 400)
-        mel.connect_material_expressions(sub_x, "", dx_scaled, "A")
-        mel.connect_material_expressions(bump_strength, "", dx_scaled, "B")
-
-        dy_scaled = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, 520)
-        mel.connect_material_expressions(sub_y, "", dy_scaled, "A")
-        mel.connect_material_expressions(bump_strength, "", dy_scaled, "B")
-
-        n_xy = mel.create_material_expression(mat, unreal.MaterialExpressionAppendVector, -80, 440)
-        mel.connect_material_expressions(dx_scaled, "", n_xy, "A")
-        mel.connect_material_expressions(dy_scaled, "", n_xy, "B")
-
-        n_z = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -80, 560)
-        n_z.set_editor_property("r", 1.0)
-
-        n_xyz = mel.create_material_expression(mat, unreal.MaterialExpressionAppendVector, 60, 460)
-        mel.connect_material_expressions(n_xy, "", n_xyz, "A")
-        mel.connect_material_expressions(n_z, "", n_xyz, "B")
-
-        n_norm = mel.create_material_expression(mat, unreal.MaterialExpressionNormalize, 200, 460)
-        mel.connect_material_expressions(n_xyz, "", n_norm, "VectorInput")
-        mel.connect_material_property(n_norm, "", unreal.MaterialProperty.MP_NORMAL)
-
-        # 4. Smooth Wet-Organic Roughness (0.36 scale crests -> 0.52 matte crevices)
-        rough_min = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 140)
-        rough_min.set_editor_property("r", 0.36)
-        rough_max = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 220)
-        rough_max.set_editor_property("r", 0.52)
-        rough_lerp = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -80, 180)
-        mel.connect_material_expressions(rough_min, "", rough_lerp, "A")
-        mel.connect_material_expressions(rough_max, "", rough_lerp, "B")
-        mel.connect_material_expressions(voronoi_rough, "", rough_lerp, "Alpha")
-        mel.connect_material_property(rough_lerp, "", unreal.MaterialProperty.MP_ROUGHNESS)
-
-        # 5. Organic Specular (0.45) & Metallic (0.02)
-        spec_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 300)
-        spec_node.set_editor_property("r", 0.45)
-        mel.connect_material_property(spec_node, "", unreal.MaterialProperty.MP_SPECULAR)
-
-        metal_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 60)
-        metal_node.set_editor_property("r", 0.02)
-        mel.connect_material_property(metal_node, "", unreal.MaterialProperty.MP_METALLIC)
-
-        # 6. Subtle Dark Rim Sheen: Fresnel (Exponent 4.5) * obsidian tint (0.015, 0.018, 0.022)
-        fresnel = mel.create_material_expression(mat, unreal.MaterialExpressionFresnel, -260, -280)
-        fresnel.set_editor_property("exponent", 4.5)
-        fresnel.set_editor_property("base_reflect_fraction", 0.03)
-
-        rim_tint = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -260, -180)
-        rim_tint.set_editor_property("constant", unreal.LinearColor(0.015, 0.018, 0.022, 1.0))
-
-        rim_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -60, -240)
-        mel.connect_material_expressions(fresnel, "", rim_mul, "A")
-        mel.connect_material_expressions(rim_tint, "", rim_mul, "B")
-        mel.connect_material_property(rim_mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    emissive_mult = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, -140)
+    emissive_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, -180)
+    emissive_scale.set_editor_property("r", 2.4)
+    mel.connect_material_expressions(tex_node, "RGB", emissive_mult, "A")
+    mel.connect_material_expressions(emissive_scale, "", emissive_mult, "B")
+    mel.connect_material_property(emissive_mult, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     mel.layout_material_expressions(mat)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(mat_path, only_if_is_dirty=False)
-    log(f"Created & compiled material: {mat.get_path_name()} (used_with_skeletal_mesh=True, two_sided={not is_eyes})")
+    log(f"Created & compiled eyes material: {mat.get_path_name()}")
     return mat
 
 
@@ -250,19 +761,23 @@ def assign_material_to_skeletal_mesh(mesh_path: str, mat: unreal.Material) -> No
 
 
 def run_import() -> None:
-    log(f"Project dir: {PROJECT_DIR}")
-    log(f"Source GLB:  {SOURCE_GLB}")
-    log(f"Dest path:   {DEST_PATH}")
+    log(f"Project dir:   {PROJECT_DIR}")
+    log(f"Source GLB:    {SOURCE_GLB}")
+    log(f"Source Albedo: {SOURCE_ALBEDO_PNG}")
+    log(f"Dest path:     {DEST_PATH}")
 
-    if not os.path.isfile(SOURCE_GLB):
-        unreal.log_error(f"[ImportIndoraptor] Source GLB not found: {SOURCE_GLB}")
+    if not os.path.isfile(SOURCE_ALBEDO_PNG):
+        unreal.log_error(f"[ImportIndoraptor] Source albedo PNG not found: {SOURCE_ALBEDO_PNG}")
         return
 
     if not unreal.EditorAssetLibrary.does_directory_exist(DEST_PATH):
         unreal.EditorAssetLibrary.make_directory(DEST_PATH)
 
-    # Import GLB if assets do not exist yet
-    if not unreal.EditorAssetLibrary.does_asset_exist(BODY_MESH_PATH) or not unreal.EditorAssetLibrary.does_asset_exist(TEXTURE_PATH):
+    # 1. Import GLB if skeletal meshes or albedo texture do not exist yet
+    if not unreal.EditorAssetLibrary.does_asset_exist(BODY_MESH_PATH) or not unreal.EditorAssetLibrary.does_asset_exist(ALBEDO_TEX_PATH):
+        if not os.path.isfile(SOURCE_GLB):
+            unreal.log_error(f"[ImportIndoraptor] Source GLB not found: {SOURCE_GLB}")
+            return
         task = unreal.AssetImportTask()
         task.filename = SOURCE_GLB
         task.destination_path = DEST_PATH
@@ -270,61 +785,40 @@ def run_import() -> None:
         task.replace_existing = True
         task.replace_existing_settings = True
         task.save = True
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
 
-        asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
-        asset_tools.import_asset_tasks([task])
-
-    texture = unreal.EditorAssetLibrary.load_asset(TEXTURE_PATH)
-    if not texture:
-        unreal.log_error(f"[ImportIndoraptor] Texture not found at {TEXTURE_PATH}")
+    albedo_tex = unreal.EditorAssetLibrary.load_asset(ALBEDO_TEX_PATH)
+    if not albedo_tex:
+        unreal.log_error(f"[ImportIndoraptor] Albedo texture not found at {ALBEDO_TEX_PATH}")
         return
 
-    # Ensure sRGB is enabled on the albedo scale texture
-    texture.set_editor_property("srgb", True)
-    unreal.EditorAssetLibrary.save_asset(TEXTURE_PATH, only_if_is_dirty=False)
+    albedo_tex.set_editor_property("srgb", True)
+    unreal.EditorAssetLibrary.save_asset(ALBEDO_TEX_PATH, only_if_is_dirty=False)
 
-    body_mat = create_or_update_material(BODY_MAT_NAME, texture, is_eyes=False)
-    eyes_mat = create_or_update_material(EYES_MAT_NAME, texture, is_eyes=True)
+    # 2. Bake 2K Voronoi-scale Normal & Roughness/Micro-AO maps in /tmp/ps_indoraptor_tex/ and import into UE
+    try:
+        norm_png, rough_png = bake_pbr_maps(SOURCE_ALBEDO_PNG, TMP_TEX_DIR)
+        normal_tex = import_baked_texture(norm_png, NORMAL_TEX_NAME, is_normal=True)
+        roughness_tex = import_baked_texture(rough_png, ROUGHNESS_TEX_NAME, is_normal=False)
+    finally:
+        if os.path.isdir(TMP_TEX_DIR):
+            shutil.rmtree(TMP_TEX_DIR, ignore_errors=True)
+            log(f"Cleaned up temporary directory: {TMP_TEX_DIR}")
 
+    if not normal_tex or not roughness_tex:
+        unreal.log_error("[ImportIndoraptor] Failed to import baked Normal/Roughness textures")
+        return
+
+    # 3. Create brand-new M_Indoraptor_Body_PBR & ensure M_Indoraptor_Eyes exists
+    body_mat = create_body_pbr_material(BODY_MAT_NAME, albedo_tex, normal_tex, roughness_tex)
+    eyes_mat = create_or_load_eyes_material(EYES_MAT_NAME, albedo_tex)
+
+    # 4. Assign directly to Object_178 and Object_180
     assign_material_to_skeletal_mesh(BODY_MESH_PATH, body_mat)
     assign_material_to_skeletal_mesh(EYES_MESH_PATH, eyes_mat)
 
     saved = unreal.EditorAssetLibrary.save_directory(DEST_PATH, only_if_is_dirty=False, recursive=True)
     log(f"save_directory({DEST_PATH}) -> {saved}")
-
-    # Measure actual world bounds of APSRaptorCharacter in L_SectorB_Greybox (read-only)
-    report_lines = [
-        f"BodyMat: {body_mat.get_path_name() if body_mat else 'None'}",
-        f"EyesMat: {eyes_mat.get_path_name() if eyes_mat else 'None'}",
-    ]
-    if unreal.EditorAssetLibrary.does_asset_exist("/Game/Maps/L_SectorB_Greybox"):
-        unreal.EditorLoadingAndSavingUtils.load_map("/Game/Maps/L_SectorB_Greybox")
-        actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        for actor in actor_sub.get_all_level_actors():
-            if actor.get_class().get_name() == "PSRaptorCharacter":
-                loc = actor.get_actor_location()
-                mesh_comp = actor.get_component_by_class(unreal.SkeletalMeshComponent)
-                origin, extent = actor.get_actor_bounds(only_colliding_components=False)
-                report_lines.append(f"Raptor ActorLoc=({loc.x:.1f}, {loc.y:.1f}, {loc.z:.1f})")
-                report_lines.append(
-                    f"Raptor ActorBounds MinZ={origin.z - extent.z:.1f} MaxZ={origin.z + extent.z:.1f} "
-                    f"TotalHeight={extent.z * 2.0:.1f} cm"
-                )
-                if mesh_comp:
-                    mo, me, _radius = unreal.SystemLibrary.get_component_bounds(mesh_comp)
-                    report_lines.append(
-                        f"BodyMesh WorldBounds Min=({mo.x-me.x:.1f},{mo.y-me.y:.1f},{mo.z-me.z:.1f}) "
-                        f"Max=({mo.x+me.x:.1f},{mo.y+me.y:.1f},{mo.z+me.z:.1f}) "
-                        f"Height={me.z*2.0:.1f} cm"
-                    )
-                    report_lines.append(f"BodyMesh Mat0={mesh_comp.get_material(0).get_path_name() if mesh_comp.get_material(0) else 'None'}")
-
-    report_path = "/Users/thieulong/.gemini/antigravity/brain/e320d6fb-8751-4430-99d6-adcc7b173bc2/scratch/indoraptor_fix_report.txt"
-    os.makedirs(os.path.dirname(report_path), exist_ok=True)
-    with open(report_path, "w") as f:
-        f.write("\n".join(report_lines) + "\n")
-    for rl in report_lines:
-        log(rl)
 
 
 if __name__ == "__main__":

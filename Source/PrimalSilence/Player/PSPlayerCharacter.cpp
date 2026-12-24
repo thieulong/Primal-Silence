@@ -82,6 +82,8 @@ APSPlayerCharacter::APSPlayerCharacter()
 		MoveComp->NavAgentProps.bCanCrouch = true;
 		MoveComp->SetCrouchedHalfHeight(44.0f);
 		MoveComp->bCanWalkOffLedgesWhenCrouching = true;
+		MoveComp->JumpZVelocity = 420.0f;
+		MoveComp->AirControl = 0.25f;
 	}
 
 	bUseControllerRotationYaw = true;
@@ -153,6 +155,9 @@ void APSPlayerCharacter::BuildInputMappings()
 	CrouchAction = NewObject<UInputAction>(this, TEXT("IA_PSCrouch"));
 	CrouchAction->ValueType = EInputActionValueType::Boolean;
 
+	JumpAction = NewObject<UInputAction>(this, TEXT("IA_PSJump"));
+	JumpAction->ValueType = EInputActionValueType::Boolean;
+
 	InteractAction = NewObject<UInputAction>(this, TEXT("IA_PSInteract"));
 	InteractAction->ValueType = EInputActionValueType::Boolean;
 
@@ -195,6 +200,9 @@ void APSPlayerCharacter::BuildInputMappings()
 	// Crouch
 	PlayerMappingContext->MapKey(CrouchAction, EKeys::LeftControl);
 	PlayerMappingContext->MapKey(CrouchAction, EKeys::C);
+
+	// Jump
+	PlayerMappingContext->MapKey(JumpAction, EKeys::SpaceBar);
 
 	// Interact (binary tap interactables)
 	PlayerMappingContext->MapKey(InteractAction, EKeys::E);
@@ -241,6 +249,10 @@ void APSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleSprintStop);
 
 		EnhancedInput->BindAction(CrouchAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleCrouchToggle);
+
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleJumpStart);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleJumpStop);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleJumpStop);
 
 		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleInteractStart);
 
@@ -333,6 +345,44 @@ void APSPlayerCharacter::HandleCrouchToggle()
 		bWantsSprint = false;
 		Crouch();
 	}
+}
+
+void APSPlayerCharacter::HandleJumpStart()
+{
+	if (bCaptureJumpScareActive || bIsCrouched)
+	{
+		return;
+	}
+
+	// Block jumping under low crawlspace ceilings (+185 cm upward clearance check)
+	if (UWorld* World = GetWorld())
+	{
+		const FVector Start = GetActorLocation();
+		const FVector End = Start + FVector(0.0f, 0.0f, 185.0f);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(PSJumpCeilingCheck), false, this);
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+		{
+			return;
+		}
+	}
+
+	Jump();
+}
+
+void APSPlayerCharacter::HandleJumpStop()
+{
+	StopJumping();
+}
+
+void APSPlayerCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+
+	const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, 80.0f);
+	const float Pitch = FMath::FRandRange(0.90f, 1.02f);
+	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Footstep_Sprint, FeetLoc, 0.85f, Pitch);
+	ReportNoiseEvent(PSNoiseTags::Footstep, 0.72f, 1800.0f);
 }
 
 void APSPlayerCharacter::HandleInteractStart()
