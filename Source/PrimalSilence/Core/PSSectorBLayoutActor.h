@@ -87,8 +87,8 @@ protected:
 	void AddRotatedBoxInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& Center, const FVector& Size, const FRotator& Rotation);
 	void AddCylinderInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& Center, float Radius, float Height, const FRotator& Rotation = FRotator::ZeroRotator);
 	void AddWallSegment(const FVector& MinCorner, const FVector& MaxCorner);
-	void AddWallWithDoorwayX(float WallY, float StartX, float EndX, float DoorCenterX, float DoorWidth = 200.0f, float DoorHeight = 292.0f, float Thickness = 30.0f);
-	void AddWallWithDoorwayY(float WallX, float StartY, float EndY, float DoorCenterY, float DoorWidth = 200.0f, float DoorHeight = 292.0f, float Thickness = 30.0f);
+	void AddWallWithDoorwayX(float WallY, float StartX, float EndX, float DoorCenterX, float DoorWidth = 200.0f, float DoorHeight = 318.0f, float Thickness = 30.0f);
+	void AddWallWithDoorwayY(float WallX, float StartY, float EndY, float DoorCenterY, float DoorWidth = 200.0f, float DoorHeight = 318.0f, float Thickness = 30.0f);
 	void AddObservationGlassWallX(float WallY, float StartX, float EndX, float Thickness = 30.0f);
 	void AddObservationGlassWallY(float WallX, float StartY, float EndY, float Thickness = 30.0f);
 
@@ -112,6 +112,12 @@ protected:
 	void AddFloorHazardStripeY(float CenterX, float StartY, float EndY, float Width = 22.0f);
 	void AddOverheadPipeX(float Y, float Z, float StartX, float EndX, float Radius = 14.0f);
 	void AddOverheadPipeY(float X, float Z, float StartY, float EndY, float Radius = 14.0f);
+
+	// Storytelling decals (dark oxidized wet blood smears & 3-claw parallel gouges)
+	void AddBloodSmearCluster(const FVector& FloorCenter, float YawDegrees, float Scale = 1.0f);
+	void AddWallBloodStreak(const FVector& WallSurfacePoint, const FVector& WallNormal, float Scale = 1.0f);
+	void AddClawSlashMark(const FVector& SurfacePoint, const FVector& SurfaceNormal, float DiagonalAngleDeg = -32.0f, float Scale = 1.0f);
+	void AddTunnelVentGrillePortal(const FVector& PortalCenter, const FVector& OutwardNormal, float TunnelWidth, float TunnelHeight, float HatchSide = 1.0f);
 
 	template <typename T>
 	T* SpawnSectorActor(const FVector& Location, const FRotator& Rotation, const FString& Label);
@@ -170,6 +176,12 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> FluorescentTubeInstances;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> BloodDecalInstances;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> ClawSlashInstances;
 
 	UPROPERTY(VisibleAnywhere, Category = "PrimalSilence|SectorB")
 	TArray<TWeakObjectPtr<AActor>> SpawnedActors;

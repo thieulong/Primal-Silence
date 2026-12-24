@@ -40,10 +40,10 @@ public:
 	float OpenProgress = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door")
-	FVector ClosedPanelRelativeLocation = FVector(0.0f, 0.0f, 145.0f);
+	FVector ClosedPanelRelativeLocation = FVector(0.0f, 0.0f, 159.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door")
-	FVector SlideOffset = FVector(0.0f, 0.0f, 285.0f);
+	FVector SlideOffset = FVector(0.0f, 0.0f, 318.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door")
 	float DragSensitivity = 0.012f;

@@ -1,15 +1,16 @@
 """
-Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 7).
+Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 8).
 
-Captures 8 inspection views of /Game/Maps/L_SectorB_Greybox into docs/screenshots/:
+Captures 9 inspection views of /Game/Maps/L_SectorB_Greybox into docs/screenshots/:
   1. 01_Map_TopDown.png            - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
   2. 02_Zone1_Airlock.png          - First-person view from PlayerStart toward intake shutter & neutral glass viewport
   3. 03_Zone2_SpecimenHub.png      - Dark moody Cryo-Specimen Observation Hub (cracked tubes, locked 0.35 EV, Flare Box #1)
   4. 04_Zone3_Genetics_Breakers.png - Zone 3 wrecked server aisles, active Breaker Terminal, crawlspace entrance
   5. 05_Zone4_Extraction.png       - Extraction Bulkhead bay (reinforced ribs, cover crates, red beacons)
-  6. 06_Raptor_Closeup.png         - Well-lit close-up of the Indoraptor (zero mouth light, reptilian scale detail)
+  6. 06_Raptor_Closeup.png         - Well-lit close-up of the Indoraptor (vivid original skin, golden flank stripes, crisp scales)
   7. 07_Fixture_Glass_Detail.png   - Close-up of suspended CeilingFluorescent fixture + neutral reflective glass window
-  8. 08_Indoraptor_MidStride.png   - Side-three-quarter mid-stride pose via ApplyPreviewStridePose(0.35, True) in-memory
+  8. 08_Indoraptor_MidStride.png   - Side-three-quarter mid-stride pose via ApplyPreviewStridePose(0.35, True) (2-bone IK, grounded foot, splayed claws)
+  9. 09_Lab_Doors_Glass_Decals.png - Zone 2 North Lab sliding glass door, broken glass trap shards, and oxidized blood/claw storytelling decals
 
 IMPORTANT: This script NEVER saves L_SectorB_Greybox.umap. All temporary visibility
 toggles (CeilingMesh, fog), temporary fill lights, and preview stride pose exist strictly in memory.
@@ -466,9 +467,9 @@ def main():
             r_fwd = unreal.Vector(-1.0, 0.0, 0.0)
             r_right = unreal.Vector(0.0, -1.0, 0.0)
 
-        # Full-body three-quarter front close-up along the open Zone 3 South Server Aisle (framed for ~2.5m tall Indoraptor)
-        cam_loc = r_loc + (r_fwd * 470.0) + (r_right * 175.0) + unreal.Vector(0.0, 0.0, 58.0)
-        look_target = r_loc + (r_fwd * 45.0) + unreal.Vector(0.0, 0.0, 58.0)
+        # Full-body three-quarter front close-up along the open Zone 3 South Server Aisle (framed for ~2.78m tall Indoraptor)
+        cam_loc = r_loc + (r_fwd * 495.0) + (r_right * 185.0) + unreal.Vector(0.0, 0.0, 62.0)
+        look_target = r_loc + (r_fwd * 45.0) + unreal.Vector(0.0, 0.0, 62.0)
 
         raptor_fill = spawn_temp_point_light(
             world,
@@ -536,8 +537,8 @@ def main():
             raptor.call_method("ApplyPreviewStridePose", (0.35, True))
             unreal.log("[Screenshots] Applied in-memory ApplyPreviewStridePose(0.35, True) on Indoraptor.")
 
-        stride_cam_loc = r_loc + (r_fwd * 330.0) + (r_right * 430.0) + unreal.Vector(0.0, 0.0, 40.0)
-        stride_look_target = r_loc + (r_fwd * 25.0) + unreal.Vector(0.0, 0.0, 28.0)
+        stride_cam_loc = r_loc + (r_fwd * 350.0) + (r_right * 460.0) + unreal.Vector(0.0, 0.0, 42.0)
+        stride_look_target = r_loc + (r_fwd * 25.0) + unreal.Vector(0.0, 0.0, 32.0)
 
         stride_fill = spawn_temp_point_light(
             world,
@@ -572,6 +573,42 @@ def main():
         finally:
             stride_fill.destroy_actor()
             stride_rim.destroy_actor()
+
+        # -----------------------------------------------------------------
+        # 9. 09_Lab_Doors_Glass_Decals.png
+        #    Zone 2 North Lab framing PS_BrokenGlassTrap_4_NorthLabGlassSpill,
+        #    oxidized blood floor smear, PS_SlidingGlassDoor_1_NorthLabW
+        #    (smoked glass + aluminum frame + cyan switch + North Lab visible
+        #    through glass), wall blood streak, and 3-claw parallel gouges.
+        # -----------------------------------------------------------------
+        lab_cam_loc = unreal.Vector(2260.0, 1880.0, 155.0)
+        lab_cam_target = unreal.Vector(2250.0, 1300.0, 115.0)
+        # Temporary flashlight-equivalent fill light (in-memory only, never saved) so
+        # glass shards, oxidized blood streaks, and 3-claw gouges read clearly in review.
+        lab_fill = spawn_temp_point_light(
+            world,
+            unreal.Vector(2260.0, 1780.0, 165.0),
+            intensity=1.6,
+            radius=950.0,
+            color=(0.94, 0.96, 1.0),
+            cast_shadows=False,
+        )
+        try:
+            capture_view(
+                world,
+                capture_actor,
+                render_target,
+                "09_Lab_Doors_Glass_Decals.png",
+                lab_cam_loc,
+                look_at_rotator(lab_cam_loc, lab_cam_target),
+                fov=78.0,
+                exposure_bias=2.6,
+                min_brightness=0.35,
+                max_brightness=0.35,
+                warmup_frames=5,
+            )
+        finally:
+            lab_fill.destroy_actor()
 
     finally:
         for actor in temp_actors:

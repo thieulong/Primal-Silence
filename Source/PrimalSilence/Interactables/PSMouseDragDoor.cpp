@@ -18,13 +18,13 @@ APSMouseDragDoor::APSMouseDragDoor()
 
 	FrameTopMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrameTopMesh"));
 	FrameTopMesh->SetupAttachment(SceneRoot);
-	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 295.0f));
-	FrameTopMesh->SetRelativeScale3D(FVector(0.35f, 2.2f, 0.25f));
+	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 328.0f));
+	FrameTopMesh->SetRelativeScale3D(FVector(0.35f, 2.2f, 0.20f));
 
 	DoorPanelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DoorPanelMesh"));
 	DoorPanelMesh->SetupAttachment(SceneRoot);
 	DoorPanelMesh->SetRelativeLocation(ClosedPanelRelativeLocation);
-	DoorPanelMesh->SetRelativeScale3D(FVector(0.18f, 2.0f, 2.90f));
+	DoorPanelMesh->SetRelativeScale3D(FVector(0.18f, 2.0f, 3.18f));
 	DoorPanelMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	JamBarMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("JamBarMesh"));

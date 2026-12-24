@@ -75,6 +75,9 @@ protected:
 	APSHidingSpot* FindNearbyHidingSpot(const FVector& Center, float Radius) const;
 	APSHidingSpot* FindPlayerCurrentHidingSpot(const AActor* PlayerActor) const;
 	void FaceLocationSmooth(const FVector& TargetLocation, float DeltaTime, float InterpSpeed = 6.f);
+	EPathFollowingRequestResult::Type MoveToLocationSafe(const FVector& DestLocation, float AcceptanceRadius = 65.f);
+	EPathFollowingRequestResult::Type MoveToActorSafe(AActor* GoalActor, float AcceptanceRadius = 65.f);
+	bool ShouldEnterSuspiciousLockOn(const FPSPlayerStealthSnapshot& Snapshot, float Distance) const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Perception")
 	TObjectPtr<UAIPerceptionComponent> RaptorPerception;
@@ -104,6 +107,8 @@ protected:
 	float PatrolHeadScanDir = 1.f;
 	float PatrolHeadTiltDeg = 0.f;
 	float PatrolIdleRetryTimer = 0.f;
+	float PatrolStuckTimer = 0.f;
+	bool bPatrolCrouchStalking = false;
 	float PatrolCurrentSpeed = 320.f;
 	float PatrolTrotBurstRemaining = 0.f;
 	float PatrolNextBurstCheckTimer = 5.f;
@@ -147,7 +152,8 @@ protected:
 	// Chase state tracking
 	float ChaseTelegraphTimer = 0.f;
 	float LostSightTimer = 0.f;
-	float PounceDecisionCooldown = 0.f;
+	float ChaseRepathTimer = 0.f;
+	bool bChaseMoveFailed = false;
 	TWeakObjectPtr<APSSlamDoor> ActiveBlockingDoor;
 	float DoorRamElapsed = 0.f;
 
@@ -157,13 +163,13 @@ protected:
 
 	// Tuning parameters
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SightMaxRange = 2400.f;
+	float SightMaxRange = 3000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SightHalfAngleDeg = 55.f; // 110 deg total FOV
+	float SightHalfAngleDeg = 65.f; // 130 deg total FOV
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float ChaseTelegraphDuration = 0.75f;
+	float ChaseTelegraphDuration = 0.45f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float Zone1GraceDuration = 15.f;
@@ -184,7 +190,10 @@ protected:
 	float DarkIlluminationThreshold = 0.45f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LockOnMinDistance = 500.f;
+	float DeepShadowIlluminationThreshold = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LockOnMinDistance = 800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float LockOnDuration = 4.5f;
@@ -217,8 +226,14 @@ protected:
 	float PatrolMaxSpeed = 410.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PounceMinRange = 350.f;
+	float PatrolCrouchStalkChance = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PounceMaxRange = 650.f;
+	float PatrolStuckSpeedThreshold = 15.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PatrolStuckTimeout = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float ChaseRepathInterval = 0.4f;
 };

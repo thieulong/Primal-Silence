@@ -38,7 +38,7 @@ ROUGHNESS_TEX_PATH = f"{DEST_PATH}/{ROUGHNESS_TEX_NAME}"
 
 BODY_MESH_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_178"
 EYES_MESH_PATH = "/Game/Characters/Indoraptor/indoraptor_jwe/SkeletalMeshes/Object_180"
-BODY_MAT_NAME = "M_Indoraptor_Body_PBR"
+BODY_MAT_NAME = "M_Indoraptor_Body_Vivid"
 EYES_MAT_NAME = "M_Indoraptor_Eyes"
 
 
@@ -488,9 +488,9 @@ int main(int argc, char **argv) {
             float roughness = 0.84f - crown * (0.84f - 0.42f);
             roughness = clampf(roughness, 0.40f, 0.86f);
 
-            // Micro-AO: subtle crevice darkening (0.68 in deep scale grooves -> 1.00 on crowns)
-            float micro_ao = 0.68f + crown * (1.00f - 0.68f);
-            micro_ao = clampf(micro_ao, 0.65f, 1.00f);
+            // Micro-AO: gentle crevice darkening (0.80 in deep scale grooves -> 1.00 on crowns)
+            float micro_ao = 0.80f + crown * (1.00f - 0.80f);
+            micro_ao = clampf(micro_ao, 0.80f, 1.00f);
 
             if (roughness < rough_min) rough_min = roughness;
             if (roughness > rough_max) rough_max = roughness;
@@ -628,35 +628,37 @@ def create_body_pbr_material(
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mat.set_editor_property("two_sided", True)
 
-    # Shared Roughness / Micro-AO texture sample (R = Roughness 0.42..0.84, G = Scale Crevice Micro-AO 0.68..1.00)
+    # Shared Roughness / Micro-AO texture sample (R = Roughness 0.42..0.84, G = Scale Crevice Micro-AO 0.80..1.00)
     rough_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -680, 40)
     rough_node.set_editor_property("texture", roughness_tex)
     rough_node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
 
-    # 1. BaseColor: True Indoraptor albedo (dark reptilian scales, armored spine plates, golden-yellow flank stripes)
-    #    Multiplied by subtle scale-crevice micro-AO (rough_node.G) so every 3D scale groove reads crisply.
-    albedo_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -680, -240)
+    # 1. BaseColor: True vivid Indoraptor albedo (deep dark-brown/charcoal hide, vivid golden-yellow/amber flank & tail
+    #    stripes, pale inner mouth). Boost chroma by 1.35x (Desaturation fraction = -0.35), scale brightness by 1.15,
+    #    and multiply by gentle scale-crevice micro-AO (rough_node.G in 0.80..1.00).
+    albedo_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -740, -260)
     albedo_node.set_editor_property("texture", albedo_tex)
     albedo_node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
 
-    pow_exp = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -500, -120)
-    pow_exp.set_editor_property("r", 1.15)
+    desat_frac = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -560, -120)
+    desat_frac.set_editor_property("r", -0.35)
 
-    albedo_pow = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -380, -220)
-    mel.connect_material_expressions(albedo_node, "RGB", albedo_pow, "Base")
-    mel.connect_material_expressions(pow_exp, "", albedo_pow, "Exp")
+    albedo_desat = mel.create_material_expression(mat, unreal.MaterialExpressionDesaturation, -420, -240)
+    ok_desat_in = mel.connect_material_expressions(albedo_node, "RGB", albedo_desat, "")
+    ok_desat_fr = mel.connect_material_expressions(desat_frac, "", albedo_desat, "Fraction")
+    log(f"Desaturation pins connected: Input={ok_desat_in}, Fraction={ok_desat_fr}")
 
-    albedo_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -380, -100)
-    albedo_scale.set_editor_property("r", 0.98)
+    albedo_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -420, -100)
+    albedo_scale.set_editor_property("r", 1.15)
 
-    albedo_scaled = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -220, -200)
-    mel.connect_material_expressions(albedo_pow, "", albedo_scaled, "A")
+    albedo_scaled = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, -200)
+    mel.connect_material_expressions(albedo_desat, "", albedo_scaled, "A")
     mel.connect_material_expressions(albedo_scale, "", albedo_scaled, "B")
 
     albedo_ao = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, -180)
     mel.connect_material_expressions(albedo_scaled, "", albedo_ao, "A")
     mel.connect_material_expressions(rough_node, "G", albedo_ao, "B")
-    mel.connect_material_property(albedo_ao, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    ok_bc = mel.connect_material_property(albedo_ao, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
     # 2. Normal Map: Real baked 2K Voronoi-scale + macro Scharr Normal Map boosted by (1.9, 1.9, 1.0) -> Normalize
     normal_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -680, 280)
@@ -672,19 +674,20 @@ def create_body_pbr_material(
 
     normal_norm = mel.create_material_expression(mat, unreal.MaterialExpressionNormalize, -160, 340)
     mel.connect_material_expressions(normal_mul, "", normal_norm, "VectorInput")
-    mel.connect_material_property(normal_norm, "", unreal.MaterialProperty.MP_NORMAL)
+    ok_norm = mel.connect_material_property(normal_norm, "", unreal.MaterialProperty.MP_NORMAL)
 
     # 3. Roughness Map: R channel (0.42 raised scale crowns -> 0.84 matte crevices)
-    mel.connect_material_property(rough_node, "R", unreal.MaterialProperty.MP_ROUGHNESS)
+    ok_rough = mel.connect_material_property(rough_node, "R", unreal.MaterialProperty.MP_ROUGHNESS)
 
-    # 4. Organic Leathery Specular (0.38) & Metallic (0.02)
+    # 4. Matte-Leathery Specular (0.28) & Metallic (0.02)
     spec_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -220, -20)
-    spec_node.set_editor_property("r", 0.38)
-    mel.connect_material_property(spec_node, "", unreal.MaterialProperty.MP_SPECULAR)
+    spec_node.set_editor_property("r", 0.28)
+    ok_spec = mel.connect_material_property(spec_node, "", unreal.MaterialProperty.MP_SPECULAR)
 
     metal_node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -220, -90)
     metal_node.set_editor_property("r", 0.02)
-    mel.connect_material_property(metal_node, "", unreal.MaterialProperty.MP_METALLIC)
+    ok_metal = mel.connect_material_property(metal_node, "", unreal.MaterialProperty.MP_METALLIC)
+    log(f"Material properties connected: BC={ok_bc}, Norm={ok_norm}, Rough={ok_rough}, Spec={ok_spec}, Metal={ok_metal}")
 
     mel.layout_material_expressions(mat)
     mel.recompile_material(mat)

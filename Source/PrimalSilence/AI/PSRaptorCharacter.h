@@ -25,18 +25,17 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
-	virtual void Landed(const FHitResult& Hit) override;
 
 	/** Triggers a 2.0s flare flinch/recoil pause if not on cooldown. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
 	void TriggerFlareFlinch(FVector FlareLocation);
 
-	/** Launches a predatory forward-upward pounce lunge toward TargetLocation if grounded and off cooldown. */
-	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
-	bool TriggerPounceLunge(const FVector& TargetLocation);
+	/** Enables/disables low quadrupedal crouch-stalking posture (used during Patrol/Investigate segments). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Movement")
+	void SetCrouchStalking(bool bInCrouchStalking);
 
-	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
-	bool IsPouncing() const { return bIsPouncing; }
+	UFUNCTION(BlueprintPure, Category = "Raptor|Movement")
+	bool IsCrouchStalking() const { return bIsCrouchStalking; }
 
 	UFUNCTION(BlueprintPure, Category = "Raptor|State")
 	EPSRaptorState GetCurrentState() const;
@@ -103,10 +102,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
 	float FlinchCooldown = 5.5f;
 
-	/** Cooldown (seconds) between predatory pounce lunges. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
-	float PounceCooldown = 5.0f;
-
 	/** Optional audio cues (safe if null). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	TObjectPtr<USoundBase> HissSound = nullptr;
@@ -125,9 +120,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float DoorRamShakeRadius = 1200.f;
 
-	/** Uniform scale applied to the imported Indoraptor skeletal mesh (~1.96 -> ~2.50m tall, clears 290cm doorways). */
+	/** Uniform scale applied to the imported Indoraptor skeletal mesh (2.18 -> ~2.78m tall, clears 315-320cm doorways). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 1.96f;
+	float IndoraptorMeshScale = 2.18f;
 
 protected:
 	struct FPSRaptorBonePoseParams
@@ -144,13 +139,53 @@ protected:
 		float NeckYawDeg = 0.f;
 		float HeadRollDeg = 0.f;
 		float JawOpenDeg = 4.f;
-		float ArmReachDeg = 0.f;
-		float ArmSwipeIntensity = 0.f;
-		float ArmFidgetPhase = 0.f;
-		float PounceAlpha = 0.f;
+		float ArmChaseAlpha = 0.f;
+		float FingerSplayAlpha = 0.25f;
+		float CrouchStalkAlpha = 0.f;
+
+		// World-space 2-bone foot-locking IK targets
+		bool bUseFootIK = false;
+		float GroundZ = 0.f;
+		FVector RightFootTargetWorld = FVector::ZeroVector;
+		FVector LeftFootTargetWorld = FVector::ZeroVector;
+		bool bRightFootPlanted = true;
+		bool bLeftFootPlanted = true;
+		float RightSwingLiftAlpha = 0.f;
+		float LeftSwingLiftAlpha = 0.f;
+	};
+
+	struct FPSRaptorLegChainIndices
+	{
+		int32 Thigh = INDEX_NONE;
+		int32 Knee = INDEX_NONE;
+		int32 Horselink = INDEX_NONE;
+		int32 Ankle = INDEX_NONE;
+		int32 ToeTips[3] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		float UpperLenCS = 0.f;
+		float LowerLenCS = 0.f;
+		float RefAnkleHeightCS = 12.f;
+		bool bValid = false;
+	};
+
+	struct FPSRaptorArmChainIndices
+	{
+		int32 Shoulder2 = INDEX_NONE;
+		int32 Elbow = INDEX_NONE;
+		int32 Wrist = INDEX_NONE;
+		int32 Palms[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		int32 Finger1[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		int32 Finger2[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		int32 Finger3[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		int32 FingerEnds[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		float UpperLenCS = 0.f;
+		float LowerLenCS = 0.f;
+		bool bValid = false;
 	};
 
 	void SetupIndoraptorMesh();
+	void EnsureSkeletonCache();
+	float ComputeGroundZ() const;
+	void ResetFootTargets(float GroundZ);
 	void BuildProxyGeometry();
 	void HideProxyGeometry();
 	void ApplyDynamicProxyMaterials();
@@ -251,11 +286,28 @@ protected:
 	float DoorRamPulseTimer = 0.f;
 	bool bCaptureTriggered = false;
 
-	// Pounce lunge state
-	bool bIsPouncing = false;
-	float LastPounceTime = -100.f;
-	float PounceAirTime = 0.f;
-	float CurrentPounceAlpha = 0.f;
+	// Crouch-stalking (quadrupedal crawl) state
+	bool bIsCrouchStalking = false;
+	float CurrentCrouchStalkAlpha = 0.f;
+
+	// World-space distance-driven stride & foot-locking IK state
+	FVector PrevActorLocation = FVector::ZeroVector;
+	bool bHasPrevActorLocation = false;
+	FVector PinnedRightFootWorld = FVector::ZeroVector;
+	FVector PinnedLeftFootWorld = FVector::ZeroVector;
+	FVector SwingStartRightFootWorld = FVector::ZeroVector;
+	FVector SwingStartLeftFootWorld = FVector::ZeroVector;
+	bool bFootTargetsInitialized = false;
+	bool bPrevRightInStance = true;
+	bool bPrevLeftInStance = true;
+
+	// Cached ref-pose skeleton data for 2-bone analytic IK
+	bool bSkeletonCacheInitialized = false;
+	TArray<FTransform> CachedRefPoseCS;
+	FPSRaptorLegChainIndices RightLegChain;
+	FPSRaptorLegChainIndices LeftLegChain;
+	FPSRaptorArmChainIndices RightArmChain;
+	FPSRaptorArmChainIndices LeftArmChain;
 
 	// Dynamic banking (computed from Actor yaw angular velocity)
 	float PrevActorYaw = 0.f;
@@ -283,8 +335,8 @@ protected:
 	float CurrentLungeOffset = 0.f;
 	float CurrentJawOpen = 3.f;
 	float CurrentStrideWeight = 0.f;
-	float CurrentArmReach = 0.f;
-	float CurrentArmSwipe = 0.f;
+	float CurrentArmChaseAlpha = 0.f;
+	float CurrentFingerSplay = 0.25f;
 	float CurrentTailPitchBias = 0.f;
 	float TailWaveTime = 0.f;
 };
