@@ -3,7 +3,9 @@
 #include "AI/PSRaptorAIController.h"
 #include "AI/PSRaptorCharacter.h"
 #include "Core/PSAudioHelper.h"
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
@@ -86,6 +88,7 @@ void APSDinoGymPlayerController::BuildGymInputMappings()
 	ActionToggleWalkInPlace = MakeBoolAction(TEXT("IA_Gym_M_ToggleWalkInPlace"), EKeys::M);
 	ActionCycleAudioCue = MakeBoolAction(TEXT("IA_Gym_N_CycleAudioCue"), EKeys::N);
 	ActionToggleGhostMode = MakeBoolAction(TEXT("IA_Gym_I_ToggleGhostMode"), EKeys::I);
+	ActionCycleBrightness = MakeBoolAction(TEXT("IA_Gym_B_CycleBrightness"), EKeys::B);
 }
 
 void APSDinoGymPlayerController::SetupInputComponent()
@@ -111,6 +114,7 @@ void APSDinoGymPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(ActionToggleWalkInPlace, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleToggleWalkInPlace);
 		EnhancedInput->BindAction(ActionCycleAudioCue, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleCycleAudioCue);
 		EnhancedInput->BindAction(ActionToggleGhostMode, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleToggleGhostMode);
+		EnhancedInput->BindAction(ActionCycleBrightness, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleCycleBrightnessPreset);
 	}
 }
 
@@ -242,5 +246,62 @@ void APSDinoGymPlayerController::HandleToggleGhostMode()
 		PlayerChar->ToggleGhostMode();
 		UE_LOG(LogTemp, Log, TEXT("[DinoGym] [I] Ghost Mode: %s"),
 			PlayerChar->IsGhostModeInvisible() ? TEXT("INVISIBLE (SAFE)") : TEXT("VISIBLE"));
+	}
+}
+
+FString APSDinoGymPlayerController::GetBrightnessPresetName() const
+{
+	switch (BrightnessPresetIndex)
+	{
+	case 1:  return TEXT("Ultra-Bright");
+	case 2:  return TEXT("Sector B Lab Lighting");
+	default: return TEXT("Bright Studio");
+	}
+}
+
+float APSDinoGymPlayerController::GetBrightnessPresetBias() const
+{
+	switch (BrightnessPresetIndex)
+	{
+	case 1:  return 4.5f;
+	case 2:  return 2.6f;
+	default: return 3.6f;
+	}
+}
+
+void APSDinoGymPlayerController::HandleCycleBrightnessPreset()
+{
+	BrightnessPresetIndex = (BrightnessPresetIndex + 1) % 3;
+	ApplyBrightnessPreset(true);
+}
+
+void APSDinoGymPlayerController::ApplyBrightnessPreset(bool bShowOnScreenMessage)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const float TargetBias = GetBrightnessPresetBias();
+	const FString PresetName = GetBrightnessPresetName();
+
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		if (APostProcessVolume* PPV = *It)
+		{
+			if (PPV->bUnbound)
+			{
+				PPV->Settings.bOverride_AutoExposureBias = true;
+				PPV->Settings.AutoExposureBias = TargetBias;
+			}
+		}
+	}
+
+	const FString Msg = FString::Printf(TEXT("[B] Lighting: %s (%+.1f EV)"), *PresetName, TargetBias);
+	UE_LOG(LogTemp, Log, TEXT("[DinoGym] %s"), *Msg);
+	if (bShowOnScreenMessage && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(410, 3.0f, FColor(120, 235, 225), Msg);
 	}
 }

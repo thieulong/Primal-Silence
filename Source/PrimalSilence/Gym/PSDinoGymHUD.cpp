@@ -67,6 +67,8 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	const int32 LastAudioIdx = GymPC ? GymPC->GetLastAudioCueIndex() : -1;
 	const int32 TotalCues = FMath::Max(1, UPSAudioHelper::GetRaptorAudioCueCount());
 	const bool bGhost = PlayerChar ? PlayerChar->IsGhostModeInvisible() : true;
+	const FString LightingName = GymPC ? GymPC->GetBrightnessPresetName() : TEXT("Bright Studio");
+	const float LightingBias = GymPC ? GymPC->GetBrightnessPresetBias() : 3.6f;
 
 	struct FLegendRow
 	{
@@ -91,6 +93,7 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 		StatusHighlight });
 	Rows.Add({ FString::Printf(TEXT("Ghost Mode [I]: %s"), bGhost ? TEXT("INVISIBLE (Safe Inspection)") : TEXT("VISIBLE (AI Can Detect)")),
 		bGhost ? HeaderColor : FLinearColor(1.0f, 0.36f, 0.28f, 1.0f) });
+	Rows.Add({ FString::Printf(TEXT("[B] Lighting  : %s (%+.1f EV)"), *LightingName, LightingBias), HeaderColor });
 	Rows.Add({ TEXT("--------------------------------------------------"), DimRowColor });
 
 	struct FKeyBindEntry { const TCHAR* KeyLabel; int32 ActionIndex; const TCHAR* Desc; };
@@ -122,6 +125,7 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	Rows.Add({ TEXT("--------------------------------------------------"), DimRowColor });
 	Rows.Add({ TEXT("  [M]  Toggle Roaming vs. Walk-in-Place"), NormalRowColor });
 	Rows.Add({ TEXT("  [N]  Cycle Raptor Audio Cues"), NormalRowColor });
+	Rows.Add({ TEXT("  [B]  Cycle Studio Lighting (+3.6 / +4.5 / +2.6 EV)"), NormalRowColor });
 	Rows.Add({ TEXT("  [I]  Toggle Ghost Mode | [E] Open/Close Glass Door"), DimRowColor });
 	Rows.Add({ TEXT("  Scale Wall Behind Dino: 1m / 2m / 3m / 4m Bars"), DimRowColor });
 

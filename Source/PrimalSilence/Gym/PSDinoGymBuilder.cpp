@@ -433,7 +433,7 @@ void APSDinoGymBuilder::BuildStudioLighting()
 {
 	using namespace DinoGymConsts;
 
-	// 1. Bright Neutral Studio Exposure Lock (Unbound PostProcessVolume: Min == Max == 0.35f, AutoExposureBias = 1.6f)
+	// 1. Bright Studio Exposure Lock (Unbound PostProcessVolume: AEM_Histogram, Min == Max == 0.35f, AutoExposureBias = 3.6f)
 	if (APostProcessVolume* PPV = SpawnGymActor<APostProcessVolume>(FVector(0.0f, 0.0f, 250.0f), FRotator::ZeroRotator, TEXT("PS_DinoGym_StudioExposureLock")))
 	{
 		PPV->bUnbound = true;
@@ -441,19 +441,19 @@ void APSDinoGymBuilder::BuildStudioLighting()
 
 		FPostProcessSettings& PP = PPV->Settings;
 		PP.bOverride_AutoExposureMethod = true;
-		PP.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+		PP.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
 		PP.bOverride_AutoExposureMinBrightness = true;
 		PP.AutoExposureMinBrightness = 0.35f;
 		PP.bOverride_AutoExposureMaxBrightness = true;
 		PP.AutoExposureMaxBrightness = 0.35f;
 		PP.bOverride_AutoExposureBias = true;
-		PP.AutoExposureBias = 1.6f;
+		PP.AutoExposureBias = 3.6f;
 		PP.bOverride_AutoExposureSpeedUp = true;
 		PP.AutoExposureSpeedUp = 20.0f;
 		PP.bOverride_AutoExposureSpeedDown = true;
 		PP.AutoExposureSpeedDown = 20.0f;
 		PP.bOverride_VignetteIntensity = true;
-		PP.VignetteIntensity = 0.08f;
+		PP.VignetteIntensity = 0.05f;
 		PP.bOverride_ColorSaturation = true;
 		PP.ColorSaturation = FVector4(1.0f, 1.0f, 1.0f, 1.0f);
 	}
@@ -495,10 +495,37 @@ void APSDinoGymBuilder::BuildStudioLighting()
 			{
 				PLC->SetMobility(EComponentMobility::Movable);
 				PLC->SetLightColor(NeutralStudioWhite);
-				PLC->SetIntensity(Rig.Intensity);
-				PLC->SetAttenuationRadius(Rig.Radius);
+				// Balanced studio intensity calibrated for +3.6 EV exposure lock (bright 360-deg clarity, zero blown-out white clipping)
+				PLC->SetIntensity(Rig.Intensity * 0.28f);
+				PLC->SetAttenuationRadius(Rig.Radius * 1.4f);
 				PLC->SetSourceRadius(36.0f);
 				PLC->SetCastShadows(Rig.bCastShadows);
+			}
+		}
+	}
+
+	// 3. Four Shadowless 360-degree Neutral-White Soft Fill Lights at Z = 180 cm around the center showcase pad
+	//    Evenly illuminates the Indoraptor's legs, underside, hands, and skin detail from every angle with zero dark silhouettes.
+	struct FSoftFillSpec { FVector Pos; const TCHAR* Name; };
+	const FSoftFillSpec SoftFills[] = {
+		{ FVector( 240.0f,  420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_NE") },
+		{ FVector(-420.0f,  420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_NW") },
+		{ FVector( 240.0f, -420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_SE") },
+		{ FVector(-420.0f, -420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_SW") }
+	};
+	const FLinearColor SoftFillWhite(0.96f, 0.98f, 1.0f, 1.0f);
+	for (const FSoftFillSpec& Fill : SoftFills)
+	{
+		if (APointLight* FillLight = SpawnGymActor<APointLight>(Fill.Pos, FRotator::ZeroRotator, Fill.Name))
+		{
+			if (UPointLightComponent* PLC = Cast<UPointLightComponent>(FillLight->GetLightComponent()))
+			{
+				PLC->SetMobility(EComponentMobility::Movable);
+				PLC->SetLightColor(SoftFillWhite);
+				PLC->SetIntensity(950.0f);
+				PLC->SetAttenuationRadius(2400.0f);
+				PLC->SetSourceRadius(40.0f);
+				PLC->SetCastShadows(false);
 			}
 		}
 	}

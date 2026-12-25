@@ -42,6 +42,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "DinoGym")
 	APSRaptorCharacter* GetShowcaseRaptor() const;
 
+	UFUNCTION(BlueprintPure, Category = "DinoGym|Lighting")
+	int32 GetBrightnessPresetIndex() const { return BrightnessPresetIndex; }
+
+	UFUNCTION(BlueprintPure, Category = "DinoGym|Lighting")
+	FString GetBrightnessPresetName() const;
+
+	UFUNCTION(BlueprintPure, Category = "DinoGym|Lighting")
+	float GetBrightnessPresetBias() const;
+
 	static FString GetActionNameForIndex(int32 ActionIndex);
 
 protected:
@@ -63,6 +72,8 @@ protected:
 	void HandleToggleWalkInPlace();
 	void HandleCycleAudioCue();
 	void HandleToggleGhostMode();
+	void HandleCycleBrightnessPreset();
+	void ApplyBrightnessPreset(bool bShowOnScreenMessage);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> GymMappingContext;
@@ -97,6 +108,8 @@ protected:
 	TObjectPtr<UInputAction> ActionCycleAudioCue;
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ActionToggleGhostMode;
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ActionCycleBrightness;
 
 	mutable TWeakObjectPtr<APSRaptorCharacter> CachedRaptor;
 	int32 ActiveActionIndex = 1;
@@ -104,4 +117,5 @@ protected:
 	int32 NextAudioCueIndex = 0;
 	int32 LastAudioCueIndex = -1;
 	FString LastAudioCueName = TEXT("None (Press [N])");
+	int32 BrightnessPresetIndex = 0;
 };
