@@ -3,6 +3,7 @@
 #include "Player/PSPlayerController.h"
 #include "Player/PSVisibilityComponent.h"
 #include "Player/PSSignalTrackerComponent.h"
+#include "AI/PSRaptorAIController.h"
 #include "AI/PSRaptorCharacter.h"
 #include "Core/PSGameMode.h"
 #include "Interactables/PSExtractionBulkhead.h"
@@ -295,8 +296,9 @@ void APSDebugHUD::DrawDebugOverlay()
 		break;
 	}
 
-	// Raptor AI State & Distance
+	// Raptor AI State, Live Sight Diagnostic & Distance
 	bool bFoundRaptor = false;
+	const bool bGhostActive = PlayerChar && PlayerChar->IsGhostModeInvisible();
 	for (TActorIterator<APSRaptorCharacter> It(World); It; ++It)
 	{
 		const APSRaptorCharacter* Raptor = *It;
@@ -306,10 +308,14 @@ void APSDebugHUD::DrawDebugOverlay()
 		}
 
 		bFoundRaptor = true;
+		const APSRaptorAIController* RaptorAI = Cast<APSRaptorAIController>(Raptor->GetController());
+		const bool bSeesPlayer = RaptorAI && RaptorAI->HasVisualOnPlayer();
 		const float DistMeters = PlayerChar ? (FVector::Dist(PlayerChar->GetActorLocation(), Raptor->GetActorLocation()) / 100.0f) : 0.0f;
-		Lines.Add(FString::Printf(TEXT("Raptor AI: %s | Dist: %.1fm%s"),
+		Lines.Add(FString::Printf(TEXT("Raptor %s | SeesPlayer: %s | Dist: %.1fm | GhostMode: %s%s"),
 			*RaptorStateToString(Raptor->GetCurrentState()),
+			bSeesPlayer ? TEXT("YES") : TEXT("NO"),
 			DistMeters,
+			bGhostActive ? TEXT("ON") : TEXT("OFF"),
 			Raptor->IsFlinching() ? TEXT(" [FLINCHING]") : TEXT("")));
 		break;
 	}

@@ -2038,56 +2038,35 @@ bool APSRaptorAIController::HasSightThroughMaxOneGlassLayerInternal(
 		return false;
 	}
 
-	// Step 2: Count glass layers along the sight ray using ECC_Pawn (which hits both APSSlidingGlassDoor & observation glass).
-	const FVector Delta = End - Start;
-	const float TotalDist = Delta.Size();
-	if (TotalDist <= KINDA_SMALL_NUMBER)
+	// Step 2: Count ONLY distinct glass-barrier actors along the sight ray via MultiTrace on ECC_Pawn.
+	// Step 1 (ECC_Visibility) already verified zero solid walls/doors block sight, so non-glass ECC_Pawn colliders must NEVER blind the raptor!
+	TArray<FHitResult> PawnHits;
+	World->LineTraceMultiByChannel(PawnHits, Start, End, ECC_Pawn, Params);
+
+	TSet<const AActor*> DistinctGlassActors;
+	for (const FHitResult& Hit : PawnHits)
 	{
-		return true;
-	}
-	const FVector Dir = Delta / TotalDist;
-
-	FVector CurStart = Start;
-	int32 GlassLayerCount = 0;
-
-	for (int32 StepIdx = 0; StepIdx < 4; ++StepIdx)
-	{
-		FHitResult PhysHit;
-		if (!World->LineTraceSingleByChannel(PhysHit, CurStart, End, ECC_Pawn, Params))
+		if (IsGlassBarrierHit(Hit))
 		{
-			// Reached target cleanly with <= 1 glass layer
-			return true;
-		}
-
-		if (IsGlassBarrierHit(PhysHit))
-		{
-			++GlassLayerCount;
-			if (GlassLayerCount == 1)
+			const AActor* GlassActor = Hit.GetActor();
+			if (GlassActor && !DistinctGlassActors.Contains(GlassActor))
 			{
-				OutFirstGlassActor = PhysHit.GetActor();
-				OutFirstGlassHitLoc = PhysHit.ImpactPoint;
+				DistinctGlassActors.Add(GlassActor);
+				if (DistinctGlassActors.Num() == 1)
+				{
+					OutFirstGlassActor = Hit.GetActor();
+					OutFirstGlassHitLoc = Hit.ImpactPoint;
+				}
+				else
+				{
+					// 2+ distinct glass layers block Indoraptor sight!
+					return false;
+				}
 			}
-			else
-			{
-				// 2+ glass layers block Indoraptor sight!
-				return false;
-			}
-
-			// Step safely past this glass pane (24 cm) to check for a second glass layer behind it
-			CurStart = PhysHit.ImpactPoint + Dir * 24.f;
-			if (FVector::DotProduct(End - CurStart, Dir) <= 0.f)
-			{
-				return true;
-			}
-		}
-		else
-		{
-			// Non-glass physical blocker (e.g. invisible barrier or solid frame)
-			return false;
 		}
 	}
 
-	return GlassLayerCount <= 1;
+	return DistinctGlassActors.Num() <= 1;
 }
 
 void APSRaptorAIController::ResetGlassBarrierState()
@@ -2308,15 +2287,18 @@ bool APSRaptorAIController::EvaluateSightDetection(
 	const FVector PlayerLoc = PlayerActor->GetActorLocation();
 	OutDistance = FVector::Dist(RaptorLoc, PlayerLoc);
 
-	// Modulate effective sight range by player's illumination score (max 3800 cm)
+	// Remove illumination range penalty within 16 m (1600 cm) so dim Sector B corridors never hide a visible player right in front of the raptor.
 	float EffectiveRange = SightMaxRange;
-	if (Snapshot.IlluminationScore < DeepShadowIlluminationThreshold)
+	if (OutDistance > 1600.f)
 	{
-		EffectiveRange = SightMaxRange * 0.55f; // ~2090 cm in deep shadow
-	}
-	else if (Snapshot.IlluminationScore < DarkIlluminationThreshold)
-	{
-		EffectiveRange = SightMaxRange * 0.78f; // ~2964 cm in dim corridors
+		if (Snapshot.IlluminationScore < DeepShadowIlluminationThreshold)
+		{
+			EffectiveRange = SightMaxRange * 0.55f; // ~2090 cm in deep shadow
+		}
+		else if (Snapshot.IlluminationScore < DarkIlluminationThreshold)
+		{
+			EffectiveRange = SightMaxRange * 0.78f; // ~2964 cm in dim corridors
+		}
 	}
 
 	if (OutDistance > EffectiveRange)
@@ -2325,22 +2307,26 @@ bool APSRaptorAIController::EvaluateSightDetection(
 	}
 
 	// 220 deg total FOV (110 deg half-angle):
-	// During Chase & SneakAttack, align strictly to actor body forward so oscillating head animations never create a 1-frame blind spot!
-	// During Patrol/Search/Investigate, couple to animated head forward so left/right head scanning genuinely sweeps the room.
+	// - During Chase & SneakAttack: align strictly to actor body forward (zero head-scan blind spots).
+	// - During Patrol/Search/Investigate: pass if EITHER actor body forward OR animated head forward is within 110 deg,
+	//   so glancing sideways never blinds the raptor straight ahead!
 	if (OutDistance > 120.f)
 	{
-		FVector SightForward2D = Raptor->GetActorForwardVector().GetSafeNormal2D();
-		if (CurrentState != EPSRaptorState::Chase && CurrentState != EPSRaptorState::SneakAttack)
+		const FVector BodyForward2D = Raptor->GetActorForwardVector().GetSafeNormal2D();
+		const FVector DirToPlayer2D = (PlayerLoc - RaptorLoc).GetSafeNormal2D();
+		const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(SightHalfAngleDeg));
+
+		bool bWithinCone = (FVector::DotProduct(BodyForward2D, DirToPlayer2D) >= CosHalfFov);
+		if (!bWithinCone && CurrentState != EPSRaptorState::Chase && CurrentState != EPSRaptorState::SneakAttack)
 		{
 			const FVector HeadFwd = Raptor->GetAnimatedHeadForwardVector().GetSafeNormal2D();
 			if (!HeadFwd.IsNearlyZero())
 			{
-				SightForward2D = HeadFwd;
+				bWithinCone = (FVector::DotProduct(HeadFwd, DirToPlayer2D) >= CosHalfFov);
 			}
 		}
-		const FVector DirToPlayer2D = (PlayerLoc - RaptorLoc).GetSafeNormal2D();
-		const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(SightHalfAngleDeg));
-		if (FVector::DotProduct(SightForward2D, DirToPlayer2D) < CosHalfFov)
+
+		if (!bWithinCone)
 		{
 			return false;
 		}

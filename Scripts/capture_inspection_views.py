@@ -808,8 +808,8 @@ def main():
                     warmup_frames=5,
                 )
 
-                # 8. 08_Indoraptor_MidStride.png
-                #    Bipedal run front/3-4 in L_DinoGym_Showcase: inward arms/palms + reduced lean
+                # 8. 08_Indoraptor_MidStride.png & 14_DinoGym_Biped_Chase.png
+                #    Bipedal run front/3-4 in L_DinoGym_Showcase: natural shoulder-width uncrossed arms + reduced lean
                 if gym_raptor:
                     gym_raptor.call_method("ApplyPreviewStridePose", (0.35, True))
                     unreal.log("[Screenshots] Applied in-memory ApplyPreviewStridePose(0.35, True) on Gym Indoraptor.")
@@ -823,6 +823,21 @@ def main():
                     stride_gym_loc,
                     look_at_rotator(stride_gym_loc, stride_gym_target),
                     fov=62.0,
+                    exposure_bias=3.6,
+                    min_brightness=0.35,
+                    max_brightness=0.35,
+                    warmup_frames=5,
+                )
+                biped_front_loc = unreal.Vector(-540.0, -70.0, 155.0)
+                biped_front_target = unreal.Vector(-20.0, 0.0, 130.0)
+                capture_view(
+                    gym_world,
+                    gym_capture,
+                    gym_rt,
+                    "14_DinoGym_Biped_Chase.png",
+                    biped_front_loc,
+                    look_at_rotator(biped_front_loc, biped_front_target),
+                    fov=60.0,
                     exposure_bias=3.6,
                     min_brightness=0.35,
                     max_brightness=0.35,

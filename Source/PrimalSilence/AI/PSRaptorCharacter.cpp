@@ -1222,31 +1222,30 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 			2.f + ArmStrideOsc * 6.f + OrganicShPitch,
 			-6.f + ArmStrideOsc * 20.f,
 			SprintPumpA);
-		// Flipped ShYaw & ShRoll: tuck arms inward toward the chest (anatomical theropod posture)
-		const float ShYaw = SideSign * FMath::Lerp(-5.f, -9.f, SprintPumpA);
-		const float ShRoll = SideSign * FMath::Lerp(-9.f, -13.f, SprintPumpA);
+		// Neutralized shoulder-width bipedal arm posture: elbows bent cleanly back, hands slightly angled inward (ZERO chest crossing!)
+		const float ShYaw = SideSign * FMath::Lerp(2.f, 0.f, SprintPumpA);
+		const float ShRoll = SideSign * FMath::Lerp(2.f, -2.f, SprintPumpA);
 
 		const float ElbPitch = FMath::Lerp(
 			58.f + BreathWave * 2.0f + OrganicElbPitch,
 			72.f + ArmStrideOsc * 11.f,
 			SprintPumpA);
-		const float ElbYaw = SideSign * FMath::Lerp(-5.f, -7.f, SprintPumpA);
+		const float ElbYaw = SideSign * FMath::Lerp(0.f, -2.f, SprintPumpA);
 
 		const float WrPitch = FMath::Lerp(-18.f + OrganicWrPitch, -20.f + ArmStrideOsc * 5.f, SprintPumpA);
-		const float WrYaw = SideSign * FMath::Lerp(-6.f, -8.f, SprintPumpA);
-		// Flipped WrRoll: palms & claws face inward toward each other
-		const float WrRoll = SideSign * FMath::Lerp(-18.f, -24.f, SprintPumpA) + OrganicWrRoll;
+		const float WrYaw = SideSign * FMath::Lerp(-2.f, -3.f, SprintPumpA);
+		const float WrRoll = SideSign * FMath::Lerp(-8.f, -12.f, SprintPumpA) + OrganicWrRoll;
 
 		SetBoneDeltaByIdx(Arm.Shoulder2, ShPitch, ShYaw, ShRoll);
 		SetBoneDeltaByIdx(Arm.Elbow, ElbPitch, ElbYaw, 0.f);
 		SetBoneDeltaByIdx(Arm.Wrist, WrPitch, WrYaw, WrRoll);
 
-		// Natural relaxed anatomical finger curvature (flattens smoothly during quadruped palm planting)
+		// Natural relaxed anatomical finger curvature (flattens completely onto floor plane during quadruped palm planting)
 		static const float NaturalFingerYaw[4] = { 4.f, 1.5f, -1.5f, -4.f };
-		const float PalmPitch = FMath::Lerp(-3.f, 2.f, CrouchA);
-		const float F1Pitch = FMath::Lerp(-7.f, -2.f, CrouchA);
-		const float F2Pitch = FMath::Lerp(-14.f, -4.f, CrouchA);
-		const float F3Pitch = FMath::Lerp(-18.f, -4.f, CrouchA);
+		const float PalmPitch = FMath::Lerp(-3.f, 4.f, CrouchA);
+		const float F1Pitch = FMath::Lerp(-7.f, 0.f, CrouchA);
+		const float F2Pitch = FMath::Lerp(-14.f, 0.f, CrouchA);
+		const float F3Pitch = FMath::Lerp(-18.f, 0.f, CrouchA);
 		for (int32 f = 0; f < 4; ++f)
 		{
 			const float FingerYaw = SideSign * NaturalFingerYaw[f];
@@ -1532,7 +1531,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 			const float HandFwdOffset = (2.5f * IndoraptorMeshScale) + HandCos * (5.2f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
 			// Natural shoulder-width hand placement (neither pinched under chest nor frog-splayed)
 			const float HandLatOut = (bIsRight ? 1.f : -1.f) * (1.8f * IndoraptorMeshScale);
-			const float WristHeightAboveFloor = 2.2f * IndoraptorMeshScale; // ~6.2 cm at 2.83 scale so dorsiflexed palm & claws sit flush on GroundZ
+			const float WristHeightAboveFloor = 1.4f * IndoraptorMeshScale; // ~4.0 cm at 2.83 scale so actual palm pads sit flush on GroundZ
 
 			const float MaxWristZ = FMath::Max(Pose.GroundZ + 14.f, ShWorld.Z - 28.f);
 			const FVector BaseWristTargetWorld = FVector(
@@ -1557,8 +1556,8 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				const float CosAlpha = FMath::Clamp((L1 * L1 + D * D - L2 * L2) / (2.f * L1 * D), -1.f, 1.f);
 				const float Alpha = FMath::Acos(CosAlpha);
 
-				// Point elbows straight backward, barely outside the ribcage (parallel, zero inward crossing, zero frog splay)
-				const FVector ElbowPoleCS = FVector(bIsRight ? -0.05f : 0.05f, -0.20f, -1.f).GetSafeNormal();
+				// Raise elbow pole slightly (-0.58 Y) so forearm angles cleanly DOWNWARD like a weight-bearing leg (parallel, zero crossing)
+				const FVector ElbowPoleCS = FVector(bIsRight ? -0.10f : 0.10f, -0.58f, -1.f).GetSafeNormal();
 				FVector BendDir = ElbowPoleCS - DirV * FVector::DotProduct(ElbowPoleCS, DirV);
 				BendDir = BendDir.IsNearlyZero() ? ElbowPoleCS : BendDir.GetSafeNormal();
 
@@ -1580,8 +1579,8 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 					ApplyCSRotationDeltaToBone(Arm.Elbow, FQuat::FindBetweenNormals(CurrLowerDir, DesLowerDir));
 				}
 
-				// Wrist dorsiflexion (62 deg) so flat palms rest parallel to the floor plane (zero claw-tip hovering or sinking)
-				const FQuat PlantedWristRotCS = (FQuat(AxisPitch, FMath::DegreesToRadians(62.f)) * MeshToWorld.GetRotation().Inverse() * UprightMeshWorldRot * CachedRefPoseCS[Arm.Wrist].GetRotation()).GetNormalized();
+				// Wrist dorsiflexion (64 deg) so BOTH the palm pad and flattened fingers lie dead-flat along the floor plane
+				const FQuat PlantedWristRotCS = (FQuat(AxisPitch, FMath::DegreesToRadians(64.f)) * MeshToWorld.GetRotation().Inverse() * UprightMeshWorldRot * CachedRefPoseCS[Arm.Wrist].GetRotation()).GetNormalized();
 				const int32 WristParentIdx = RefSkeleton.GetParentIndex(Arm.Wrist);
 				if (WristParentIdx >= 0)
 				{
@@ -1593,45 +1592,72 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 
 			SolveArmOnce(BaseWristTargetWorld);
 
-			// Clamp palms & finger tips strictly above GroundZ + 3.5 cm (zero floor clipping, flat palm contact)
-			float MinHandWorldZ = TNumericLimits<float>::Max();
-			for (int32 f = 0; f < 4; ++f)
+			// Seat actual PALM pads (Arm.Palms) directly onto GroundZ + 0.5 cm (do NOT let FingerEnds stop the palm drop early!)
+			auto MeasureMinPalmZ = [&]() -> float
 			{
-				const int32 EndIdx = Arm.FingerEnds[f];
-				if (EndIdx >= 0 && EndIdx < NumBones)
+				float MinZ = TNumericLimits<float>::Max();
+				for (int32 f = 0; f < 4; ++f)
 				{
-					const float TipZ = MeshToWorld.TransformPosition(CurrentCS[EndIdx].GetLocation()).Z;
-					MinHandWorldZ = FMath::Min(MinHandWorldZ, TipZ);
+					const int32 PalmIdx = Arm.Palms[f];
+					if (PalmIdx >= 0 && PalmIdx < NumBones)
+					{
+						MinZ = FMath::Min(MinZ, MeshToWorld.TransformPosition(CurrentCS[PalmIdx].GetLocation()).Z);
+					}
 				}
-				const int32 PalmIdx = Arm.Palms[f];
-				if (PalmIdx >= 0 && PalmIdx < NumBones)
+				return MinZ;
+			};
+
+			auto MeasureMinFingerTipZ = [&]() -> float
+			{
+				float MinZ = TNumericLimits<float>::Max();
+				for (int32 f = 0; f < 4; ++f)
 				{
-					const float PalmZ = MeshToWorld.TransformPosition(CurrentCS[PalmIdx].GetLocation()).Z;
-					MinHandWorldZ = FMath::Min(MinHandWorldZ, PalmZ);
+					const int32 EndIdx = Arm.FingerEnds[f];
+					if (EndIdx >= 0 && EndIdx < NumBones)
+					{
+						MinZ = FMath::Min(MinZ, MeshToWorld.TransformPosition(CurrentCS[EndIdx].GetLocation()).Z);
+					}
 				}
+				return MinZ;
+			};
+
+			float CurrentWristTargetZ = BaseWristTargetWorld.Z;
+			const float MinPalmWorldZ = MeasureMinPalmZ();
+			const float MinAllowedPalmZ = Pose.GroundZ + 0.5f;
+
+			if (MinPalmWorldZ < MinAllowedPalmZ)
+			{
+				const float LiftZ = FMath::Clamp(MinAllowedPalmZ - MinPalmWorldZ, 0.f, 26.f);
+				CurrentWristTargetZ = FMath::Min(BaseWristTargetWorld.Z + LiftZ, MaxWristZ);
+				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
+				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
+				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Wrist] = RefPose[Arm.Wrist];
+				RecomputeSubtree(Arm.Shoulder2);
+				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, CurrentWristTargetZ));
+			}
+			else if (TotalHandLift < 2.5f && MinPalmWorldZ > Pose.GroundZ + 0.8f && MinPalmWorldZ < Pose.GroundZ + 55.f)
+			{
+				// Seat planted palm flush onto GroundZ (same floor plane as hind feet) with zero hovering
+				const float DropZ = FMath::Clamp(MinAllowedPalmZ - MinPalmWorldZ, -45.f, 0.f);
+				CurrentWristTargetZ = FMath::Max(BaseWristTargetWorld.Z + DropZ, Pose.GroundZ + 0.5f);
+				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
+				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
+				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Wrist] = RefPose[Arm.Wrist];
+				RecomputeSubtree(Arm.Shoulder2);
+				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, CurrentWristTargetZ));
 			}
 
-			const float MinAllowedHandZ = Pose.GroundZ + 0.8f;
-			if (MinHandWorldZ < MinAllowedHandZ)
+			// Safety guard: only lift if finger tips penetrate noticeably below GroundZ - 1.5 cm
+			const float MinFingerTipZ = MeasureMinFingerTipZ();
+			if (MinFingerTipZ < Pose.GroundZ - 1.5f)
 			{
-				const float LiftZ = FMath::Clamp(MinAllowedHandZ - MinHandWorldZ, 0.f, 26.f);
-				const float ClampedZ = FMath::Min(BaseWristTargetWorld.Z + LiftZ, MaxWristZ);
+				const float TipLiftZ = FMath::Clamp((Pose.GroundZ - 1.5f) - MinFingerTipZ, 0.f, 16.f);
+				CurrentWristTargetZ = FMath::Min(CurrentWristTargetZ + TipLiftZ, MaxWristZ);
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Wrist] = RefPose[Arm.Wrist];
 				RecomputeSubtree(Arm.Shoulder2);
-				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, ClampedZ));
-			}
-			else if (TotalHandLift < 2.0f && MinHandWorldZ > Pose.GroundZ + 1.5f && MinHandWorldZ < Pose.GroundZ + 55.f)
-			{
-				// Seat planted palm flush onto GroundZ (same floor plane as hind feet) with zero hovering or clipping
-				const float DropZ = FMath::Clamp(MinAllowedHandZ - MinHandWorldZ, -40.f, 0.f);
-				const float ClampedZ = FMath::Max(BaseWristTargetWorld.Z + DropZ, Pose.GroundZ + 1.5f);
-				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
-				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
-				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Wrist] = RefPose[Arm.Wrist];
-				RecomputeSubtree(Arm.Shoulder2);
-				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, ClampedZ));
+				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, CurrentWristTargetZ));
 			}
 
 			// Smoothly blend between upright FK forearm and quadrupedal floor-planted IK by CrouchStalkAlpha
