@@ -563,6 +563,27 @@ void APSPlayerCharacter::UpdateMovementAndStamina(float DeltaTime)
 
 bool APSPlayerCharacter::IsInMetalCrawlspaceZone() const
 {
+	const FVector PlayerLoc = GetActorLocation();
+
+	// Explicit bounds for all 3 Sector B metallic HVAC crawlspace ducts (including elevated Crawlspace #3 at Z >= 140 cm)
+	const bool bInCrawlspace1 =
+		(PlayerLoc.X >= 5960.0f && PlayerLoc.X <= 7840.0f &&
+		 PlayerLoc.Y >= 3740.0f && PlayerLoc.Y <= 4020.0f &&
+		 PlayerLoc.Z <= 145.0f);
+	const bool bInCrawlspace2 =
+		(PlayerLoc.X >= 8620.0f && PlayerLoc.X <= 8915.0f &&
+		 PlayerLoc.Y >= 1720.0f && PlayerLoc.Y <= 3280.0f &&
+		 PlayerLoc.Z <= 145.0f);
+	const bool bInCrawlspace3 =
+		(PlayerLoc.X >= 5000.0f && PlayerLoc.X <= 5400.0f &&
+		 PlayerLoc.Y >= 4260.0f && PlayerLoc.Y <= 4540.0f &&
+		 PlayerLoc.Z >= 140.0f && PlayerLoc.Z <= 305.0f);
+
+	if (bInCrawlspace1 || bInCrawlspace2 || bInCrawlspace3)
+	{
+		return true;
+	}
+
 	if (!bIsCrouched)
 	{
 		return false;
@@ -593,7 +614,7 @@ bool APSPlayerCharacter::IsInMetalCrawlspaceZone() const
 
 	// Overhead ceiling trace from floor level: < 160 cm clearance while crouched indicates HVAC crawlspace
 	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 44.0f;
-	const FVector FloorLoc = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
+	const FVector FloorLoc = PlayerLoc - FVector(0.0f, 0.0f, HalfHeight);
 	const FVector TraceStart = FloorLoc + FVector(0.0f, 0.0f, 12.0f);
 	const FVector TraceEnd = FloorLoc + FVector(0.0f, 0.0f, 160.0f);
 
@@ -686,6 +707,13 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	constexpr float PlayerMovementVolumeScale = 0.80f;
 	const float ScaledVolume = Volume * PlayerMovementVolumeScale;
 
+	// Metal crawlspace ducts (#1, #2, #3) always play metallic vent crawling/movement audio
+	if (IsInMetalCrawlspaceZone())
+	{
+		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, ScaledVolume, Pitch);
+		return;
+	}
+
 	if (bSprintStep)
 	{
 		if (IsInWetFloorZone())
@@ -704,12 +732,6 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	}
 
 	// Walking / Crouching exact surface priority mapping
-	if (bCrouchStep && IsInMetalCrawlspaceZone())
-	{
-		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, ScaledVolume, Pitch);
-		return;
-	}
-
 	if (IsInBrokenGlassZone())
 	{
 		UPSAudioHelper::PlayRandomPlayerWalkGlass(this, FeetLoc, ScaledVolume, Pitch);
@@ -762,7 +784,7 @@ void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)
 		else if (bIsCrouched)
 		{
 			PlaySurfaceAwareFootstep(FeetLoc, false, true, 0.42f, Pitch);
-			ReportNoiseEvent(PSNoiseTags::Footstep, 0.15f, 600.0f);
+			// Crouched movement is completely silent to AI (0 m alert radius — no ReportNoiseEvent)
 			FootstepTimer = 0.65f;
 		}
 		else

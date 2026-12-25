@@ -147,15 +147,15 @@ FString APSDinoGymPlayerController::GetActionNameForIndex(int32 ActionIndex)
 	case 1:  return TEXT("Patrol (4-Legged)");
 	case 2:  return TEXT("Patrol (2-Legged Brief)");
 	case 3:  return TEXT("Run / Chase (2-Legged)");
-	case 4:  return TEXT("Attack (Hiss Lunge)");
+	case 4:  return TEXT("Attack (Top-Down Bite Lunge)");
 	case 5:  return TEXT("Search (Scan & Growl)");
 	case 6:  return TEXT("Sneak Attack (Silent Stalk + Jumpscare)");
-	case 7:  return TEXT("Roar (Scream / Screech)");
-	case 8:  return TEXT("Curious (Head Tilt + Tail Wiggle)");
-	case 9:  return TEXT("Bend Down (Low Quadruped Look-Up)");
+	case 7:  return TEXT("Roar (1.85s Scream & Return)");
+	case 8:  return TEXT("Curious (Head Tilt + Alert Tail)");
+	case 9:  return TEXT("Bend Down (Ambush Lock-On)");
 	case 0:  return TEXT("Stand Up (Tall Bipedal Scan)");
-	case 10: return TEXT("Disappointed Head Shake");
-	case 11: return TEXT("Glass-Door Reroute Test");
+	case 10: return TEXT("Disappointed Head Shake (2-Shake)");
+	case 11: return TEXT("Glass-Door Slam + Head Shake");
 	default: return TEXT("Idle");
 	}
 }

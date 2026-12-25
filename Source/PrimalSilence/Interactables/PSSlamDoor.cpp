@@ -109,6 +109,29 @@ APSSlamDoor::APSSlamDoor()
 			}
 		}
 	}
+
+	// Upgrade Slam Door panel with imported SM_DoubleDoorsRusted scaled cleanly to 210 x 385 cm
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RustedDoubleDoorAsset(TEXT("/Game/Environment/LabAssets/DoubleDoorsRusted/SM_DoubleDoorsRusted.SM_DoubleDoorsRusted"));
+	if (RustedDoubleDoorAsset.Succeeded() && DoorPanelMesh)
+	{
+		UStaticMesh* RustedMesh = RustedDoubleDoorAsset.Object;
+		const FBox Bounds = RustedMesh->GetBoundingBox();
+		const FVector Size = Bounds.GetSize();
+
+		const float ScaleX = (Size.X > 1.0f) ? (210.0f / Size.X) : 0.6265f;
+		const float ScaleY = 1.05f;
+		const float ScaleZ = (Size.Z > 1.0f) ? (385.0f / Size.Z) : 1.1074f;
+		const float GroundOffsetZ = -(Bounds.Min.Z * ScaleZ);
+
+		bUsingCustomDoorMesh = true;
+		ClosedPanelRelativeLocation = FVector(0.0f, 0.0f, GroundOffsetZ);
+		OpenPanelRelativeLocation = FVector(0.0f, 210.0f, GroundOffsetZ);
+
+		DoorPanelMesh->SetStaticMesh(RustedMesh);
+		DoorPanelMesh->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
+		DoorPanelMesh->SetRelativeScale3D(FVector(ScaleX, ScaleY, ScaleZ));
+		DoorPanelMesh->SetRelativeLocation(OpenPanelRelativeLocation);
+	}
 }
 
 void APSSlamDoor::OnConstruction(const FTransform& Transform)
@@ -117,7 +140,7 @@ void APSSlamDoor::OnConstruction(const FTransform& Transform)
 
 	if (UMaterialInterface* MetalMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
 	{
-		if (DoorPanelMesh)
+		if (DoorPanelMesh && !bUsingCustomDoorMesh)
 		{
 			DoorPanelMesh->SetMaterial(0, MetalMat);
 		}
@@ -159,7 +182,7 @@ void APSSlamDoor::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (DoorPanelMesh)
+	if (DoorPanelMesh && !bUsingCustomDoorMesh)
 	{
 		if (UMaterialInstanceDynamic* PanelMat = UPSMaterialHelper::CreateDynamicMaterial(this, PSMaterialPaths::RustedMetal, FLinearColor(0.22f, 0.27f, 0.32f, 1.0f)))
 		{
@@ -240,12 +263,11 @@ void APSSlamDoor::SlamClosed(AActor* InstigatorActor)
 
 	if (UWorld* World = GetWorld())
 	{
-		UPSAudioHelper::PlaySpatialSound(
+		UPSAudioHelper::PlayMetalDoorAudio(
 			World,
-			PSAudioPaths::SFX_SlamDoor_Bang,
 			GetActorLocation(),
 			1.0f,
-			FMath::RandRange(0.95f, 1.05f));
+			FMath::RandRange(0.94f, 1.04f));
 
 		UAISense_Hearing::ReportNoiseEvent(
 			World,
@@ -283,6 +305,24 @@ void APSSlamDoor::ForceOpen()
 	bIsSlammedClosed = false;
 	RaptorRamAccumulatedTime = 0.0f;
 	ApplyDoorState();
+
+	if (UWorld* World = GetWorld())
+	{
+		UPSAudioHelper::PlayMetalDoorAudio(
+			World,
+			GetActorLocation(),
+			0.90f,
+			FMath::RandRange(0.96f, 1.06f));
+	}
+}
+
+void APSSlamDoor::PushOpenByRaptor(AActor* RaptorActor)
+{
+	// Slammed bulkhead doors block the Indoraptor until breached via NotifyRaptorRam.
+	if (IsBlockingRaptor())
+	{
+		return;
+	}
 }
 
 void APSSlamDoor::NotifyRaptorRam(float DeltaTime)
@@ -321,12 +361,11 @@ void APSSlamDoor::NotifyRaptorRam(float DeltaTime)
 		ForceOpen();
 		if (UWorld* World = GetWorld())
 		{
-			UPSAudioHelper::PlaySpatialSound(
+			UPSAudioHelper::PlayMetalDoorAudio(
 				World,
-				PSAudioPaths::SFX_SlamDoor_Bang,
 				GetActorLocation(),
 				1.0f,
-				0.88f);
+				0.86f);
 
 			UAISense_Hearing::ReportNoiseEvent(World, GetActorLocation(), 1.0f, this, 3200.0f, PSNoiseTags::DoorSlam);
 

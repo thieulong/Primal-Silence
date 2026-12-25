@@ -42,6 +42,13 @@ APSLabDoor::APSLabDoor()
 	DoorHingePivot->SetupAttachment(SceneRoot);
 	DoorHingePivot->SetRelativeLocation(FVector(0.0f, -99.0f, 0.0f));
 
+	// Upgraded 3D Lab Door Leaf (SM_LabDoor, fallback SM_DoubleDoorsRusted)
+	DoorLeafVisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DoorLeafVisualMesh"));
+	DoorLeafVisualMesh->SetupAttachment(DoorHingePivot);
+	DoorLeafVisualMesh->SetCollisionProfileName(TEXT("BlockAll"));
+	DoorLeafVisualMesh->SetVisibility(false);
+	DoorLeafVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	// Industrial door leaf: 198 cm wide (Y = [0..198] in pivot space) x 383 cm tall (Z = [1..384])
 	// Segmented around a 44 cm wide x 106 cm tall vertical vision slit at Y = [122..166], Z = [128..234]
 	LeafBottomPanel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeafBottomPanel"));
@@ -103,6 +110,76 @@ APSLabDoor::APSLabDoor()
 		VisionSlitGlassMesh->SetStaticMesh(Cube);
 		FrontHandleMesh->SetStaticMesh(Cube);
 		BackHandleMesh->SetStaticMesh(Cube);
+	}
+
+	// Prefer imported SM_LabDoor (fallback SM_DoubleDoorsRusted), scaled cleanly to 198 x 383 cm inside 385 cm doorway
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> LabDoorMeshAsset(TEXT("/Game/Environment/LabAssets/LabDoor/SM_LabDoor.SM_LabDoor"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> FallbackDoorMeshAsset(TEXT("/Game/Environment/LabAssets/DoubleDoorsRusted/SM_DoubleDoorsRusted.SM_DoubleDoorsRusted"));
+
+	UStaticMesh* CustomDoorMesh = nullptr;
+	bool bIsPrimaryLabDoor = false;
+	if (LabDoorMeshAsset.Succeeded())
+	{
+		CustomDoorMesh = LabDoorMeshAsset.Object;
+		bIsPrimaryLabDoor = true;
+	}
+	else if (FallbackDoorMeshAsset.Succeeded())
+	{
+		CustomDoorMesh = FallbackDoorMeshAsset.Object;
+	}
+
+	if (CustomDoorMesh && DoorLeafVisualMesh)
+	{
+		const FBox Bounds = CustomDoorMesh->GetBoundingBox();
+		const FVector Size = Bounds.GetSize();
+
+		DoorLeafVisualMesh->SetStaticMesh(CustomDoorMesh);
+		DoorLeafVisualMesh->SetVisibility(true);
+		DoorLeafVisualMesh->SetCollisionProfileName(TEXT("BlockAll"));
+		DoorLeafVisualMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+
+		if (bIsPrimaryLabDoor)
+		{
+			// SM_LabDoor local axes: X=width (~103.57cm), -Y=height (~187.54cm, Y=[-187.54..0]), Z=thickness (~15.22cm)
+			// Map local +X -> Pivot +Y (width 198cm), local +Y -> Pivot -Z (height 383cm), local +Z -> Pivot -X (thickness)
+			const float ScaleX = (Size.X > 1.0f) ? (198.0f / Size.X) : 1.91f;
+			const float ScaleY = (Size.Y > 1.0f) ? (383.0f / Size.Y) : 2.04f;
+			const float ScaleZ = 1.15f;
+			const FRotator LeafRot = FMatrix(
+				FVector(0.0f, 1.0f, 0.0f),
+				FVector(0.0f, 0.0f, -1.0f),
+				FVector(-1.0f, 0.0f, 0.0f),
+				FVector::ZeroVector).Rotator();
+
+			DoorLeafVisualMesh->SetRelativeRotation(LeafRot);
+			DoorLeafVisualMesh->SetRelativeScale3D(FVector(ScaleX, ScaleY, ScaleZ));
+			DoorLeafVisualMesh->SetRelativeLocation(FVector(0.0f, 99.0f, 1.0f));
+		}
+		else
+		{
+			// SM_DoubleDoorsRusted local axes: X=width (~335.19cm), Y=thickness (~22.10cm), Z=height (~347.67cm, MinZ~1.15)
+			const float ScaleX = (Size.X > 1.0f) ? (198.0f / Size.X) : 0.59f;
+			const float ScaleY = 0.85f;
+			const float ScaleZ = (Size.Z > 1.0f) ? (383.0f / Size.Z) : 1.10f;
+			DoorLeafVisualMesh->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
+			DoorLeafVisualMesh->SetRelativeScale3D(FVector(ScaleX, ScaleY, ScaleZ));
+			DoorLeafVisualMesh->SetRelativeLocation(FVector(0.0f, 99.0f, 1.0f - (Bounds.Min.Z * ScaleZ)));
+		}
+
+		// Hide legacy primitive leaf cubes so zero Z-fighting or clipping occurs
+		UStaticMeshComponent* LegacyLeafParts[] = {
+			LeafBottomPanel, LeafTopPanel, LeafHingeSidePanel, LeafLatchSidePanel,
+			VisionSlitGlassMesh, FrontHandleMesh, BackHandleMesh
+		};
+		for (UStaticMeshComponent* Part : LegacyLeafParts)
+		{
+			if (Part)
+			{
+				Part->SetVisibility(false);
+				Part->SetHiddenInGame(true);
+				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+		}
 	}
 }
 
@@ -199,12 +276,11 @@ void APSLabDoor::SetDoorOpen(bool bNewOpen, AActor* InstigatorActor, bool bImmed
 		if (UWorld* World = GetWorld())
 		{
 			const FVector SoundLoc = GetActorLocation() + FVector(0.0f, 0.0f, 140.0f);
-			UPSAudioHelper::PlaySpatialSound(
+			UPSAudioHelper::PlayLabDoorAudio(
 				World,
-				PSAudioPaths::SFX_Shutter_CreakSlow,
 				SoundLoc,
 				CreakAudioVolume,
-				FMath::RandRange(0.95f, 1.08f));
+				FMath::RandRange(0.95f, 1.06f));
 
 			UAISense_Hearing::ReportNoiseEvent(
 				World,
@@ -224,6 +300,37 @@ void APSLabDoor::SetDoorOpen(bool bNewOpen, AActor* InstigatorActor, bool bImmed
 				PlayerChar->RecordNoiseDebugPing(SoundLoc, PSNoiseTags::DoorDrag, CreakLoudness);
 			}
 		}
+	}
+}
+
+void APSLabDoor::PushOpenByRaptor(AActor* RaptorActor)
+{
+	if (bIsOpen)
+	{
+		return;
+	}
+
+	if (RaptorActor)
+	{
+		const FVector ToDoor = (GetActorLocation() - RaptorActor->GetActorLocation()).GetSafeNormal2D();
+		const float SideDot = FVector::DotProduct(GetActorForwardVector(), ToDoor);
+		if (!FMath::IsNearlyZero(SideDot, 0.05f))
+		{
+			SwingDirection = (SideDot >= 0.0f) ? 1.0f : -1.0f;
+		}
+	}
+
+	bIsOpen = true;
+	SetActorTickEnabled(true);
+
+	if (UWorld* World = GetWorld())
+	{
+		const FVector SoundLoc = GetActorLocation() + FVector(0.0f, 0.0f, 140.0f);
+		UPSAudioHelper::PlayLabDoorAudio(
+			World,
+			SoundLoc,
+			1.0f,
+			FMath::FRandRange(0.86f, 0.96f));
 	}
 }
 

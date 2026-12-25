@@ -117,11 +117,10 @@ void APSMouseDragDoor::EmitLatchClickNoise(AActor* Interactor)
 			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorDrag, LatchLoudness);
 		}
 
-		UPSAudioHelper::PlaySpatialSound(
+		UPSAudioHelper::PlayMetalDoorAudio(
 			World,
-			PSAudioPaths::SFX_Shutter_CreakSlow,
 			GetActorLocation(),
-			0.35f,
+			0.40f,
 			FMath::RandRange(0.96f, 1.04f));
 	}
 }
@@ -151,7 +150,7 @@ void APSMouseDragDoor::OnInteract(AActor* Interactor)
 				if (Now - LastCreakAudioTime >= CreakAudioCooldown)
 				{
 					LastCreakAudioTime = Now;
-					UPSAudioHelper::PlaySpatialSound(World, PSAudioPaths::SFX_Shutter_CreakSlow, GetActorLocation(), 0.45f, 0.80f);
+					UPSAudioHelper::PlayMetalDoorAudio(World, GetActorLocation(), 0.50f, 0.80f);
 				}
 			}
 		}
@@ -208,9 +207,8 @@ void APSMouseDragDoor::OnMouseDragDelta(AActor* Interactor, float DeltaX, float 
 			if (Now - LastScreechAudioTime >= ScreechAudioCooldown)
 			{
 				LastScreechAudioTime = Now;
-				UPSAudioHelper::PlaySpatialSound(
+				UPSAudioHelper::PlayMetalDoorAudio(
 					World,
-					PSAudioPaths::SFX_Shutter_ScreechLoud,
 					GetActorLocation(),
 					1.0f,
 					FMath::RandRange(0.95f, 1.06f));
@@ -220,13 +218,12 @@ void APSMouseDragDoor::OnMouseDragDelta(AActor* Interactor, float DeltaX, float 
 		{
 			LastCreakAudioTime = Now;
 			const float Alpha = FMath::Clamp(DragSpeed / FMath::Max(0.1f, LoudDeltaThreshold), 0.0f, 1.0f);
-			const float Volume = FMath::Lerp(0.35f, 0.85f, Alpha);
-			UPSAudioHelper::PlaySpatialSound(
+			const float Volume = FMath::Lerp(0.38f, 0.85f, Alpha);
+			UPSAudioHelper::PlayMetalDoorAudio(
 				World,
-				PSAudioPaths::SFX_Shutter_CreakSlow,
 				GetActorLocation(),
 				Volume,
-				FMath::RandRange(0.94f, 1.06f));
+				FMath::RandRange(0.92f, 1.04f));
 		}
 
 		if (Now - LastNoiseEmitTime >= NoiseEmitCooldown)

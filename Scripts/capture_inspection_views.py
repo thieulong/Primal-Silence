@@ -1,5 +1,5 @@
 """
-Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 11).
+Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 12).
 
 Captures inspection views of /Game/Maps/L_SectorB_Greybox and /Game/Maps/L_DinoGym_Showcase into docs/screenshots/:
   1. 01_Map_TopDown.png             - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
@@ -9,12 +9,15 @@ Captures inspection views of /Game/Maps/L_SectorB_Greybox and /Game/Maps/L_DinoG
   5. 05_Zone4_Extraction.png        - Extraction Bulkhead bay (reinforced ribs, cover crates, red beacons)
   6. 06_Raptor_Closeup.png          - Well-lit close-up of the +30% Indoraptor
   7. 07_Fixture_Glass_Detail.png    - Close-up of suspended CeilingFluorescent fixture + neutral reflective glass window
-  8. 08_Indoraptor_MidStride.png    - Heavy 2-legged sprint mid-stride pose via ApplyPreviewStridePose(0.35, True) (natural arms, zero wall clipping)
-  9. 09_Lab_Doors_Glass_Decals.png  - Zone 2 North Lab sliding glass door, broken glass trap shards, and blood/claw decals
+  8. 08_Indoraptor_MidStride.png    - L_DinoGym_Showcase heavy 2-legged sprint front/3-4 via ApplyPreviewStridePose(0.35, True) (inward arms/palms, reduced lean)
+  9. 09_Lab_Doors_Glass_Decals.png  - Zone 2 North Lab unobstructed sliding glass door, broken glass shards, and upgraded crisp arterial blood/claw decals
  10. 10_DinoGym_Overview.png        - L_DinoGym_Showcase showing +30% Indoraptor beside 1m/2m/3m/4m scale wall & glass-door test corner
- 11. 11_DinoGym_Quadruped_Stalk.png - L_DinoGym_Showcase ApplyPreviewQuadrupedPose(0.25) 4-legged bent-down stalker with upward-looking head
- 12. 12_SectorB_ElevatedVent.png    - Sector B Crawlspace #3 elevated jump-and-crawl vent at Z=155cm with climbable stepped crates
- 13. 13_LabAssets_Showcase.png      - Close-up showcase of newly imported lab props (SM_LabTube, SM_FT93Terminal, Beaker/Grad, SM_LabShelf) grounded flush on wet concrete
+ 11. 11_DinoGym_Quadruped_Stalk.png - L_DinoGym_Showcase ApplyPreviewQuadrupedPose(0.25) 4-legged patrol (tucked elbows under ribcage, flat palms on floor)
+ 12. 12_SectorB_ElevatedVent.png    - Sector B relocated Crawlspace #3 elevated vent at Z=155cm with walkable industrial steel stairs (zero doors blocked)
+ 13. 13_LabAssets_Showcase.png      - Close-up showcase of imported lab props (SM_LabTube, SM_FT93Terminal, Beaker/Grad, SM_LabShelf) grounded flush on wet concrete
+ 14. 14_DinoGym_Curious_JawAlign.png - L_DinoGym_Showcase ApplyPreviewCuriousPose() head tilt (aligned upper/lower jaw, upright alert tail)
+ 15. 15_SectorB_3DDoors_Pods.png    - Sector B full-size floor hatching pods (zero mini tabletop tubes), LabStools, and clean Observation Desk
+ 16. 16_SectorB_3DLabDoor.png       - Sector B upgraded 3D APSLabDoor (SM_LabDoor, 385cm doorway) in Zone 2->3 North Lab corridor
 
 IMPORTANT: This script NEVER saves L_SectorB_Greybox.umap or L_DinoGym_Showcase.umap. All temporary visibility
 toggles (CeilingMesh, fog), temporary fill lights, and preview poses exist strictly in memory.
@@ -532,62 +535,18 @@ def main():
             warmup_frames=5,
         )
 
-        # -----------------------------------------------------------------
-        # 8. 08_Indoraptor_MidStride.png
-        #    Apply ApplyPreviewStridePose(0.35, True) in-memory ONLY so we
-        #    capture heavy 2-legged sprint with natural arms, grounded foot,
-        #    open jaw, and zero wall clipping on the +30% Indoraptor.
-        # -----------------------------------------------------------------
-        if raptor:
-            raptor.call_method("ApplyPreviewStridePose", (0.35, True))
-            unreal.log("[Screenshots] Applied in-memory ApplyPreviewStridePose(0.35, True) on Indoraptor.")
-
-        stride_cam_loc = r_loc + (r_fwd * 400.0) + (r_right * 540.0) + unreal.Vector(0.0, 0.0, 55.0)
-        stride_look_target = r_loc + (r_fwd * 25.0) + unreal.Vector(0.0, 0.0, 35.0)
-
-        stride_fill = spawn_temp_point_light(
-            world,
-            r_loc + (r_fwd * 260.0) + (r_right * 300.0) + unreal.Vector(0.0, 0.0, 220.0),
-            intensity=2.0,
-            radius=1050.0,
-            color=(0.90, 0.92, 0.96),
-            cast_shadows=False,
-        )
-        stride_rim = spawn_temp_point_light(
-            world,
-            r_loc - (r_fwd * 240.0) - (r_right * 160.0) + unreal.Vector(0.0, 0.0, 240.0),
-            intensity=3.2,
-            radius=850.0,
-            color=(0.95, 0.24, 0.16),
-            cast_shadows=False,
-        )
-        try:
-            capture_view(
-                world,
-                capture_actor,
-                render_target,
-                "08_Indoraptor_MidStride.png",
-                stride_cam_loc,
-                look_at_rotator(stride_cam_loc, stride_look_target),
-                fov=64.0,
-                exposure_bias=0.0,
-                min_brightness=0.35,
-                max_brightness=0.35,
-                warmup_frames=5,
-            )
-        finally:
-            stride_fill.destroy_actor()
-            stride_rim.destroy_actor()
+        # (Note: 08_Indoraptor_MidStride.png is captured in Part 2 L_DinoGym_Showcase
+        #  for clean studio-lit front/3-4 verification of inward arms & reduced lean.)
 
         # -----------------------------------------------------------------
         # 9. 09_Lab_Doors_Glass_Decals.png
         #    Zone 2 North Lab framing PS_BrokenGlassTrap_4_NorthLabGlassSpill,
-        #    oxidized blood floor smear, PS_SlidingGlassDoor_1_NorthLabW
-        #    (smoked glass + aluminum frame + cyan switch + North Lab visible
-        #    through glass), wall blood streak, and 3-claw parallel gouges.
+        #    upgraded arterial blood splatter/drag decals, PS_SlidingGlassDoor_1_NorthLabW
+        #    (unobstructed smoked glass + aluminum frame + cyan switch), wall blood
+        #    streaks, and deep tapered 3/4-claw parallel gouges.
         # -----------------------------------------------------------------
-        lab_cam_loc = unreal.Vector(2260.0, 1880.0, 155.0)
-        lab_cam_target = unreal.Vector(2250.0, 1300.0, 115.0)
+        lab_cam_loc = unreal.Vector(2260.0, 1860.0, 145.0)
+        lab_cam_target = unreal.Vector(2250.0, 1315.0, 115.0)
         # Temporary flashlight-equivalent fill light (in-memory only, never saved) so
         # glass shards, oxidized blood streaks, and 3-claw gouges read clearly in review.
         lab_fill = spawn_temp_point_light(
@@ -617,17 +576,18 @@ def main():
 
         # -----------------------------------------------------------------
         # 12. 12_SectorB_ElevatedVent.png
-        #     Sector B Crawlspace #3 elevated jump-and-crawl vent at Z=155cm
-        #     connecting Zone 2 North Side Lab <-> Zone 3 Server Wing, with
-        #     climbable stepped crates (76cm + 148cm) leading directly in.
+        #     Relocated Sector B Crawlspace #3 elevated vent at
+        #     X=[5020..5380], Y=[4280..4520], Z=[155..285] (>=430 cm clear
+        #     of every door!) with walkable industrial steel stairs (7 steps,
+        #     22.14 cm riser, 35 cm tread, steel stringers & handrails).
         # -----------------------------------------------------------------
-        vent_cam_loc = unreal.Vector(4340.0, 1720.0, 195.0)
-        vent_cam_target = unreal.Vector(4850.0, 1440.0, 185.0)
+        vent_cam_loc = unreal.Vector(4480.0, 4880.0, 175.0)
+        vent_cam_target = unreal.Vector(5040.0, 4440.0, 165.0)
         vent_fill = spawn_temp_point_light(
             world,
-            unreal.Vector(4520.0, 1600.0, 210.0),
-            intensity=1.4,
-            radius=900.0,
+            unreal.Vector(4720.0, 4720.0, 230.0),
+            intensity=1.8,
+            radius=1050.0,
             color=(0.94, 0.96, 1.0),
             cast_shadows=False,
         )
@@ -681,6 +641,72 @@ def main():
         finally:
             lab_showcase_fill.destroy_actor()
 
+        # -----------------------------------------------------------------
+        # 15. 15_SectorB_3DDoors_Pods.png
+        #     Zone 2 Specimen Hub -> North Slam Door framing upgraded 3D
+        #     SM_DoubleDoorsRusted (PS_SlamDoor_1_HubNorth at 3400, 1900),
+        #     SM_LabStool (3628, 2639), and full-size floor hatching pod
+        #     SM_LabTube (2900, 2950, Scale=46) with ZERO mini tabletop tubes.
+        # -----------------------------------------------------------------
+        doors_pods_loc = unreal.Vector(3150.0, 3480.0, 175.0)
+        doors_pods_target = unreal.Vector(3360.0, 2320.0, 145.0)
+        doors_pods_fill = spawn_temp_point_light(
+            world,
+            unreal.Vector(3300.0, 2650.0, 240.0),
+            intensity=2.0,
+            radius=1300.0,
+            color=(0.94, 0.96, 1.0),
+            cast_shadows=False,
+        )
+        try:
+            capture_view(
+                world,
+                capture_actor,
+                render_target,
+                "15_SectorB_3DDoors_Pods.png",
+                doors_pods_loc,
+                look_at_rotator(doors_pods_loc, doors_pods_target),
+                fov=82.0,
+                exposure_bias=2.6,
+                min_brightness=0.35,
+                max_brightness=0.35,
+                warmup_frames=5,
+            )
+        finally:
+            doors_pods_fill.destroy_actor()
+
+        # -----------------------------------------------------------------
+        # 16. 16_SectorB_3DLabDoor.png
+        #     Upgraded 3D APSLabDoor (SM_LabDoor) at PS_LabDoor_1_Z2Z3_NorthLab
+        #     (5200, 800, 0) confirming clean 385cm doorway fit & PBR material.
+        # -----------------------------------------------------------------
+        labdoor_loc = unreal.Vector(4760.0, 800.0, 168.0)
+        labdoor_target = unreal.Vector(5200.0, 800.0, 185.0)
+        labdoor_fill = spawn_temp_point_light(
+            world,
+            unreal.Vector(4940.0, 800.0, 220.0),
+            intensity=1.8,
+            radius=900.0,
+            color=(0.94, 0.96, 1.0),
+            cast_shadows=False,
+        )
+        try:
+            capture_view(
+                world,
+                capture_actor,
+                render_target,
+                "16_SectorB_3DLabDoor.png",
+                labdoor_loc,
+                look_at_rotator(labdoor_loc, labdoor_target),
+                fov=76.0,
+                exposure_bias=2.6,
+                min_brightness=0.35,
+                max_brightness=0.35,
+                warmup_frames=5,
+            )
+        finally:
+            labdoor_fill.destroy_actor()
+
     finally:
         for actor in temp_actors:
             if actor and unreal.SystemLibrary.is_valid(actor):
@@ -725,11 +751,12 @@ def main():
                 )
 
                 # 11. 11_DinoGym_Quadruped_Stalk.png
+                #     4-legged patrol front/3-4: tucked elbows under ribcage + flat palms on floor
                 if gym_raptor:
                     gym_raptor.call_method("ApplyPreviewQuadrupedPose", (0.25,))
                     unreal.log("[Screenshots] Applied in-memory ApplyPreviewQuadrupedPose(0.25) on Gym Indoraptor.")
-                quad_loc = unreal.Vector(-580.0, -320.0, 140.0)
-                quad_target = unreal.Vector(-40.0, 0.0, 105.0)
+                quad_loc = unreal.Vector(-490.0, -240.0, 115.0)
+                quad_target = unreal.Vector(-50.0, 0.0, 88.0)
                 capture_view(
                     gym_world,
                     gym_capture,
@@ -737,7 +764,49 @@ def main():
                     "11_DinoGym_Quadruped_Stalk.png",
                     quad_loc,
                     look_at_rotator(quad_loc, quad_target),
-                    fov=66.0,
+                    fov=62.0,
+                    exposure_bias=3.6,
+                    min_brightness=0.35,
+                    max_brightness=0.35,
+                    warmup_frames=5,
+                )
+
+                # 8. 08_Indoraptor_MidStride.png
+                #    Bipedal run front/3-4 in L_DinoGym_Showcase: inward arms/palms + reduced lean
+                if gym_raptor:
+                    gym_raptor.call_method("ApplyPreviewStridePose", (0.35, True))
+                    unreal.log("[Screenshots] Applied in-memory ApplyPreviewStridePose(0.35, True) on Gym Indoraptor.")
+                stride_gym_loc = unreal.Vector(-520.0, -250.0, 145.0)
+                stride_gym_target = unreal.Vector(-25.0, 0.0, 125.0)
+                capture_view(
+                    gym_world,
+                    gym_capture,
+                    gym_rt,
+                    "08_Indoraptor_MidStride.png",
+                    stride_gym_loc,
+                    look_at_rotator(stride_gym_loc, stride_gym_target),
+                    fov=62.0,
+                    exposure_bias=3.6,
+                    min_brightness=0.35,
+                    max_brightness=0.35,
+                    warmup_frames=5,
+                )
+
+                # 14. 14_DinoGym_Curious_JawAlign.png
+                #     Curious head tilt (ApplyPreviewCuriousPose): aligned upper/lower jaw + upright alert tail
+                if gym_raptor:
+                    gym_raptor.call_method("ApplyPreviewCuriousPose")
+                    unreal.log("[Screenshots] Applied in-memory ApplyPreviewCuriousPose() on Gym Indoraptor.")
+                curious_loc = unreal.Vector(-560.0, -320.0, 168.0)
+                curious_target = unreal.Vector(-35.0, 0.0, 140.0)
+                capture_view(
+                    gym_world,
+                    gym_capture,
+                    gym_rt,
+                    "14_DinoGym_Curious_JawAlign.png",
+                    curious_loc,
+                    look_at_rotator(curious_loc, curious_target),
+                    fov=62.0,
                     exposure_bias=3.6,
                     min_brightness=0.35,
                     max_brightness=0.35,

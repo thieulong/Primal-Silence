@@ -132,6 +132,18 @@ namespace PSAudioPaths
 		TEXT("/Game/Audio/Player/Player_Running_Water_02.Player_Running_Water_02"),
 		TEXT("/Game/Audio/Player/Player_Running_Water_03.Player_Running_Water_03"),
 	};
+
+	// Real User-Recorded Audio: Lab Doors & Glass (/Game/Audio/SFX/Lab/)
+	inline constexpr const TCHAR* Lab_Glass_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Door.Lab_Glass_Door");
+	inline constexpr const TCHAR* Lab_Metal_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Metal_Door.Lab_Metal_Door");
+	inline constexpr const TCHAR* Lab_Plastic_Wood_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Plastic_Wood_Door.Lab_Plastic_Wood_Door");
+	inline constexpr const TCHAR* Lab_Glass_Breaking = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Breaking.Lab_Glass_Breaking");
+	inline constexpr const TCHAR* Lab_Glass_Shattered = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Shattered.Lab_Glass_Shattered");
+
+	inline constexpr const TCHAR* Lab_GlassBreakSounds[] = {
+		Lab_Glass_Breaking,
+		Lab_Glass_Shattered,
+	};
 }
 
 UCLASS()
@@ -264,4 +276,30 @@ public:
 		const FVector& Location,
 		float VolumeMultiplier = 1.0f,
 		float PitchMultiplier = 1.0f);
+
+	// -------------------------------------------------------------------------
+	// Lab Doors & Glass Breakage Audio Helpers (/Game/Audio/SFX/Lab/)
+	// -------------------------------------------------------------------------
+	static void PlayGlassDoorAudio(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 0.75f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayMetalDoorAudio(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 0.95f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayLabDoorAudio(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 0.85f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayRandomGlassBreakSound(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.0f);
 };

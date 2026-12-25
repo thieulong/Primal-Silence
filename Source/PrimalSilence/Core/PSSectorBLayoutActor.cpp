@@ -1150,6 +1150,80 @@ void APSSectorBWorldBuilder::AddTunnelVentGrillePortal(const FVector& PortalCent
 	AddRotatedBoxInstance(RubbleInstances, HatchCenter, FVector(6.0f, 54.0f, 102.0f), FRotator(0.0f, FacingRot.Yaw + (68.0f * HatchSide), -8.0f));
 }
 
+void APSSectorBWorldBuilder::AddIndustrialSteelStairs(float MinX, float MaxX, float LandingMinY, float LandingMaxY, float TopZ, bool bOuterRailOnMinX)
+{
+	// Walkable industrial steel staircase: upper landing + 7 smooth walkable steps (22.14 cm riser <= 28 cm, 35 cm tread)
+	// descending toward +Y so the player walks smoothly up to Z = 155 cm without jumping!
+	constexpr int32 NumSteps = 7;
+	constexpr float TreadDepth = 35.0f;
+	const float StepRise = TopZ / static_cast<float>(NumSteps); // 22.14 cm <= 28 cm
+	const float RailXMin = bOuterRailOnMinX ? MinX : (MaxX - 10.0f);
+	const float RailXMax = bOuterRailOnMinX ? (MinX + 10.0f) : MaxX;
+
+	// 1. Upper steel landing deck (Z = [TopZ - 12 .. TopZ]) + 4 sturdy corner legs down to floor
+	AddBoxInstance(TrimPillarInstances, FVector(MinX, LandingMinY, TopZ - 12.0f), FVector(MaxX, LandingMaxY, TopZ));
+	AddBoxInstance(TrimPillarInstances, FVector(MinX, LandingMinY, 0.0f), FVector(MinX + 14.0f, LandingMinY + 14.0f, TopZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(MaxX - 14.0f, LandingMinY, 0.0f), FVector(MaxX, LandingMinY + 14.0f, TopZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(MinX, LandingMaxY - 14.0f, 0.0f), FVector(MinX + 14.0f, LandingMaxY, TopZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(MaxX - 14.0f, LandingMaxY - 14.0f, 0.0f), FVector(MaxX, LandingMaxY, TopZ - 12.0f));
+	// Yellow hazard edge stripe along landing lip
+	AddBoxInstance(HazardAccentInstances, FVector(MinX + 6.0f, LandingMaxY - 12.0f, TopZ + 0.5f), FVector(MaxX - 6.0f, LandingMaxY, TopZ + 2.0f));
+
+	// Upper landing safety rail on North side (LandingMinY) & outer side (OuterX)
+	AddBoxInstance(TrimPillarInstances, FVector(MinX, LandingMinY, TopZ), FVector(MinX + 8.0f, LandingMinY + 8.0f, TopZ + 96.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(MaxX - 8.0f, LandingMinY, TopZ), FVector(MaxX, LandingMinY + 8.0f, TopZ + 96.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(MinX, LandingMinY, TopZ + 88.0f), FVector(MaxX, LandingMinY + 8.0f, TopZ + 96.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(RailXMin, LandingMinY, TopZ + 88.0f), FVector(RailXMax, LandingMaxY, TopZ + 96.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(RailXMin, LandingMaxY - 8.0f, TopZ), FVector(RailXMax, LandingMaxY, TopZ + 96.0f));
+
+	// 2. Seven solid walkable steel steps descending South (+Y)
+	for (int32 i = 0; i < NumSteps; ++i)
+	{
+		// Step 0 is highest (just below landing), Step NumSteps-1 is lowest (right off floor)
+		const float StepTopZ = TopZ - static_cast<float>(i + 1) * StepRise;
+		const float StepMinY = LandingMaxY + static_cast<float>(i) * TreadDepth;
+		const float StepMaxY = StepMinY + TreadDepth;
+
+		// Solid grounded step block (clean simple box collision, zero toe snagging!)
+		AddBoxInstance(TrimPillarInstances, FVector(MinX + 6.0f, StepMinY, 0.0f), FVector(MaxX - 6.0f, StepMaxY, StepTopZ));
+		// Subtle yellow hazard nosing on top step & bottom step
+		if (i == 0 || i == NumSteps - 1)
+		{
+			AddBoxInstance(HazardAccentInstances, FVector(MinX + 10.0f, StepMaxY - 8.0f, StepTopZ + 0.5f), FVector(MaxX - 10.0f, StepMaxY, StepTopZ + 2.0f));
+		}
+	}
+
+	// 3. Angled steel side stringers & tubular outer handrail
+	const float RunLenY = static_cast<float>(NumSteps) * TreadDepth; // 245 cm
+	const float StairAngleDeg = FMath::RadiansToDegrees(FMath::Atan2(TopZ, RunLenY)); // ~32.3 deg
+	const float DiagLen = FMath::Sqrt(TopZ * TopZ + RunLenY * RunLenY);
+	const float MidY = LandingMaxY + RunLenY * 0.5f;
+
+	// Left & Right side stringer beams
+	AddRotatedBoxInstance(TrimPillarInstances,
+		FVector(MinX + 4.0f, MidY, TopZ * 0.5f - 4.0f),
+		FVector(8.0f, DiagLen + 14.0f, 18.0f),
+		FRotator(0.0f, 0.0f, StairAngleDeg));
+	AddRotatedBoxInstance(TrimPillarInstances,
+		FVector(MaxX - 4.0f, MidY, TopZ * 0.5f - 4.0f),
+		FVector(8.0f, DiagLen + 14.0f, 18.0f),
+		FRotator(0.0f, 0.0f, StairAngleDeg));
+
+	// Outer angled handrail + bottom stanchion post
+	const float RailCenterX = bOuterRailOnMinX ? (MinX + 5.0f) : (MaxX - 5.0f);
+	AddRotatedBoxInstance(TrimPillarInstances,
+		FVector(RailCenterX, MidY, TopZ * 0.5f + 86.0f),
+		FVector(8.0f, DiagLen + 10.0f, 7.0f),
+		FRotator(0.0f, 0.0f, StairAngleDeg));
+	AddBoxInstance(TrimPillarInstances,
+		FVector(RailXMin, LandingMaxY + RunLenY - 8.0f, 0.0f),
+		FVector(RailXMax, LandingMaxY + RunLenY, 92.0f));
+	// Mid-flight stanchion post
+	AddBoxInstance(TrimPillarInstances,
+		FVector(RailXMin, MidY - 4.0f, TopZ * 0.5f),
+		FVector(RailXMax, MidY + 4.0f, TopZ * 0.5f + 90.0f));
+}
+
 void APSSectorBWorldBuilder::BuildArchitecture()
 {
 	using namespace SectorBConsts;
@@ -1235,19 +1309,19 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	// =========================================================================
 	// 4. ZONE 2 <-> ZONE 3 DIVIDING WALL (X = 5200, Y = [300..7200])
 	//    - North Side Lab crossing (Y=800): Hinged Lab Door #1 (210cm x 385cm)
-	//    - Elevated Maintenance Vent pass-through (Y=[1320..1560], Z=[155..285])
 	//    - North Main crossing (Y=1900): Secondary MouseDragDoor #1 (200cm x 385cm)
 	//    - Center crossing (Y=3700): Always-open 300cm x 385cm bulkhead archway
+	//    - Relocated Elevated Maintenance Vent pass-through (Y=[4280..4520], Z=[155..285]) >= 430cm clear of ALL doors!
 	//    - South Main crossing (Y=5500): Secondary MouseDragDoor #2 (200cm x 385cm)
 	//    - South Side Lab crossing (Y=6650): Always-open 280cm x 385cm archway
 	// =========================================================================
 	AddWallWithDoorwayY(5200.0f, 300.0f, 1300.0f, 800.0f, 210.0f, 385.0f, InnerWallThickness);
-	// Split wall around Elevated Maintenance Vent opening (Y=[1320..1560], Z=[155..285])
-	AddWallSegment(FVector(5200.0f - 15.0f, 1300.0f, 0.0f), FVector(5200.0f + 15.0f, 1320.0f, CeilingZ));
-	AddWallSegment(FVector(5200.0f - 15.0f, 1320.0f, 0.0f), FVector(5200.0f + 15.0f, 1560.0f, ElevatedVentFloorZ));
-	AddWallSegment(FVector(5200.0f - 15.0f, 1320.0f, ElevatedVentCeilingZ), FVector(5200.0f + 15.0f, 1560.0f, CeilingZ));
-	AddWallWithDoorwayY(5200.0f, 1560.0f, 2500.0f, 1900.0f, 200.0f, 385.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 2500.0f, 4900.0f, 3700.0f, 300.0f, 385.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 1300.0f, 2500.0f, 1900.0f, 200.0f, 385.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 2500.0f, 4280.0f, 3700.0f, 300.0f, 385.0f, InnerWallThickness);
+	// Split wall around Relocated Elevated Maintenance Vent opening (Y=[4280..4520], Z=[155..285])
+	AddWallSegment(FVector(5200.0f - 15.0f, 4280.0f, 0.0f), FVector(5200.0f + 15.0f, 4520.0f, ElevatedVentFloorZ));
+	AddWallSegment(FVector(5200.0f - 15.0f, 4280.0f, ElevatedVentCeilingZ), FVector(5200.0f + 15.0f, 4520.0f, CeilingZ));
+	AddWallSegment(FVector(5200.0f - 15.0f, 4520.0f, 0.0f), FVector(5200.0f + 15.0f, 4900.0f, CeilingZ));
 	AddWallWithDoorwayY(5200.0f, 4900.0f, 6100.0f, 5500.0f, 200.0f, 385.0f, InnerWallThickness);
 	AddWallWithDoorwayY(5200.0f, 6100.0f, 7200.0f, 6650.0f, 280.0f, 385.0f, InnerWallThickness);
 
@@ -1319,37 +1393,35 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	AddBoxInstance(AmberScreenInstances, FVector(8761.0f, 2065.0f, CrawlspaceCeilingZ - 4.0f), FVector(8774.0f, 2185.0f, CrawlspaceCeilingZ));
 	AddBoxInstance(AmberScreenInstances, FVector(8761.0f, 2815.0f, CrawlspaceCeilingZ - 4.0f), FVector(8774.0f, 2935.0f, CrawlspaceCeilingZ));
 
-	// CRAWLSPACE #3: Elevated Maintenance Jump-and-Crawl Vent (East-West, X=[4850..5450], Y=[1320..1560], Z=[155..285], clear height 130cm)
-	// Passes directly through the Zone 2 <-> Zone 3 North dividing wall (X=5200), connecting Zone 2 North Side Lab / North Corridor <-> Zone 3 Server Wing!
-	// Interior floor slab (Z=[143..155]), interior ceiling slab (Z=[285..299]), and duct sidewalls (Y=[1308..1320] & Y=[1560..1572])
-	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1308.0f, ElevatedVentFloorZ - 12.0f), FVector(5450.0f, 1572.0f, ElevatedVentFloorZ));
-	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1308.0f, ElevatedVentCeilingZ), FVector(5450.0f, 1572.0f, ElevatedVentCeilingZ + 14.0f));
-	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1308.0f, ElevatedVentFloorZ), FVector(5450.0f, 1320.0f, ElevatedVentCeilingZ));
-	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1560.0f, ElevatedVentFloorZ), FVector(5450.0f, 1572.0f, ElevatedVentCeilingZ));
+	// CRAWLSPACE #3: Relocated Elevated Maintenance Vent + Walkable Industrial Steel Stairs
+	// East-West duct at X=[5020..5380], Y=[4280..4520], Z=[155..285] (clear height 130 cm, >= 430 cm clear of EVERY door!)
+	// Interior floor slab (Z=[143..155]), interior ceiling slab (Z=[285..299]), and duct sidewalls (Y=[4268..4280] & Y=[4520..4532])
+	AddBoxInstance(TrimPillarInstances, FVector(5020.0f, 4268.0f, ElevatedVentFloorZ - 12.0f), FVector(5380.0f, 4532.0f, ElevatedVentFloorZ));
+	AddBoxInstance(TrimPillarInstances, FVector(5020.0f, 4268.0f, ElevatedVentCeilingZ), FVector(5380.0f, 4532.0f, ElevatedVentCeilingZ + 14.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(5020.0f, 4268.0f, ElevatedVentFloorZ), FVector(5380.0f, 4280.0f, ElevatedVentCeilingZ));
+	AddBoxInstance(TrimPillarInstances, FVector(5020.0f, 4520.0f, ElevatedVentFloorZ), FVector(5380.0f, 4532.0f, ElevatedVentCeilingZ));
 	// Sturdy steel support legs anchoring the elevated duct to the floor at both ends
-	AddBoxInstance(TrimPillarInstances, FVector(4860.0f, 1308.0f, 0.0f), FVector(4882.0f, 1330.0f, ElevatedVentFloorZ - 12.0f));
-	AddBoxInstance(TrimPillarInstances, FVector(4860.0f, 1550.0f, 0.0f), FVector(4882.0f, 1572.0f, ElevatedVentFloorZ - 12.0f));
-	AddBoxInstance(TrimPillarInstances, FVector(5418.0f, 1308.0f, 0.0f), FVector(5440.0f, 1330.0f, ElevatedVentFloorZ - 12.0f));
-	AddBoxInstance(TrimPillarInstances, FVector(5418.0f, 1550.0f, 0.0f), FVector(5440.0f, 1572.0f, ElevatedVentFloorZ - 12.0f));
-	// Framed hazard vent portals at both entrances (West X=4850, East X=5450)
-	AddTunnelVentGrillePortal(FVector(4850.0f, 1440.0f, ElevatedVentFloorZ), FVector(-1.0f, 0.0f, 0.0f), 240.0f, ElevatedVentCeilingZ - ElevatedVentFloorZ, -1.0f);
-	AddTunnelVentGrillePortal(FVector(5450.0f, 1440.0f, ElevatedVentFloorZ), FVector(1.0f, 0.0f, 0.0f), 240.0f, ElevatedVentCeilingZ - ElevatedVentFloorZ, 1.0f);
-	AddBoxInstance(HazardAccentInstances, FVector(4842.0f, 1320.0f, ElevatedVentCeilingZ + 14.0f), FVector(4858.0f, 1560.0f, ElevatedVentCeilingZ + 32.0f));
-	AddBoxInstance(HazardAccentInstances, FVector(5442.0f, 1320.0f, ElevatedVentCeilingZ + 14.0f), FVector(5458.0f, 1560.0f, ElevatedVentCeilingZ + 32.0f));
-	AddBoxInstance(HazardAccentInstances, FVector(4842.0f, 1320.0f, ElevatedVentFloorZ - 16.0f), FVector(4858.0f, 1560.0f, ElevatedVentFloorZ - 2.0f));
-	AddBoxInstance(HazardAccentInstances, FVector(5442.0f, 1320.0f, ElevatedVentFloorZ - 16.0f), FVector(5458.0f, 1560.0f, ElevatedVentFloorZ - 2.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(5024.0f, 4268.0f, 0.0f), FVector(5046.0f, 4290.0f, ElevatedVentFloorZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(5024.0f, 4510.0f, 0.0f), FVector(5046.0f, 4532.0f, ElevatedVentFloorZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(5354.0f, 4268.0f, 0.0f), FVector(5376.0f, 4290.0f, ElevatedVentFloorZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(5354.0f, 4510.0f, 0.0f), FVector(5376.0f, 4532.0f, ElevatedVentFloorZ - 12.0f));
+	// Framed hazard vent portals at both entrances (West X=5020, East X=5380)
+	AddTunnelVentGrillePortal(FVector(5020.0f, 4400.0f, ElevatedVentFloorZ), FVector(-1.0f, 0.0f, 0.0f), 240.0f, ElevatedVentCeilingZ - ElevatedVentFloorZ, -1.0f);
+	AddTunnelVentGrillePortal(FVector(5380.0f, 4400.0f, ElevatedVentFloorZ), FVector(1.0f, 0.0f, 0.0f), 240.0f, ElevatedVentCeilingZ - ElevatedVentFloorZ, 1.0f);
+	AddBoxInstance(HazardAccentInstances, FVector(5012.0f, 4280.0f, ElevatedVentCeilingZ + 14.0f), FVector(5028.0f, 4520.0f, ElevatedVentCeilingZ + 32.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(5372.0f, 4280.0f, ElevatedVentCeilingZ + 14.0f), FVector(5388.0f, 4520.0f, ElevatedVentCeilingZ + 32.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(5012.0f, 4280.0f, ElevatedVentFloorZ - 16.0f), FVector(5028.0f, 4520.0f, ElevatedVentFloorZ - 2.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(5372.0f, 4280.0f, ElevatedVentFloorZ - 16.0f), FVector(5388.0f, 4520.0f, ElevatedVentFloorZ - 2.0f));
 	// Interior conduit pipes + warm amber light strip along elevated vent ceiling
-	AddOverheadPipeX(1332.0f, ElevatedVentCeilingZ - 10.0f, 4870.0f, 5430.0f, 5.0f);
-	AddOverheadPipeX(1548.0f, ElevatedVentCeilingZ - 10.0f, 4870.0f, 5430.0f, 5.0f);
-	AddBoxInstance(AmberScreenInstances, FVector(5070.0f, 1433.0f, ElevatedVentCeilingZ - 4.0f), FVector(5230.0f, 1447.0f, ElevatedVentCeilingZ));
+	AddOverheadPipeX(4292.0f, ElevatedVentCeilingZ - 10.0f, 5035.0f, 5365.0f, 5.0f);
+	AddOverheadPipeX(4508.0f, ElevatedVentCeilingZ - 10.0f, 5035.0f, 5365.0f, 5.0f);
+	AddBoxInstance(AmberScreenInstances, FVector(5120.0f, 4393.0f, ElevatedVentCeilingZ - 4.0f), FVector(5280.0f, 4407.0f, ElevatedVentCeilingZ));
 
-	// Sturdy, climbable stepped cargo crates on BOTH sides (Jump [Space] onto 76cm lower crate -> Jump onto 148cm upper crate -> Crouch [C] into Z=155cm vent!)
-	// West Side (Zone 2 approach into X=4850)
-	AddCargoCrate(FVector(4780.0f, 1440.0f, 0.0f), FVector(140.0f, 210.0f, 148.0f), 0.0f);
-	AddCargoCrate(FVector(4645.0f, 1440.0f, 0.0f), FVector(130.0f, 180.0f, 76.0f), 0.0f);
-	// East Side (Zone 3 Server Wing approach into X=5450, cleanly clearing Server Rack Row B at Y=[1550..1650])
-	AddCargoCrate(FVector(5515.0f, 1435.0f, 0.0f), FVector(130.0f, 200.0f, 148.0f), 0.0f);
-	AddCargoCrate(FVector(5645.0f, 1425.0f, 0.0f), FVector(130.0f, 170.0f, 76.0f), 0.0f);
+	// Walkable Industrial Steel Stairs on BOTH sides (7 smooth 22.14cm risers x 35cm treads -> walk right up to Z=155cm without jumping!)
+	// West Side (Zone 2 East Promenade, hugging X=5200 wall; leaves 540cm clear lane to Observation East wall at X=4300!)
+	AddIndustrialSteelStairs(4840.0f, 5020.0f, 4280.0f, 4520.0f, ElevatedVentFloorZ, true);
+	// East Side (Zone 3 South Maintenance / SE Transition Hall, hugging X=5200 wall; >= 735cm clear of South Secondary Door!)
+	AddIndustrialSteelStairs(5380.0f, 5560.0f, 4280.0f, 4520.0f, ElevatedVentFloorZ, false);
 
 	// =========================================================================
 	// 6. ZONE 4: EXTRACTION BULKHEAD BAY (South-East, X=[6000..9200], Y=[5000..7200])
@@ -1370,7 +1442,7 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	static const TCHAR* MeshPortableGen      = TEXT("/Game/Environment/LabAssets/PortableGenerator/SM_PortableGenerator.SM_PortableGenerator");
 	static const TCHAR* MeshLabShelf         = TEXT("/Game/Environment/LabAssets/LabShelf/SM_LabShelf.SM_LabShelf");
 	static const TCHAR* MeshUtilityCart      = TEXT("/Game/Environment/LabAssets/UtilityCart/SM_UtilityCart.SM_UtilityCart");
-	static const TCHAR* MeshLabTube          = TEXT("/Game/Environment/LabAssets/LabTube/SM_LabTube.SM_LabTube");
+	static const TCHAR* MeshLabStool         = TEXT("/Game/Environment/LabAssets/LabStool/SM_LabStool.SM_LabStool");
 	static const TCHAR* MeshBeaker           = TEXT("/Game/Environment/LabAssets/LabApparatus/Untitled/StaticMeshes/Beaker.Beaker");
 	static const TCHAR* MeshFlask            = TEXT("/Game/Environment/LabAssets/LabApparatus/Untitled/StaticMeshes/Flasj.Flasj");
 	static const TCHAR* MeshGradCylinder     = TEXT("/Game/Environment/LabAssets/LabApparatus/Untitled/StaticMeshes/Grad.Grad");
@@ -1402,10 +1474,12 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 			AddRotatedBoxInstance(ScreenComp, FVector(MonX, 2224.0f, 200.0f), FVector(112.0f, 8.0f, 72.0f), FRotator(0.0f, 0.0f, TiltRoll));
 		}
 	}
-	// South wall equipment locker + lab shelf + tipped utility cart + rubble off main lane
+	// South wall equipment locker + lab shelf + tipped utility cart + lab stools + rubble off main lane
 	AddBoxInstance(TrimPillarInstances, FVector(460.0f, 5070.0f, 0.0f), FVector(920.0f, 5190.0f, 230.0f));
 	SpawnLabPropMesh(MeshLabShelf, FVector(1120.0f, 5155.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z1_SouthShelf"), true, true);
 	SpawnLabPropMesh(MeshUtilityCart, FVector(1180.0f, 4760.0f, 0.0f), FRotator(0.0f, -24.0f, 82.0f), FVector(1.0f), TEXT("PS_LabProp_Z1_TippedCart"), true, true);
+	SpawnLabPropMesh(MeshLabStool, FVector(880.0f, 2735.0f, 0.0f), FRotator(0.0f, 12.0f, 0.0f), FVector(0.95f), TEXT("PS_LabProp_Z1_SecurityStools"), true, false);
+	SpawnLabPropMesh(MeshLabStool, FVector(680.0f, 4920.0f, 0.0f), FRotator(0.0f, -38.0f, 78.0f), FVector(0.95f), TEXT("PS_LabProp_Z1_TippedStools"), false, false);
 	AddRubblePile(FVector(1420.0f, 2360.0f, 0.0f), 0.9f, 18.0f);
 	AddBrokenHangingPipe(FVector(1220.0f, 2950.0f, CeilingZ), 100.0f, 18.0f, 35.0f, 13.0f);
 	AddFloorHazardStripeX(3700.0f, 300.0f, 1560.0f, 28.0f);
@@ -1431,17 +1505,20 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddLabDesk(FVector(4050.0f, 520.0f, 0.0f), 0.0f, false);   // North Side Lab East
 	SpawnLabPropMesh(MeshFlask, FVector(4000.0f, 515.0f, DeskTopZ), FRotator(0.0f, 30.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_NorthLabE_Flask"), false, false);
 	SpawnLabPropMesh(MeshGradCylinder, FVector(4055.0f, 530.0f, DeskTopZ), FRotator(0.0f, -15.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_NorthLabE_Grad"), false, false);
-	SpawnLabPropMesh(MeshLabTube, FVector(4110.0f, 515.0f, DeskTopZ), FRotator(0.0f, 0.0f, 0.0f), FVector(4.0f), TEXT("PS_LabProp_Z2_NorthLabE_SampleTube"), false, false);
+	SpawnLabPropMesh(MeshLabStool, FVector(2980.0f, 460.0f, 0.0f), FRotator(0.0f, 18.0f, 0.0f), FVector(0.95f), TEXT("PS_LabProp_Z2_NorthLabW_Stools"), true, false);
+	SpawnLabPropMesh(MeshLabStool, FVector(4295.0f, 460.0f, 0.0f), FRotator(0.0f, -25.0f, 82.0f), FVector(0.95f), TEXT("PS_LabProp_Z2_NorthLabE_TippedStools"), false, false);
 
 	AddLabDesk(FVector(2750.0f, 6980.0f, 0.0f), 0.0f, false);  // South Side Lab West
 	SpawnLabPropMesh(MeshBeaker, FVector(2700.0f, 6975.0f, DeskTopZ), FRotator(0.0f, -18.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_SouthLabW_Beaker"), false, false);
 	SpawnLabPropMesh(MeshFlask, FVector(2775.0f, 6990.0f, DeskTopZ), FRotator(0.0f, 22.0f, 0.0f), FVector(0.095f), TEXT("PS_LabProp_Z2_SouthLabW_Flask"), false, false);
 	SpawnLabPropMesh(MeshGradCylinder, FVector(2825.0f, 6970.0f, DeskTopZ), FRotator(0.0f, 55.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_SouthLabW_Grad"), false, false);
+	SpawnLabPropMesh(MeshLabStool, FVector(2990.0f, 7030.0f, 0.0f), FRotator(0.0f, -14.0f, 0.0f), FVector(0.95f), TEXT("PS_LabProp_Z2_SouthLabW_Stools"), true, false);
 
 	AddLabDesk(FVector(3400.0f, 2680.0f, 0.0f), 0.0f, false);  // Inside Specimen Observation Hub
 	SpawnLabPropMesh(MeshFT93Terminal, FVector(3365.0f, 2680.0f, DeskTopZ), FRotator(0.0f, 8.0f, 0.0f), FVector(1.9f), TEXT("PS_LabProp_Z2_ObsHub_FT93"), false, false);
 	SpawnLabPropMesh(MeshBeaker, FVector(3455.0f, 2665.0f, DeskTopZ), FRotator(0.0f, -12.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_ObsHub_Beaker"), false, false);
 	SpawnLabPropMesh(MeshGradCylinder, FVector(3488.0f, 2695.0f, DeskTopZ), FRotator(0.0f, 34.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_ObsHub_Grad"), false, false);
+	SpawnLabPropMesh(MeshLabStool, FVector(3630.0f, 2640.0f, 0.0f), FRotator(0.0f, 22.0f, 0.0f), FVector(0.95f), TEXT("PS_LabProp_Z2_ObsHub_Stools"), true, false);
 
 	// Observation Hub upright utility cart with glassware tucked cleanly against South glass wall (Y=4900)
 	SpawnLabPropMesh(MeshUtilityCart, FVector(3400.0f, 4760.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_ObsHub_Cart"), true, true);
@@ -1473,7 +1550,7 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	SpawnLabPropMesh(MeshUtilityCart, FVector(2680.0f, 2380.0f, 0.0f), FRotator(0.0f, 82.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_NorthCorr_Cart"), true, true);
 	SpawnLabPropMesh(MeshUtilityCart, FVector(4120.0f, 5040.0f, 0.0f), FRotator(0.0f, -35.0f, 82.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_SouthCorr_TippedCart"), true, true);
 	AddRubblePile(FVector(1720.0f, 1520.0f, 0.0f), 1.1f, 12.0f);
-	AddRubblePile(FVector(5040.0f, 4720.0f, 0.0f), 1.0f, -44.0f);
+	AddRubblePile(FVector(4380.0f, 4740.0f, 0.0f), 1.0f, -44.0f);
 	AddBrokenHangingPipe(FVector(2050.0f, 2550.0f, CeilingZ), 105.0f, -15.0f, 60.0f, 14.0f);
 	AddBrokenHangingPipe(FVector(4750.0f, 4400.0f, CeilingZ), 100.0f, 16.0f, -45.0f, 14.0f);
 	AddFloorCableRun(FVector(1680.0f, 1380.0f, 0.0f), FVector(3280.0f, 1380.0f, 0.0f));
@@ -1519,12 +1596,13 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddLabDesk(FVector(7450.0f, 520.0f, 0.0f), 0.0f, false);   // Server Wing North Alcove
 	SpawnLabPropMesh(MeshFT93Terminal, FVector(7435.0f, 520.0f, DeskTopZ), FRotator(0.0f, -12.0f, 0.0f), FVector(1.9f), TEXT("PS_LabProp_Z3_ServerWing_FT93"), false, false);
 	SpawnLabPropMesh(MeshBeaker, FVector(7515.0f, 515.0f, DeskTopZ), FRotator(0.0f, 28.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z3_ServerWing_Beaker"), false, false);
+	SpawnLabPropMesh(MeshLabStool, FVector(7685.0f, 465.0f, 0.0f), FRotator(0.0f, -18.0f, 0.0f), FVector(0.95f), TEXT("PS_LabProp_Z3_ServerWing_Stools"), true, false);
 
 	AddLabDesk(FVector(6350.0f, 2520.0f, 0.0f), 0.0f, false);  // Inside Genetics Lab Core
 	SpawnLabPropMesh(MeshBeaker, FVector(6295.0f, 2515.0f, DeskTopZ), FRotator(0.0f, 16.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z3_Genetics_Beaker"), false, false);
 	SpawnLabPropMesh(MeshFlask, FVector(6355.0f, 2530.0f, DeskTopZ), FRotator(0.0f, -22.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z3_Genetics_Flask"), false, false);
 	SpawnLabPropMesh(MeshGradCylinder, FVector(6405.0f, 2510.0f, DeskTopZ), FRotator(0.0f, 45.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z3_Genetics_Grad"), false, false);
-	SpawnLabPropMesh(MeshLabTube, FVector(6440.0f, 2525.0f, DeskTopZ), FRotator(0.0f, 0.0f, 0.0f), FVector(4.2f), TEXT("PS_LabProp_Z3_Genetics_SampleTube"), false, false);
+	SpawnLabPropMesh(MeshLabStool, FVector(6585.0f, 2480.0f, 0.0f), FRotator(0.0f, 32.0f, 80.0f), FVector(0.95f), TEXT("PS_LabProp_Z3_Genetics_TippedStools"), false, false);
 
 	// Hero DNA Lab Machine inside Genetics Lab Core + grounded floor cable to Central Console Pillar (6900, 3025)
 	SpawnLabPropMesh(MeshDNALabMachine, FVector(7560.0f, 2560.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.15f), TEXT("PS_LabProp_Z3_Genetics_DNALabMachine"), true, true);
@@ -1539,9 +1617,9 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	SpawnLabPropMesh(MeshBeaker, FVector(6010.0f, 3530.0f, CartTopZ), FRotator(0.0f, 24.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z3_GeneticsCart_Beaker"), false, false);
 	SpawnLabPropMesh(MeshGradCylinder, FVector(6010.0f, 3570.0f, CartTopZ), FRotator(0.0f, -15.0f, 0.0f), FVector(0.085f), TEXT("PS_LabProp_Z3_GeneticsCart_Grad"), false, false);
 
-	// Genetics Core wrecked bench & Zone 3 South Maintenance utility cart
+	// Genetics Core wrecked bench & Zone 3 South Maintenance utility cart (kept clear of relocated Crawlspace #3 East stairs)
 	AddOverturnedLabTable(FVector(7460.0f, 3520.0f, 0.0f), 32.0f);
-	SpawnLabPropMesh(MeshUtilityCart, FVector(5520.0f, 4380.0f, 0.0f), FRotator(0.0f, 18.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z3_SouthMaint_Cart"), true, true);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(5760.0f, 4820.0f, 0.0f), FRotator(0.0f, 18.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z3_SouthMaint_Cart"), true, true);
 	AddRubblePile(FVector(5340.0f, 1180.0f, 0.0f), 1.0f, 25.0f);
 	AddRubblePile(FVector(7980.0f, 3660.0f, 0.0f), 1.1f, -18.0f);
 	AddRubblePile(FVector(8980.0f, 4680.0f, 0.0f), 1.2f, 40.0f);
@@ -1737,11 +1815,11 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 		NavBlocker2->ConfigureExtent(FVector(125.0f, 780.0f, 70.0f));
 	}
 
-	// Crawlspace #3 Hiding Spot + NavMesh Exclusion (Elevated Maintenance Jump-and-Crawl Vent, Z=[155..285])
-	SpawnSectorActor<APSHidingSpot>(FVector(5150.0f, 1440.0f, 210.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace3_ElevatedVent"));
-	if (APSCrawlspaceNavBlocker* NavBlocker3 = SpawnSectorActor<APSCrawlspaceNavBlocker>(FVector(5150.0f, 1440.0f, 220.0f), FRotator::ZeroRotator, TEXT("PS_CrawlspaceNavExclusion_Elevated")))
+	// Crawlspace #3 Hiding Spot + NavMesh Exclusion (Relocated Elevated Maintenance Vent, Z=[155..285])
+	SpawnSectorActor<APSHidingSpot>(FVector(5200.0f, 4400.0f, 210.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace3_ElevatedVent"));
+	if (APSCrawlspaceNavBlocker* NavBlocker3 = SpawnSectorActor<APSCrawlspaceNavBlocker>(FVector(5200.0f, 4400.0f, 220.0f), FRotator::ZeroRotator, TEXT("PS_CrawlspaceNavExclusion_Elevated")))
 	{
-		NavBlocker3->ConfigureExtent(FVector(320.0f, 130.0f, 80.0f));
+		NavBlocker3->ConfigureExtent(FVector(210.0f, 130.0f, 80.0f));
 	}
 
 	// 7. Three Candidate Breaker Terminals in Zone 3 (GameMode activates 2 of 3 per run!)
@@ -1945,7 +2023,7 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 	SpawnTunnelConduitLight(FVector(7350.0f, 3882.5f, 114.0f), TEXT("PS_Light_Tunnel1_ConduitEast"));
 	SpawnTunnelConduitLight(FVector(8767.5f, 2125.0f, 114.0f), TEXT("PS_Light_Tunnel2_ConduitNorth"));
 	SpawnTunnelConduitLight(FVector(8767.5f, 2875.0f, 114.0f), TEXT("PS_Light_Tunnel2_ConduitSouth"));
-	SpawnTunnelConduitLight(FVector(5150.0f, 1440.0f, 274.0f), TEXT("PS_Light_Tunnel3_ElevatedVentConduit"));
-	// Subtle warm amber worklight above West stepped crates so the elevated jump-and-crawl vent is immediately readable
-	SpawnLabLight(FVector(4720.0f, 1440.0f, 385.0f), DimAmber, 680.0f, 760.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_ElevatedVentApproach"), false, false);
+	SpawnTunnelConduitLight(FVector(5200.0f, 4400.0f, 274.0f), TEXT("PS_Light_Tunnel3_ElevatedVentConduit"));
+	// Subtle warm amber worklight above West walkable steel stairs so the relocated elevated vent is immediately readable
+	SpawnLabLight(FVector(4930.0f, 4560.0f, 385.0f), DimAmber, 680.0f, 760.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_ElevatedVentApproach"), false, false);
 }

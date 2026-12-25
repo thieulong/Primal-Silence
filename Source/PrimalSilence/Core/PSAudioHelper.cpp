@@ -433,3 +433,61 @@ void UPSAudioHelper::PlayRandomPlayerRunWater(
 		LastIndex);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
 }
+
+// -----------------------------------------------------------------------------
+// Lab Doors & Glass Breakage Audio Helpers (/Game/Audio/SFX/Lab/)
+// -----------------------------------------------------------------------------
+
+void UPSAudioHelper::PlayGlassDoorAudio(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Glass_Door)
+		? PSAudioPaths::Lab_Glass_Door
+		: PSAudioPaths::SFX_Shutter_CreakSlow;
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayMetalDoorAudio(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Metal_Door)
+		? PSAudioPaths::Lab_Metal_Door
+		: PSAudioPaths::SFX_SlamDoor_Bang;
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayLabDoorAudio(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Plastic_Wood_Door)
+		? PSAudioPaths::Lab_Plastic_Wood_Door
+		: PSAudioPaths::SFX_Shutter_CreakSlow;
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayRandomGlassBreakSound(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier)
+{
+	static int32 LastIndex = INDEX_NONE;
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Lab_GlassBreakSounds,
+		UE_ARRAY_COUNT(PSAudioPaths::Lab_GlassBreakSounds),
+		LastIndex);
+	if (!LoadSound(Path))
+	{
+		Path = PSAudioPaths::SFX_Glass_Shatter;
+	}
+	const float Pitch = FMath::FRandRange(0.94f, 1.06f);
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
+}

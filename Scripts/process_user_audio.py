@@ -44,6 +44,9 @@ FOOTSTEP_PEAK_CEILING_DBFS = -1.5
 VOCAL_TARGET_RMS_DBFS = -12.0
 VOCAL_PEAK_CEILING_DBFS = -1.0
 
+LAB_SFX_TARGET_RMS_DBFS = -14.0
+LAB_SFX_PEAK_CEILING_DBFS = -1.0
+
 # Zero-delay onset & smooth tail fade constants
 ONSET_HOP_SEC = 0.005       # 5 ms hop for spectral-flux / HF energy onset envelope
 ONSET_WIN_SEC = 0.010       # 10 ms analysis window
@@ -86,6 +89,15 @@ RAPTOR_SPECS = [
     ("screech.mp3",    "Raptor_Screech",     "vocal",     1, 0.0,  0.0,  "vocal"),
     ("soft-growl.mp3", "Raptor_Soft_Growl",  "vocal",     1, 0.0,  0.0,  "vocal"),
     ("squeal.mp3",     "Raptor_Squeal",      "vocal",     1, 0.0,  0.0,  "vocal"),
+]
+
+# All 5 Lab Door & Glass SFX MP3s -> /Game/Audio/SFX/Lab/
+LAB_SPECS = [
+    ("glass-door.mp3",        "Lab_Glass_Door",        "vocal", 1, 0.0, 0.0, "lab_sfx"),
+    ("metal-door.mp3",        "Lab_Metal_Door",        "vocal", 1, 0.0, 0.0, "lab_sfx"),
+    ("plastic_wood-door.mp3", "Lab_Plastic_Wood_Door", "vocal", 1, 0.0, 0.0, "lab_sfx"),
+    ("glass-breaking.mp3",    "Lab_Glass_Breaking",    "vocal", 1, 0.0, 0.0, "lab_sfx"),
+    ("glass-shattered.mp3",   "Lab_Glass_Shattered",   "vocal", 1, 0.0, 0.0, "lab_sfx"),
 ]
 
 LOOPING_ASSETS = {"Raptor_Rumble_Loop"}
@@ -595,16 +607,19 @@ def make_seamless_rumble_loop(samples, target_min_dur=3.4, target_max_dur=4.2):
 # Main Preprocessing Pipeline
 # ---------------------------------------------------------------------------
 
-def preprocess_all(project_dir):
+def preprocess_all(project_dir, only_lab=False):
     sounds_dir = os.path.join(project_dir, "Sounds")
     if os.path.exists(STAGING_DIR):
         shutil.rmtree(STAGING_DIR)
-    os.makedirs(os.path.join(STAGING_DIR, "Player"), exist_ok=True)
-    os.makedirs(os.path.join(STAGING_DIR, "Raptor"), exist_ok=True)
+    os.makedirs(os.path.join(STAGING_DIR, "Lab"), exist_ok=True)
+    if not only_lab:
+        os.makedirs(os.path.join(STAGING_DIR, "Player"), exist_ok=True)
+        os.makedirs(os.path.join(STAGING_DIR, "Raptor"), exist_ok=True)
 
     summary = []
+    cat_list = (("Lab", LAB_SPECS),) if only_lab else (("Player", PLAYER_SPECS), ("Raptor", RAPTOR_SPECS), ("Lab", LAB_SPECS))
 
-    for category, specs in (("Player", PLAYER_SPECS), ("Raptor", RAPTOR_SPECS)):
+    for category, specs in cat_list:
         for mp3_name, asset_base, mode, count, min_d, max_d, loudness_class in specs:
             mp3_path = os.path.join(sounds_dir, category, mp3_name)
             if not os.path.isfile(mp3_path):
@@ -613,6 +628,9 @@ def preprocess_all(project_dir):
             if loudness_class == "step":
                 target_rms_db = FOOTSTEP_TARGET_RMS_DBFS
                 peak_ceil_db = FOOTSTEP_PEAK_CEILING_DBFS
+            elif loudness_class == "lab_sfx":
+                target_rms_db = LAB_SFX_TARGET_RMS_DBFS
+                peak_ceil_db = LAB_SFX_PEAK_CEILING_DBFS
             else:
                 target_rms_db = VOCAL_TARGET_RMS_DBFS
                 peak_ceil_db = VOCAL_PEAK_CEILING_DBFS
@@ -706,10 +724,24 @@ def preprocess_all(project_dir):
 def import_into_unreal():
     import unreal
 
+    only_lab = os.environ.get("PS_ONLY_LAB_AUDIO", "0") == "1"
     project_dir = os.path.normpath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
-    if not os.path.isdir(os.path.join(STAGING_DIR, "Player")) or not os.path.isdir(os.path.join(STAGING_DIR, "Raptor")):
-        unreal.log("[PSUserAudioImport] Staging directory missing; running preprocess_all() first...")
-        preprocess_all(project_dir)
+    if only_lab:
+        if not os.path.isdir(os.path.join(STAGING_DIR, "Lab")):
+            unreal.log("[PSUserAudioImport] Lab staging directory missing; running preprocess_all(only_lab=True)...")
+            preprocess_all(project_dir, only_lab=True)
+        categories = (("Lab", "/Game/Audio/SFX/Lab", os.path.join("Content", "Audio", "SFX", "Lab")),)
+    else:
+        if (not os.path.isdir(os.path.join(STAGING_DIR, "Player"))
+                or not os.path.isdir(os.path.join(STAGING_DIR, "Raptor"))
+                or not os.path.isdir(os.path.join(STAGING_DIR, "Lab"))):
+            unreal.log("[PSUserAudioImport] Staging directory missing; running preprocess_all() first...")
+            preprocess_all(project_dir, only_lab=False)
+        categories = (
+            ("Player", "/Game/Audio/Player", os.path.join("Content", "Audio", "Player")),
+            ("Raptor", "/Game/Audio/Raptor", os.path.join("Content", "Audio", "Raptor")),
+            ("Lab", "/Game/Audio/SFX/Lab", os.path.join("Content", "Audio", "SFX", "Lab")),
+        )
 
     sa_path = "/Game/Audio/SA_PS_Spatial3D"
     sa = unreal.EditorAssetLibrary.load_asset(sa_path)
@@ -720,9 +752,8 @@ def import_into_unreal():
     total_imported = 0
     total_deleted = 0
 
-    for category in ("Player", "Raptor"):
+    for category, dest_path, rel_disk_dir in categories:
         src_dir = os.path.join(STAGING_DIR, category)
-        dest_path = f"/Game/Audio/{category}"
         if not unreal.EditorAssetLibrary.does_directory_exist(dest_path):
             unreal.EditorAssetLibrary.make_directory(dest_path)
 
@@ -766,7 +797,7 @@ def import_into_unreal():
                 unreal.log_warning(f"[PSUserAudioImport] Failed to load SoundWave: {asset_path}")
 
         # Delete stale unused slices/assets in this category folder (check both AssetRegistry & disk)
-        disk_dir = os.path.join(project_dir, "Content", "Audio", category)
+        disk_dir = os.path.join(project_dir, rel_disk_dir)
         stale_bases = set()
         for full_asset_path in unreal.EditorAssetLibrary.list_assets(dest_path, recursive=False, include_folder=False):
             base = full_asset_path.split("/")[-1].split(".")[0]

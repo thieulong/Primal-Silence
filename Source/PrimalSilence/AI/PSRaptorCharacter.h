@@ -52,9 +52,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
 	void TriggerSneakAmbushHiss();
 
-	/** Triggers a smooth ~1.4s horizontal left-right-left disappointed head shake when losing the player or finishing a search. */
+	/** Triggers a crisp ~0.8s horizontal left-right-left disappointed head shake (2 shakes) when losing the player or finishing a search. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void TriggerDisappointedHeadShake();
+
+	/** Triggers a decisive forward body/head slam into glass followed immediately by a fast 2-shake disappointed head shake. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void TriggerGlassDoorSlam();
+
+	/** Triggers a full 1.85s ambient roar (rise 0-0.25s, hold 0.25-1.25s, smooth return to neutral 1.25-1.85s). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
+	void TriggerAmbientRoar();
+
+	/** Overrides current Patrol movement speed (e.g., for AI random trot bursts up to 320 cm/s). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Movement")
+	void SetCurrentPatrolSpeed(float NewSpeed);
+
+	/** Enables/disables bent-down camp/ambush posture with closed jaw and head locked onto LookTarget. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
+	void SetBentDownCamp(bool bEnable, FVector LookTarget = FVector::ZeroVector);
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
+	bool IsBentDownCamping() const { return bIsBentDownCamping; }
+
+	/** Returns the world-space forward vector of the animated head (Actor forward rotated by CurrentHeadYaw). */
+	UFUNCTION(BlueprintPure, Category = "Raptor|Perception")
+	FVector GetAnimatedHeadForwardVector() const;
 
 	/** Enables/disables Showcase Gym control mode (suppresses capture/AI ambient vocals, optionally walks in place). */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Showcase")
@@ -109,6 +132,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewQuadrupedPose(float GaitPhase = 0.25f);
 
+	/** Applies an immediate in-memory Curious pose (32 deg head tilt, aligned open jaw, alert upward tail) for verification inspection. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void ApplyPreviewCuriousPose();
+
+	/** Applies an immediate in-memory post-roar recovery pose (neutral level head after 1.85s roar envelope) for verification inspection. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void ApplyPreviewRoarRecoveryPose();
+
 	/** Capture distance threshold during Chase/SneakAttack. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
 	float CaptureRadius = 160.f;
@@ -119,7 +150,7 @@ public:
 
 	/** Movement speeds (cm/s) per state. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float PatrolSpeed = 320.f;
+	float PatrolSpeed = 165.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
 	float InvestigateSpeed = 420.f;
@@ -137,7 +168,7 @@ public:
 	float ChaseSpeed = 675.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SearchSpeed = 400.f;
+	float SearchSpeed = 240.f;
 
 	/** Flare flinch duration and cooldown (seconds). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
@@ -375,9 +406,39 @@ protected:
 	int32 PatrolPostureMode = 1; // 1 = Quadruped Prowl (default), 2 = Upright Bipedal Scan/Walk burst
 	float SuspiciousTiltSign = 1.f;
 
-	// Smooth horizontal disappointed head shake (~1.4s when losing player or finishing search)
+	// Dynamic Patrol speed override (for AI random trot bursts up to 320 cm/s)
+	float ActivePatrolSpeed = 165.f;
+
+	// Bent-down camp/ambush state (closed jaw, eyes locked on target)
+	bool bIsBentDownCamping = false;
+	FVector BentDownLookTarget = FVector::ZeroVector;
+
+	// Full 1.85s Roar envelope (rise 0-0.25s, hold 0.25-1.25s, smooth return 1.25-1.85s)
+	float RoarPoseTimer = 0.f;
+	float RoarPoseDuration = 1.85f;
+	static float EvaluateRoarEnvelope(float ElapsedSeconds);
+
+	// Glass-door slam impact + queued 2-shake disappointed head shake
+	float GlassSlamTimer = 0.f;
+	float GlassSlamDuration = 0.55f;
+	bool bGlassSlamShakeQueued = false;
+
+	// Capture top-down bite elapsed timer
+	float CaptureElapsed = 0.f;
+
+	// Curious head-tilt alternation timer & Search stationary stand-up scan timer
+	float CuriousTiltSwitchTimer = 2.6f;
+	float SearchStandScanTimer = 4.0f;
+	bool bSearchStandingScan = false;
+
+	// Subtle organic occasional mouth open/close breathing/clicking during Patrol & Search
+	float OrganicJawClickTimer = 3.2f;
+	float OrganicJawClickElapsed = 0.f;
+	float OrganicJawClickDuration = 0.f;
+
+	// Fast crisp 2-shake horizontal disappointed head shake (~0.8s)
 	float DisappointedShakeTimer = 0.f;
-	float DisappointedShakeDuration = 1.4f;
+	float DisappointedShakeDuration = 0.8f;
 
 	// Forward wall-clip pullback (up to -85 cm so snout/neck/torso never clip walls or closed doors)
 	float CurrentWallPullbackX = 0.f;

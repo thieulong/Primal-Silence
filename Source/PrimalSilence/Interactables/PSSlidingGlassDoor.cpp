@@ -223,16 +223,35 @@ void APSSlidingGlassDoor::SetDoorOpen(bool bNewOpen, bool bImmediate)
 	{
 		SetActorTickEnabled(true);
 
-		// Nearly silent pneumatic slide sound (low volume 0.25, ZERO AI hearing alert!)
+		// Nearly silent pneumatic glass slide sound (low volume, ZERO AI hearing alert!)
 		if (UWorld* World = GetWorld())
 		{
-			UPSAudioHelper::PlaySpatialSound(
+			UPSAudioHelper::PlayGlassDoorAudio(
 				World,
-				PSAudioPaths::SFX_Shutter_CreakSlow,
 				GetActorLocation() + FVector(0.0f, 0.0f, 140.0f),
 				SlideAudioVolume,
-				FMath::RandRange(1.52f, 1.66f));
+				FMath::RandRange(0.96f, 1.06f));
 		}
+	}
+}
+
+void APSSlidingGlassDoor::PushOpenByRaptor(AActor* RaptorActor)
+{
+	if (bIsOpen)
+	{
+		return;
+	}
+
+	bIsOpen = true;
+	SetActorTickEnabled(true);
+
+	if (UWorld* World = GetWorld())
+	{
+		UPSAudioHelper::PlayGlassDoorAudio(
+			World,
+			GetActorLocation() + FVector(0.0f, 0.0f, 140.0f),
+			0.95f,
+			FMath::FRandRange(0.88f, 0.96f));
 	}
 }
 

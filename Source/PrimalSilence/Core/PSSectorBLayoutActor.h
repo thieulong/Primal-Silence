@@ -126,6 +126,7 @@ protected:
 	void SpawnFloorDecal(const FVector& FloorCenter, float YawDegrees, const FVector& DecalHalfSize, const TCHAR* MaterialAssetPath, const FString& Label, int32 SortOrder = 1);
 	void SpawnWallDecal(const FVector& WallSurfacePoint, const FVector& WallNormal, float RollOffsetDeg, const FVector& DecalHalfSize, const TCHAR* MaterialAssetPath, const FString& Label, int32 SortOrder = 2);
 	void AddTunnelVentGrillePortal(const FVector& PortalCenter, const FVector& OutwardNormal, float TunnelWidth, float TunnelHeight, float HatchSide = 1.0f);
+	void AddIndustrialSteelStairs(float MinX, float MaxX, float LandingMinY, float LandingMaxY, float TopZ, bool bOuterRailOnMinX);
 
 	template <typename T>
 	T* SpawnSectorActor(const FVector& Location, const FRotator& Rotation, const FString& Label);

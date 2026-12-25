@@ -31,6 +31,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Door")
 	void SetDoorOpen(bool bNewOpen, AActor* InstigatorActor = nullptr, bool bImmediate = false);
 
+	UFUNCTION(BlueprintCallable, Category = "Door")
+	void PushOpenByRaptor(AActor* RaptorActor);
+
 	UFUNCTION(BlueprintPure, Category = "Door")
 	bool IsDoorOpen() const { return bIsOpen; }
 
@@ -81,7 +84,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> DoorHingePivot;
 
-	// Segmented industrial leaf panels framing an eye-level vision slit
+	// Imported 3D lab door leaf mesh (SM_LabDoor, fallback SM_DoubleDoorsRusted)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> DoorLeafVisualMesh;
+
+	// Legacy segmented industrial leaf panels (hidden when 3D SM_LabDoor is active)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> LeafBottomPanel;
 

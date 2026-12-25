@@ -236,44 +236,55 @@ static void write_raw(const char *dir, const char *name, const void *buf, size_t
 }
 
 // ---------------------------------------------------------------------------
-// 1. T_Decal_BloodSplatter_A : Organic multi-lobe arterial pool + directional spray
+// 1. T_Decal_BloodSplatter_A : Photorealistic high-contrast arterial pool,
+//    crisp meniscus edges, dried oxidized outer rim, radial teardrop spray & micro-droplets
 // ---------------------------------------------------------------------------
 static void paint_blood_splatter_a(const char *dir, uint8_t *rgba, float *height, uint8_t *norm_rgb) {
     typedef struct { float x, y, r, stretch, angle; } Lobe;
     const Lobe lobes[] = {
-        { 0.48f, 0.50f, 0.145f, 1.30f,  0.35f },
-        { 0.57f, 0.44f, 0.110f, 1.45f, -0.40f },
-        { 0.40f, 0.56f, 0.105f, 1.25f,  0.90f },
-        { 0.53f, 0.60f, 0.088f, 1.50f,  0.15f },
-        { 0.37f, 0.43f, 0.075f, 1.35f, -0.80f },
-        { 0.64f, 0.52f, 0.068f, 1.60f,  0.22f },
-        { 0.46f, 0.38f, 0.065f, 1.40f,  1.15f },
+        { 0.48f, 0.50f, 0.132f, 1.35f,  0.32f },
+        { 0.57f, 0.44f, 0.098f, 1.52f, -0.44f },
+        { 0.39f, 0.56f, 0.092f, 1.30f,  0.88f },
+        { 0.53f, 0.60f, 0.076f, 1.58f,  0.14f },
+        { 0.37f, 0.43f, 0.064f, 1.42f, -0.82f },
+        { 0.64f, 0.52f, 0.056f, 1.68f,  0.20f },
+        { 0.46f, 0.38f, 0.054f, 1.45f,  1.15f },
+        { 0.50f, 0.49f, 0.105f, 1.15f, -0.15f },
     };
     const int nl = (int)(sizeof(lobes) / sizeof(lobes[0]));
 
+    // 42 sharp arterial velocity streaks radiating from impact center
     typedef struct { float ax, ay, bx, by, r0, r1; } Streak;
-    Streak streaks[24];
-    uint32_t rng = 0x51A77E11u;
-    for (int i = 0; i < 24; ++i) {
-        float ang = ((float)i / 24.0f) * 6.2831853f + (rand_seq(&rng) - 0.5f) * 0.28f;
-        float d0 = 0.10f + rand_seq(&rng) * 0.08f;
-        float len = 0.08f + rand_seq(&rng) * 0.21f;
+    Streak streaks[42];
+    uint32_t rng = 0x51A77E19u;
+    for (int i = 0; i < 42; ++i) {
+        float ang = ((float)i / 42.0f) * 6.2831853f + (rand_seq(&rng) - 0.5f) * 0.22f;
+        float d0 = 0.07f + rand_seq(&rng) * 0.09f;
+        float len = 0.05f + powf(rand_seq(&rng), 0.9f) * 0.25f;
         streaks[i].ax = 0.50f + cosf(ang) * d0;
         streaks[i].ay = 0.50f + sinf(ang) * d0;
         streaks[i].bx = 0.50f + cosf(ang) * (d0 + len);
         streaks[i].by = 0.50f + sinf(ang) * (d0 + len);
-        streaks[i].r0 = 0.008f + rand_seq(&rng) * 0.014f;
-        streaks[i].r1 = 0.002f + rand_seq(&rng) * 0.005f;
+        streaks[i].r0 = 0.0055f + rand_seq(&rng) * 0.010f;
+        streaks[i].r1 = 0.0012f + rand_seq(&rng) * 0.0032f;
     }
 
-    typedef struct { float x, y, r; } Drop;
-    Drop drops[64];
-    for (int i = 0; i < 64; ++i) {
+    // 160 crisp directional teardrop droplets + fine micro-spray satellites
+    typedef struct { float x, y, rx, ry, ca, sa; } Drop;
+    Drop drops[160];
+    for (int i = 0; i < 160; ++i) {
         float ang = rand_seq(&rng) * 6.2831853f;
-        float dist = 0.14f + powf(rand_seq(&rng), 0.72f) * 0.28f;
+        float dist = 0.12f + powf(rand_seq(&rng), 0.78f) * 0.31f;
         drops[i].x = 0.50f + cosf(ang) * dist;
         drops[i].y = 0.50f + sinf(ang) * dist;
-        drops[i].r = 0.0035f + powf(rand_seq(&rng), 1.8f) * 0.017f;
+        float base_r = (i < 55)
+            ? (0.0032f + powf(rand_seq(&rng), 1.7f) * 0.0135f)
+            : (0.0014f + powf(rand_seq(&rng), 2.1f) * 0.0052f);
+        float elong = 1.25f + rand_seq(&rng) * 1.45f;
+        drops[i].rx = base_r * elong;
+        drops[i].ry = base_r;
+        drops[i].ca = cosf(ang);
+        drops[i].sa = sinf(ang);
     }
 
     for (int y = 0; y < SZ; ++y) {
@@ -281,16 +292,15 @@ static void paint_blood_splatter_a(const char *dir, uint8_t *rgba, float *height
         for (int x = 0; x < SZ; ++x) {
             float u = (x + 0.5f) / (float)SZ;
 
-            // Organic domain warp so zero circular or geometric edges exist
-            float wx = (fbm(u * 7.5f, v * 7.5f, 4, 101) - 0.5f) * 0.075f;
-            float wy = (fbm(u * 7.5f + 13.7f, v * 7.5f + 5.1f, 4, 202) - 0.5f) * 0.075f;
+            // Multi-scale organic warp + fine surface-tension edge ripple
+            float wx = (fbm(u * 8.5f, v * 8.5f, 4, 101) - 0.5f) * 0.062f;
+            float wy = (fbm(u * 8.5f + 13.7f, v * 8.5f + 5.1f, 4, 202) - 0.5f) * 0.062f;
             float wu = u + wx;
             float wv = v + wy;
+            float ruffle = (fbm(u * 38.0f, v * 38.0f, 3, 303) - 0.5f) * 0.016f
+                         + (fbm(u * 92.0f, v * 92.0f, 2, 307) - 0.5f) * 0.005f;
 
-            // Fine edge-ruffle noise
-            float ruffle = (fbm(u * 26.0f, v * 26.0f, 3, 303) - 0.5f) * 0.022f;
-
-            // Accumulate organic metaball pool field
+            // Organic metaball arterial pool field
             float field = 0.0f;
             for (int i = 0; i < nl; ++i) {
                 float dx = wu - lobes[i].x;
@@ -300,52 +310,65 @@ static void paint_blood_splatter_a(const char *dir, uint8_t *rgba, float *height
                 float ly = (-dx * sa + dy * ca);
                 float d = sqrtf(lx * lx + ly * ly) + ruffle;
                 float r = lobes[i].r;
-                if (d < r * 2.2f) {
-                    float q = clampf(1.0f - d / (r * 1.45f), 0.0f, 1.0f);
+                if (d < r * 2.0f) {
+                    float q = clampf(1.0f - d / (r * 1.38f), 0.0f, 1.0f);
                     field += q * q * (3.0f - 2.0f * q);
                 }
             }
 
-            // Add directional arterial spray streaks
+            // Crisp directional arterial streaks (narrow feather = sharp wet edge!)
             float streak_field = 0.0f;
-            for (int i = 0; i < 24; ++i) {
+            for (int i = 0; i < 42; ++i) {
                 float t = 0.0f;
-                float d = dist_seg(u + wx * 0.38f, v + wy * 0.38f,
+                float d = dist_seg(u + wx * 0.25f, v + wy * 0.25f,
                                    streaks[i].ax, streaks[i].ay,
                                    streaks[i].bx, streaks[i].by, &t);
-                float rad = lerpf(streaks[i].r0, streaks[i].r1, t) * (1.0f + 0.35f * sinf(t * 3.14159f));
-                if (d < rad * 1.8f) {
-                    float s = smoothstep(rad * 1.45f, rad * 0.35f, d);
+                float tip_swell = smoothstep(0.82f, 0.96f, t) * (1.0f - smoothstep(0.96f, 1.0f, t));
+                float rad = lerpf(streaks[i].r0, streaks[i].r1, t) * (1.0f + 0.55f * tip_swell);
+                if (d < rad * 1.35f) {
+                    float s = smoothstep(rad * 1.15f, rad * 0.72f, d);
                     if (s > streak_field) streak_field = s;
                 }
             }
 
-            // Add satellite droplets
+            // Crisp elongated impact droplets
             float drop_field = 0.0f;
-            for (int i = 0; i < 64; ++i) {
-                float dx = (u + wx * 0.20f) - drops[i].x;
-                float dy = (v + wy * 0.20f) - drops[i].y;
-                float d = sqrtf(dx * dx + dy * dy);
-                if (d < drops[i].r * 1.6f) {
-                    float s = smoothstep(drops[i].r * 1.35f, drops[i].r * 0.35f, d);
+            for (int i = 0; i < 160; ++i) {
+                float dx = (u + wx * 0.12f) - drops[i].x;
+                float dy = (v + wy * 0.12f) - drops[i].y;
+                float lx = (dx * drops[i].ca + dy * drops[i].sa) / drops[i].rx;
+                float ly = (-dx * drops[i].sa + dy * drops[i].ca) / drops[i].ry;
+                float d = sqrtf(lx * lx + ly * ly);
+                if (d < 1.25f) {
+                    float s = smoothstep(1.10f, 0.72f, d);
                     if (s > drop_field) drop_field = s;
                 }
             }
 
-            float pool_alpha = smoothstep(0.26f, 0.58f, field);
-            float raw_alpha = fmaxf(pool_alpha, fmaxf(streak_field * 0.94f, drop_field * 0.92f));
-            float bmask = border_mask(u, v);
-            float alpha = clampf(raw_alpha * bmask, 0.0f, 1.0f);
+            // Crisp liquid surface-tension pool alpha (NO blurry blobs!)
+            float pool_alpha = smoothstep(0.42f, 0.50f, field);
+            // Very thin dried oxidized stain halo just outside the wet liquid edge
+            float dried_halo = smoothstep(0.35f, 0.44f, field) * (1.0f - pool_alpha) * 0.58f;
+            float raw_alpha = fmaxf(fmaxf(pool_alpha, dried_halo), fmaxf(streak_field * 0.96f, drop_field * 0.96f));
+            float alpha = clampf(raw_alpha * border_mask(u, v), 0.0f, 1.0f);
 
-            // Coagulation / pooling thickness variation inside the blood
-            float thick = clampf(smoothstep(0.28f, 1.35f, field) * 0.85f + streak_field * 0.35f + drop_field * 0.30f, 0.0f, 1.0f);
-            float clot_n = fbm(u * 18.0f, v * 18.0f, 4, 404);
-            float edge_ring = smoothstep(0.15f, 0.55f, alpha) * (1.0f - smoothstep(0.55f, 0.92f, alpha));
+            // Center pool depth vs dried oxidized outer rim
+            float wet_core = smoothstep(0.49f, 0.95f, field);
+            float outer_rim = smoothstep(0.36f, 0.50f, field) * (1.0f - smoothstep(0.50f, 0.72f, field));
+            float clot_n = fbm(u * 28.0f, v * 28.0f, 4, 404);
+            float micro_n = fbm(u * 80.0f, v * 80.0f, 2, 409);
 
-            // Deep oxidized arterial blood linear color: (0.14..0.28, 0.008..0.018, 0.008..0.015)
-            float r_lin = lerpf(0.26f, 0.14f, thick * 0.72f + clot_n * 0.28f) - edge_ring * 0.04f;
-            float g_lin = lerpf(0.017f, 0.008f, thick * 0.65f + clot_n * 0.35f);
-            float b_lin = lerpf(0.014f, 0.008f, thick * 0.65f + clot_n * 0.35f);
+            // Photorealistic blood shading:
+            // - Deep wet crimson center pool: rich dark arterial red (0.11..0.22, 0.005, 0.005)
+            // - Darker dried oxidized outer halo: brownish-black coagulated crust (0.045..0.075, 0.006, 0.005)
+            float r_wet = lerpf(0.24f, 0.10f, wet_core * 0.78f + clot_n * 0.22f);
+            float g_wet = lerpf(0.011f, 0.004f, wet_core * 0.75f + clot_n * 0.25f);
+            float b_wet = lerpf(0.010f, 0.004f, wet_core * 0.75f + clot_n * 0.25f);
+
+            float dry_mix = clampf(outer_rim * 0.85f + (dried_halo > 0.01f ? 0.90f : 0.0f), 0.0f, 1.0f);
+            float r_lin = lerpf(r_wet, 0.055f + 0.020f * micro_n, dry_mix);
+            float g_lin = lerpf(g_wet, 0.007f + 0.003f * micro_n, dry_mix);
+            float b_lin = lerpf(b_wet, 0.006f + 0.002f * micro_n, dry_mix);
 
             size_t idx = (size_t)y * SZ + x;
             rgba[idx * 4 + 0] = lin_to_srgb_u8(r_lin);
@@ -353,52 +376,62 @@ static void paint_blood_splatter_a(const char *dir, uint8_t *rgba, float *height
             rgba[idx * 4 + 2] = lin_to_srgb_u8(b_lin);
             rgba[idx * 4 + 3] = lin_to_u8(alpha);
 
-            // Wet blood pooling height (subtle raised meniscus rim + glossy fluid thickness)
-            height[idx] = (alpha * 0.60f + thick * 0.25f + edge_ring * 0.15f) * (0.90f + 0.10f * clot_n);
+            // Glossy wet fluid meniscus height (raised edge tension + thick center pool)
+            height[idx] = (pool_alpha * 0.55f + wet_core * 0.30f + outer_rim * 0.14f + streak_field * 0.32f + drop_field * 0.28f)
+                        * (0.92f + 0.08f * clot_n);
         }
     }
 
-    bake_normal_from_height(height, norm_rgb, 6.5f);
+    bake_normal_from_height(height, norm_rgb, 10.5f);
     write_raw(dir, "T_Decal_BloodSplatter_A.rgba", rgba, (size_t)SZ * SZ * 4);
     write_raw(dir, "T_Decal_BloodSplatter_A_N.rgb", norm_rgb, (size_t)SZ * SZ * 3);
 }
 
 // ---------------------------------------------------------------------------
-// 2. T_Decal_BloodSplatter_B : Asymmetric impact splash + downward gravity drips (great for walls & floors!)
+// 2. T_Decal_BloodSplatter_B : High-contrast impact splash + crisp gravity drips & teardrop beads
 // ---------------------------------------------------------------------------
 static void paint_blood_splatter_b(const char *dir, uint8_t *rgba, float *height, uint8_t *norm_rgb) {
     typedef struct { float x, y, r, stretch, angle; } Lobe;
     const Lobe lobes[] = {
-        { 0.47f, 0.32f, 0.135f, 1.35f, -0.25f },
-        { 0.58f, 0.35f, 0.095f, 1.40f,  0.42f },
-        { 0.38f, 0.37f, 0.085f, 1.25f, -0.55f },
-        { 0.51f, 0.25f, 0.078f, 1.50f,  0.10f },
-        { 0.63f, 0.29f, 0.055f, 1.45f, -0.35f },
+        { 0.47f, 0.30f, 0.120f, 1.38f, -0.25f },
+        { 0.58f, 0.34f, 0.086f, 1.44f,  0.42f },
+        { 0.38f, 0.36f, 0.078f, 1.30f, -0.55f },
+        { 0.51f, 0.24f, 0.068f, 1.52f,  0.10f },
+        { 0.64f, 0.28f, 0.048f, 1.48f, -0.35f },
     };
     const int nl = (int)(sizeof(lobes) / sizeof(lobes[0]));
 
-    // 7 organic gravity drip rivulets running downward (+v) from the upper impact smear
+    // 10 crisp gravity drip rivulets with bulbous hanging blood droplets
     typedef struct { float x0, y0, y1, w, wobble; } Drip;
     const Drip drips[] = {
-        { 0.37f, 0.35f, 0.72f, 0.011f,  0.012f },
-        { 0.43f, 0.33f, 0.84f, 0.014f, -0.010f },
-        { 0.49f, 0.31f, 0.89f, 0.016f,  0.014f },
-        { 0.54f, 0.34f, 0.78f, 0.012f, -0.013f },
-        { 0.59f, 0.35f, 0.68f, 0.010f,  0.009f },
-        { 0.64f, 0.32f, 0.59f, 0.008f, -0.008f },
-        { 0.46f, 0.36f, 0.64f, 0.009f,  0.007f },
+        { 0.35f, 0.35f, 0.69f, 0.0075f,  0.009f },
+        { 0.40f, 0.33f, 0.80f, 0.0095f, -0.008f },
+        { 0.44f, 0.31f, 0.87f, 0.0110f,  0.010f },
+        { 0.49f, 0.30f, 0.91f, 0.0125f, -0.011f },
+        { 0.53f, 0.33f, 0.77f, 0.0090f,  0.009f },
+        { 0.57f, 0.34f, 0.84f, 0.0100f, -0.008f },
+        { 0.61f, 0.33f, 0.66f, 0.0070f,  0.007f },
+        { 0.65f, 0.30f, 0.58f, 0.0060f, -0.006f },
+        { 0.46f, 0.35f, 0.63f, 0.0070f,  0.006f },
+        { 0.51f, 0.36f, 0.72f, 0.0080f, -0.007f },
     };
     const int nd = (int)(sizeof(drips) / sizeof(drips[0]));
 
-    typedef struct { float x, y, r; } Drop;
-    Drop drops[56];
-    uint32_t rng = 0xB100D882u;
-    for (int i = 0; i < 56; ++i) {
+    typedef struct { float x, y, rx, ry, ca, sa; } Drop;
+    Drop drops[120];
+    uint32_t rng = 0xB100D889u;
+    for (int i = 0; i < 120; ++i) {
         float ang = rand_seq(&rng) * 6.2831853f;
-        float dist = 0.11f + powf(rand_seq(&rng), 0.75f) * 0.27f;
+        float dist = 0.09f + powf(rand_seq(&rng), 0.78f) * 0.30f;
         drops[i].x = 0.50f + cosf(ang) * dist;
-        drops[i].y = 0.36f + sinf(ang) * dist * 0.9f;
-        drops[i].r = 0.003f + powf(rand_seq(&rng), 1.9f) * 0.015f;
+        drops[i].y = 0.34f + sinf(ang) * dist * 0.92f;
+        float r = (i < 40)
+            ? (0.0028f + powf(rand_seq(&rng), 1.8f) * 0.011f)
+            : (0.0014f + powf(rand_seq(&rng), 2.1f) * 0.0045f);
+        drops[i].rx = r * (1.2f + rand_seq(&rng) * 1.2f);
+        drops[i].ry = r;
+        drops[i].ca = cosf(ang);
+        drops[i].sa = sinf(ang);
     }
 
     for (int y = 0; y < SZ; ++y) {
@@ -406,11 +439,11 @@ static void paint_blood_splatter_b(const char *dir, uint8_t *rgba, float *height
         for (int x = 0; x < SZ; ++x) {
             float u = (x + 0.5f) / (float)SZ;
 
-            float wx = (fbm(u * 8.0f, v * 8.0f, 4, 511) - 0.5f) * 0.060f;
-            float wy = (fbm(u * 8.0f + 9.2f, v * 8.0f + 3.4f, 4, 612) - 0.5f) * 0.060f;
+            float wx = (fbm(u * 9.0f, v * 9.0f, 4, 511) - 0.5f) * 0.052f;
+            float wy = (fbm(u * 9.0f + 9.2f, v * 9.0f + 3.4f, 4, 612) - 0.5f) * 0.052f;
             float wu = u + wx;
             float wv = v + wy;
-            float ruffle = (fbm(u * 28.0f, v * 28.0f, 3, 713) - 0.5f) * 0.018f;
+            float ruffle = (fbm(u * 40.0f, v * 40.0f, 3, 713) - 0.5f) * 0.014f;
 
             float field = 0.0f;
             for (int i = 0; i < nl; ++i) {
@@ -420,51 +453,62 @@ static void paint_blood_splatter_b(const char *dir, uint8_t *rgba, float *height
                 float lx = (dx * ca + dy * sa) / lobes[i].stretch;
                 float ly = (-dx * sa + dy * ca);
                 float d = sqrtf(lx * lx + ly * ly) + ruffle;
-                if (d < lobes[i].r * 2.0f) {
-                    float q = clampf(1.0f - d / (lobes[i].r * 1.42f), 0.0f, 1.0f);
+                if (d < lobes[i].r * 1.9f) {
+                    float q = clampf(1.0f - d / (lobes[i].r * 1.38f), 0.0f, 1.0f);
                     field += q * q * (3.0f - 2.0f * q);
                 }
             }
 
-            // Gravity drip streaks with bulbous droplet tips
             float drip_alpha = 0.0f;
+            float drip_core = 0.0f;
             for (int i = 0; i < nd; ++i) {
-                if (v >= drips[i].y0 - 0.02f && v <= drips[i].y1 + 0.03f) {
+                if (v >= drips[i].y0 - 0.015f && v <= drips[i].y1 + 0.025f) {
                     float t = clampf((v - drips[i].y0) / (drips[i].y1 - drips[i].y0), 0.0f, 1.0f);
-                    float cx = drips[i].x0 + sinf(t * 7.5f + (float)i * 1.7f) * drips[i].wobble + wx * 0.22f;
-                    // Neck thins slightly, then swells into a wet teardrop bulb at the tip
-                    float tip_bulb = smoothstep(0.84f, 0.96f, t) * (1.0f - smoothstep(0.96f, 1.0f, t));
-                    float half_w = drips[i].w * (lerpf(1.05f, 0.55f, t) + tip_bulb * 0.85f);
+                    float cx = drips[i].x0 + sinf(t * 8.5f + (float)i * 1.7f) * drips[i].wobble + wx * 0.16f;
+                    float tip_bulb = smoothstep(0.86f, 0.96f, t) * (1.0f - smoothstep(0.96f, 1.0f, t));
+                    float half_w = drips[i].w * (lerpf(1.05f, 0.45f, t) + tip_bulb * 1.15f);
                     float dx = fabsf(u - cx);
-                    float s = smoothstep(half_w * 1.4f, half_w * 0.35f, dx);
-                    float end_cap = smoothstep(drips[i].y1 + 0.016f, drips[i].y1 - 0.008f, v);
-                    float top_fade = smoothstep(drips[i].y0 - 0.015f, drips[i].y0 + 0.025f, v);
+                    float s = smoothstep(half_w * 1.18f, half_w * 0.72f, dx);
+                    float end_cap = smoothstep(drips[i].y1 + 0.010f, drips[i].y1 - 0.004f, v);
+                    float top_fade = smoothstep(drips[i].y0 - 0.010f, drips[i].y0 + 0.020f, v);
                     float da = s * end_cap * top_fade;
-                    if (da > drip_alpha) drip_alpha = da;
+                    if (da > drip_alpha) {
+                        drip_alpha = da;
+                        drip_core = da * (0.45f + 0.55f * tip_bulb);
+                    }
                 }
             }
 
             float drop_alpha = 0.0f;
-            for (int i = 0; i < 56; ++i) {
-                float dx = (u + wx * 0.18f) - drops[i].x;
-                float dy = (v + wy * 0.18f) - drops[i].y;
-                float d = sqrtf(dx * dx + dy * dy);
-                if (d < drops[i].r * 1.6f) {
-                    float s = smoothstep(drops[i].r * 1.35f, drops[i].r * 0.35f, d);
+            for (int i = 0; i < 120; ++i) {
+                float dx = (u + wx * 0.10f) - drops[i].x;
+                float dy = (v + wy * 0.10f) - drops[i].y;
+                float lx = (dx * drops[i].ca + dy * drops[i].sa) / drops[i].rx;
+                float ly = (-dx * drops[i].sa + dy * drops[i].ca) / drops[i].ry;
+                float d = sqrtf(lx * lx + ly * ly);
+                if (d < 1.25f) {
+                    float s = smoothstep(1.10f, 0.72f, d);
                     if (s > drop_alpha) drop_alpha = s;
                 }
             }
 
-            float pool_alpha = smoothstep(0.26f, 0.56f, field);
-            float raw_alpha = fmaxf(pool_alpha, fmaxf(drip_alpha * 0.95f, drop_alpha * 0.90f));
+            float pool_alpha = smoothstep(0.42f, 0.50f, field);
+            float dried_halo = smoothstep(0.35f, 0.44f, field) * (1.0f - pool_alpha) * 0.55f;
+            float raw_alpha = fmaxf(fmaxf(pool_alpha, dried_halo), fmaxf(drip_alpha * 0.97f, drop_alpha * 0.95f));
             float alpha = clampf(raw_alpha * border_mask(u, v), 0.0f, 1.0f);
 
-            float thick = clampf(smoothstep(0.28f, 1.25f, field) * 0.85f + drip_alpha * 0.55f, 0.0f, 1.0f);
-            float clot_n = fbm(u * 20.0f, v * 20.0f, 4, 814);
+            float wet_core = clampf(smoothstep(0.48f, 0.95f, field) + drip_core * 0.75f, 0.0f, 1.0f);
+            float outer_rim = smoothstep(0.36f, 0.50f, field) * (1.0f - smoothstep(0.50f, 0.72f, field));
+            float clot_n = fbm(u * 28.0f, v * 28.0f, 4, 814);
 
-            float r_lin = lerpf(0.27f, 0.14f, thick * 0.70f + clot_n * 0.30f);
-            float g_lin = lerpf(0.018f, 0.008f, thick * 0.65f + clot_n * 0.35f);
-            float b_lin = lerpf(0.015f, 0.008f, thick * 0.65f + clot_n * 0.35f);
+            float r_wet = lerpf(0.24f, 0.10f, wet_core * 0.75f + clot_n * 0.25f);
+            float g_wet = lerpf(0.011f, 0.004f, wet_core * 0.75f + clot_n * 0.25f);
+            float b_wet = lerpf(0.010f, 0.004f, wet_core * 0.75f + clot_n * 0.25f);
+
+            float dry_mix = clampf(outer_rim * 0.80f + (dried_halo > 0.01f ? 0.88f : 0.0f), 0.0f, 1.0f);
+            float r_lin = lerpf(r_wet, 0.055f, dry_mix);
+            float g_lin = lerpf(g_wet, 0.007f, dry_mix);
+            float b_lin = lerpf(b_wet, 0.006f, dry_mix);
 
             size_t idx = (size_t)y * SZ + x;
             rgba[idx * 4 + 0] = lin_to_srgb_u8(r_lin);
@@ -472,91 +516,91 @@ static void paint_blood_splatter_b(const char *dir, uint8_t *rgba, float *height
             rgba[idx * 4 + 2] = lin_to_srgb_u8(b_lin);
             rgba[idx * 4 + 3] = lin_to_u8(alpha);
 
-            height[idx] = (alpha * 0.58f + thick * 0.32f) * (0.90f + 0.10f * clot_n);
+            height[idx] = (pool_alpha * 0.52f + wet_core * 0.34f + drip_alpha * 0.36f) * (0.92f + 0.08f * clot_n);
         }
     }
 
-    bake_normal_from_height(height, norm_rgb, 6.5f);
+    bake_normal_from_height(height, norm_rgb, 10.5f);
     write_raw(dir, "T_Decal_BloodSplatter_B.rgba", rgba, (size_t)SZ * SZ * 4);
     write_raw(dir, "T_Decal_BloodSplatter_B_N.rgb", norm_rgb, (size_t)SZ * SZ * 3);
 }
 
 // ---------------------------------------------------------------------------
-// 3. T_Decal_BloodDrag : Smeared wet drag trails with streaky finger/heel smears & stray droplets
+// 3. T_Decal_BloodDrag : Crisp streaky wet drag/hand smears with dry-brush breakup & flung droplets
 // ---------------------------------------------------------------------------
 static void paint_blood_drag(const char *dir, uint8_t *rgba, float *height, uint8_t *norm_rgb) {
-    typedef struct { float x, y, r; } Drop;
-    Drop drops[48];
-    uint32_t rng = 0xD4A67711u;
-    for (int i = 0; i < 48; ++i) {
-        drops[i].x = 0.12f + rand_seq(&rng) * 0.76f;
-        drops[i].y = 0.50f + (rand_seq(&rng) - 0.5f) * 0.44f;
-        drops[i].r = 0.0035f + powf(rand_seq(&rng), 1.9f) * 0.014f;
+    typedef struct { float x, y, rx, ry; } Drop;
+    Drop drops[90];
+    uint32_t rng = 0xD4A67719u;
+    for (int i = 0; i < 90; ++i) {
+        drops[i].x = 0.11f + rand_seq(&rng) * 0.78f;
+        drops[i].y = 0.50f + (rand_seq(&rng) - 0.5f) * 0.46f;
+        float r = 0.0018f + powf(rand_seq(&rng), 1.9f) * 0.0095f;
+        drops[i].rx = r * (1.4f + rand_seq(&rng) * 1.4f);
+        drops[i].ry = r;
     }
 
-    // 7 parallel streaky smear bands running along U (left heavy pool -> right wispy smear)
-    const float band_y[7] = { 0.34f, 0.40f, 0.45f, 0.50f, 0.55f, 0.60f, 0.66f };
-    const float band_w[7] = { 0.022f, 0.032f, 0.026f, 0.040f, 0.028f, 0.030f, 0.020f };
-    const float band_end[7] = { 0.74f, 0.86f, 0.80f, 0.90f, 0.84f, 0.77f, 0.69f };
+    // 10 crisp parallel finger/heel/drag smear bands
+    const float band_y[10]   = { 0.30f, 0.35f, 0.39f, 0.44f, 0.48f, 0.52f, 0.56f, 0.61f, 0.65f, 0.70f };
+    const float band_w[10]   = { 0.014f, 0.022f, 0.018f, 0.028f, 0.024f, 0.030f, 0.020f, 0.025f, 0.017f, 0.013f };
+    const float band_end[10] = { 0.72f, 0.86f, 0.81f, 0.91f, 0.88f, 0.92f, 0.84f, 0.79f, 0.75f, 0.68f };
 
     for (int y = 0; y < SZ; ++y) {
         float v = (y + 0.5f) / (float)SZ;
         for (int x = 0; x < SZ; ++x) {
             float u = (x + 0.5f) / (float)SZ;
 
-            // Anisotropic domain warp: stretched along U for long wet drag streaks
-            float streak_n = fbm(u * 4.5f, v * 34.0f, 4, 901);
-            float fine_streak = fbm(u * 9.0f, v * 72.0f, 3, 902);
-            float wobble_y = (fbm(u * 3.5f, v * 3.5f, 3, 903) - 0.5f) * 0.065f;
-            float wave = sinf(u * 6.5f) * 0.022f;
+            // High-frequency anisotropic drag streaks (crisp bristle/finger separation)
+            float streak_n = fbm(u * 4.0f, v * 52.0f, 4, 901);
+            float fine_streak = fbm(u * 10.0f, v * 120.0f, 3, 902);
+            float wobble_y = (fbm(u * 3.5f, v * 3.5f, 3, 903) - 0.5f) * 0.055f;
+            float wave = sinf(u * 6.5f) * 0.020f;
 
-            // Heavy origin pool on the left side (u ~ 0.16..0.28)
-            float px = (u - 0.21f) / 0.115f;
-            float py = (v - (0.50f + wave + wobble_y * 0.5f)) / 0.175f;
-            float origin_d = sqrtf(px * px + py * py) + (streak_n - 0.5f) * 0.28f;
-            float origin_a = smoothstep(1.08f, 0.45f, origin_d);
+            // Heavy wet origin pool on the left side (u ~ 0.14..0.27) with crisp meniscus edge
+            float px = (u - 0.20f) / 0.105f;
+            float py = (v - (0.50f + wave + wobble_y * 0.4f)) / 0.165f;
+            float origin_d = sqrtf(px * px + py * py) + (streak_n - 0.5f) * 0.24f;
+            float origin_a = smoothstep(1.02f, 0.82f, origin_d);
 
-            // Parallel finger / heel / body smear bands
             float smear_a = 0.0f;
-            for (int i = 0; i < 7; ++i) {
-                float u_start = 0.14f + (i % 3) * 0.02f;
+            for (int i = 0; i < 10; ++i) {
+                float u_start = 0.13f + (i % 3) * 0.018f;
                 float u_end = band_end[i];
-                if (u >= u_start - 0.05f && u <= u_end + 0.05f) {
+                if (u >= u_start - 0.04f && u <= u_end + 0.04f) {
                     float t = clampf((u - u_start) / (u_end - u_start), 0.0f, 1.0f);
-                    float cy = band_y[i] + wave + wobble_y * (0.6f + 0.6f * t);
-                    float half_w = band_w[i] * lerpf(1.15f, 0.50f, t);
+                    float cy = band_y[i] + wave + wobble_y * (0.55f + 0.55f * t);
+                    float half_w = band_w[i] * lerpf(1.10f, 0.42f, t);
                     float dy = fabsf(v - cy);
-                    float band_core = smoothstep(half_w * 1.45f, half_w * 0.25f, dy);
+                    float band_core = smoothstep(half_w * 1.18f, half_w * 0.62f, dy);
 
-                    // Progressive dry-brush breakup along the drag trail
-                    float start_env = smoothstep(u_start - 0.04f, u_start + 0.06f, u);
-                    float end_env = smoothstep(u_end + 0.03f, u_end - 0.14f, u);
-                    float dry_brush = smoothstep(lerpf(0.18f, 0.58f, t), lerpf(0.55f, 0.88f, t),
-                                                 streak_n * 0.65f + fine_streak * 0.35f);
-                    float val = band_core * start_env * end_env * lerpf(0.88f, dry_brush, 0.25f + 0.75f * t);
+                    float start_env = smoothstep(u_start - 0.025f, u_start + 0.045f, u);
+                    float end_env = smoothstep(u_end + 0.02f, u_end - 0.12f, u);
+                    // Crisp dry-brush breakup into fine parallel blood streaks
+                    float bristle = streak_n * 0.58f + fine_streak * 0.42f;
+                    float dry_brush = smoothstep(lerpf(0.28f, 0.56f, t), lerpf(0.42f, 0.70f, t), bristle);
+                    float val = band_core * start_env * end_env * lerpf(0.95f, dry_brush, 0.35f + 0.65f * t);
                     if (val > smear_a) smear_a = val;
                 }
             }
 
-            // Stray flanking droplets
             float drop_a = 0.0f;
-            for (int i = 0; i < 48; ++i) {
-                float dx = u - drops[i].x;
-                float dy = v - drops[i].y;
-                float d = sqrtf(dx * dx + dy * dy);
-                if (d < drops[i].r * 1.5f) {
-                    float s = smoothstep(drops[i].r * 1.3f, drops[i].r * 0.35f, d);
+            for (int i = 0; i < 90; ++i) {
+                float lx = (u - drops[i].x) / drops[i].rx;
+                float ly = (v - drops[i].y) / drops[i].ry;
+                float d = sqrtf(lx * lx + ly * ly);
+                if (d < 1.25f) {
+                    float s = smoothstep(1.10f, 0.72f, d);
                     if (s > drop_a) drop_a = s;
                 }
             }
 
-            float raw_alpha = fmaxf(origin_a * 0.96f, fmaxf(smear_a * 0.92f, drop_a * 0.88f));
+            float raw_alpha = fmaxf(origin_a * 0.97f, fmaxf(smear_a * 0.95f, drop_a * 0.94f));
             float alpha = clampf(raw_alpha * border_mask(u, v), 0.0f, 1.0f);
 
-            float thick = clampf(origin_a * 0.90f + smear_a * 0.50f, 0.0f, 1.0f);
-            float r_lin = lerpf(0.25f, 0.14f, thick * 0.65f + (1.0f - fine_streak) * 0.35f);
-            float g_lin = lerpf(0.017f, 0.008f, thick * 0.65f + streak_n * 0.35f);
-            float b_lin = lerpf(0.014f, 0.008f, thick * 0.65f + streak_n * 0.35f);
+            float thick = clampf(origin_a * 0.92f + smear_a * 0.45f, 0.0f, 1.0f);
+            float r_lin = lerpf(0.18f, 0.085f, thick * 0.65f + (1.0f - fine_streak) * 0.35f);
+            float g_lin = lerpf(0.011f, 0.004f, thick * 0.65f + streak_n * 0.35f);
+            float b_lin = lerpf(0.010f, 0.004f, thick * 0.65f + streak_n * 0.35f);
 
             size_t idx = (size_t)y * SZ + x;
             rgba[idx * 4 + 0] = lin_to_srgb_u8(r_lin);
@@ -564,19 +608,19 @@ static void paint_blood_drag(const char *dir, uint8_t *rgba, float *height, uint
             rgba[idx * 4 + 2] = lin_to_srgb_u8(b_lin);
             rgba[idx * 4 + 3] = lin_to_u8(alpha);
 
-            height[idx] = (alpha * 0.55f + thick * 0.30f) * (0.85f + 0.15f * fine_streak);
+            height[idx] = (alpha * 0.48f + thick * 0.38f) * (0.86f + 0.14f * fine_streak);
         }
     }
 
-    bake_normal_from_height(height, norm_rgb, 6.0f);
+    bake_normal_from_height(height, norm_rgb, 9.0f);
     write_raw(dir, "T_Decal_BloodDrag.rgba", rgba, (size_t)SZ * SZ * 4);
     write_raw(dir, "T_Decal_BloodDrag_N.rgb", norm_rgb, (size_t)SZ * SZ * 3);
 }
 
 // ---------------------------------------------------------------------------
 // 4 & 5. T_Decal_ClawGouge_A (3-claw) & T_Decal_ClawGouge_B (4-claw)
-//        Curved, tapered, ragged deep Indoraptor claw tears with chipped concrete rim
-//        + matching deep tangent-space normal maps!
+//        Deep 3-to-4-claw parallel gouges tapering sharply at entry/exit,
+//        chipped/torn concrete/paint edges, and strong normal map depth!
 // ---------------------------------------------------------------------------
 typedef struct {
     float x0, y0;
@@ -603,10 +647,9 @@ static void paint_claw_gouge(
     float *height,
     uint8_t *norm_rgb)
 {
-    // Pre-sample each curved claw into 48 piecewise linear segments for fast exact distance
-    const int SEG = 48;
-    float pts_x[4][49];
-    float pts_y[4][49];
+    const int SEG = 56;
+    float pts_x[4][57];
+    float pts_y[4][57];
     for (int a = 0; a < num_arcs; ++a) {
         for (int s = 0; s <= SEG; ++s) {
             float t = (float)s / (float)SEG;
@@ -619,16 +662,17 @@ static void paint_claw_gouge(
         for (int x = 0; x < SZ; ++x) {
             float u = (x + 0.5f) / (float)SZ;
 
-            // Ragged chipped-concrete noise
-            float chip_n = fbm(u * 26.0f, v * 26.0f, 4, seed + 17);
-            float fine_n = fbm(u * 68.0f, v * 68.0f, 3, seed + 53);
-            float warp_u = (fbm(u * 14.0f, v * 14.0f, 3, seed + 91) - 0.5f) * 0.014f;
-            float warp_v = (fbm(u * 14.0f + 7.1f, v * 14.0f + 2.3f, 3, seed + 131) - 0.5f) * 0.014f;
+            // High-frequency chipped concrete & torn paint flaking noise
+            float chip_n = fbm(u * 34.0f, v * 34.0f, 4, seed + 17);
+            float fine_n = fbm(u * 96.0f, v * 96.0f, 3, seed + 53);
+            float stria_n = fbm(u * 140.0f, v * 28.0f, 2, seed + 71);
+            float warp_u = (fbm(u * 18.0f, v * 18.0f, 3, seed + 91) - 0.5f) * 0.011f;
+            float warp_v = (fbm(u * 18.0f + 7.1f, v * 18.0f + 2.3f, 3, seed + 131) - 0.5f) * 0.011f;
             float pu = u + warp_u;
             float pv = v + warp_v;
 
-            float best_groove = 0.0f;   // 0..1 deep recessed claw cut
-            float best_rim    = 0.0f;   // 0..1 chipped concrete/paint collar
+            float best_groove = 0.0f;   // 0..1 deep sharp recessed V-cut
+            float best_rim    = 0.0f;   // 0..1 crisp spalled concrete/paint chips
             float best_depth  = 0.0f;
 
             for (int a = 0; a < num_arcs; ++a) {
@@ -643,46 +687,44 @@ static void paint_claw_gouge(
                     }
                 }
 
-                // Organic taper: sharp claw entry at t=0, deepest mid-slash, sharp ragged exit at t=1
-                float taper = powf(sinf(clampf(best_t, 0.0f, 1.0f) * 3.14159265f), 0.62f);
-                // Slight jagged width modulation along the tear
-                float jag = 0.80f + 0.45f * chip_n;
+                // Razor-sharp claw entry & exit taper
+                float taper = powf(sinf(clampf(best_t, 0.0f, 1.0f) * 3.14159265f), 0.85f);
+                float jag = 0.72f + 0.55f * chip_n;
                 float half_w = arcs[a].max_w * taper * jag;
 
-                // Deep recessed groove core
                 if (half_w > 1e-4f) {
-                    float g = smoothstep(half_w * 1.15f, half_w * 0.15f, min_d);
-                    float d_val = g * arcs[a].depth * taper;
+                    // Crisp V-shaped recessed claw tear (sharp bevel walls, zero soft blobbing)
+                    float g = smoothstep(half_w * 1.08f, half_w * 0.45f, min_d);
+                    float v_profile = clampf(1.0f - (min_d / (half_w * 1.05f)), 0.0f, 1.0f);
+                    float d_val = powf(v_profile, 0.75f) * arcs[a].depth * taper;
                     if (g > best_groove) best_groove = g;
                     if (d_val > best_depth) best_depth = d_val;
 
-                    // Chipped concrete/paint rim outside the tear
-                    float rim_outer = half_w * (2.35f + 1.35f * chip_n);
-                    float rim_mask = smoothstep(rim_outer, half_w * 0.85f, min_d) * (1.0f - g * 0.85f);
-                    // Break rim up into jagged concrete chips
-                    float chip_break = smoothstep(0.28f, 0.68f, chip_n * 0.70f + fine_n * 0.30f);
-                    float r_val = rim_mask * chip_break * taper;
+                    // Jagged spalled concrete/paint chips flanking the gouge
+                    float rim_outer = half_w * (2.2f + 1.9f * chip_n);
+                    float rim_mask = smoothstep(rim_outer, half_w * 0.92f, min_d) * (1.0f - g * 0.90f);
+                    float chip_flake = smoothstep(0.42f, 0.54f, chip_n * 0.65f + fine_n * 0.35f);
+                    float r_val = rim_mask * chip_flake * powf(taper, 0.7f);
                     if (r_val > best_rim) best_rim = r_val;
                 }
             }
 
-            float raw_alpha = clampf(fmaxf(best_groove, best_rim * 0.88f), 0.0f, 1.0f);
+            float raw_alpha = clampf(fmaxf(best_groove, best_rim * 0.92f), 0.0f, 1.0f);
             float alpha = clampf(raw_alpha * border_mask(u, v), 0.0f, 1.0f);
 
-            // Color:
-            // - Deep gouge interior: dark recessed charcoal (linear ~0.015..0.032) with faint dried blood traces in deepest cut
-            // - Chipped concrete/paint rim: lighter scuffed concrete dust (linear ~0.22..0.34) so slashes READ crisply on dark walls!
-            float blood_trace = smoothstep(0.55f, 0.92f, best_depth) * smoothstep(0.45f, 0.78f, chip_n);
-            float g_r = lerpf(0.022f, 0.095f, blood_trace) * (0.80f + 0.40f * fine_n);
-            float g_g = lerpf(0.020f, 0.010f, blood_trace) * (0.80f + 0.40f * fine_n);
-            float g_b = lerpf(0.022f, 0.010f, blood_trace) * (0.80f + 0.40f * fine_n);
+            // Deep dark gouge core with faint dried blood & metallic/concrete striations
+            float blood_trace = smoothstep(0.50f, 0.88f, best_depth) * smoothstep(0.48f, 0.76f, chip_n);
+            float g_r = lerpf(0.014f, 0.095f, blood_trace) * (0.75f + 0.45f * stria_n);
+            float g_g = lerpf(0.013f, 0.008f, blood_trace) * (0.75f + 0.45f * stria_n);
+            float g_b = lerpf(0.014f, 0.008f, blood_trace) * (0.75f + 0.45f * stria_n);
 
-            float rim_lum = lerpf(0.20f, 0.34f, fine_n * 0.6f + chip_n * 0.4f);
+            // Crisp lighter fractured concrete & torn paint rim so slashes read sharply on dark walls
+            float rim_lum = lerpf(0.24f, 0.44f, fine_n * 0.55f + chip_n * 0.45f);
             float rim_r = rim_lum * 1.02f;
             float rim_g = rim_lum * 0.99f;
-            float rim_b = rim_lum * 0.94f;
+            float rim_b = rim_lum * 0.93f;
 
-            float blend_core = smoothstep(0.18f, 0.62f, best_groove);
+            float blend_core = smoothstep(0.22f, 0.55f, best_groove);
             float r_lin = lerpf(rim_r, g_r, blend_core);
             float g_lin = lerpf(rim_g, g_g, blend_core);
             float b_lin = lerpf(rim_b, g_b, blend_core);
@@ -693,15 +735,15 @@ static void paint_claw_gouge(
             rgba[idx * 4 + 2] = lin_to_srgb_u8(b_lin);
             rgba[idx * 4 + 3] = lin_to_u8(alpha);
 
-            // Heightfield: neutral wall = 0.55, raised chipped lip = +0.18, deep recessed claw groove = -0.50
-            float h = 0.55f + best_rim * 0.18f * (0.6f + 0.4f * fine_n)
-                            - best_depth * 0.50f
-                            + (fine_n - 0.5f) * 0.04f * alpha;
+            // Steep heightfield: neutral wall = 0.58, torn raised paint lip = +0.24, deep V-gouge = -0.56
+            float h = 0.58f + best_rim * 0.24f * (0.55f + 0.45f * fine_n)
+                            - best_depth * 0.56f
+                            + (stria_n - 0.5f) * 0.06f * best_groove;
             height[idx] = clampf(h, 0.0f, 1.0f);
         }
     }
 
-    bake_normal_from_height(height, norm_rgb, 18.0f);
+    bake_normal_from_height(height, norm_rgb, 26.0f);
     write_raw(dir, base_name, rgba, (size_t)SZ * SZ * 4);
     write_raw(dir, norm_name, norm_rgb, (size_t)SZ * SZ * 3);
 }
@@ -965,9 +1007,9 @@ def main():
             "M_Decal_Blood",
             textures["T_Decal_BloodSplatter_A"],
             textures["T_Decal_BloodSplatter_A_N"],
-            roughness_val=0.15,
+            roughness_val=0.12,
             metallic_val=0.0,
-            specular_val=0.68,
+            specular_val=0.78,
         )
         m_claw = build_decal_master_material(
             "M_Decal_ClawGouge",

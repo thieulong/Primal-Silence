@@ -13,9 +13,11 @@ Run via:
 """
 
 import json
+import math
 import os
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 import zipfile
 import unreal
 
@@ -800,6 +802,335 @@ def import_industrial_switch():
     return [measure_static_mesh(m) for m in meshes]
 
 
+def _dae_parse_matrix(text: str):
+    vals = [float(x) for x in text.strip().split()]
+    return [vals[i * 4 : (i + 1) * 4] for i in range(4)]
+
+
+def _dae_mat_mul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def _dae_xform_point(m, p):
+    x, y, z = p
+    return (
+        m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3],
+        m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3],
+        m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3],
+    )
+
+
+def _dae_xform_normal(m, n):
+    x, y, z = n
+    nx = m[0][0] * x + m[0][1] * y + m[0][2] * z
+    ny = m[1][0] * x + m[1][1] * y + m[1][2] * z
+    nz = m[2][0] * x + m[2][1] * y + m[2][2] * z
+    length = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if length > 1e-8:
+        return (nx / length, ny / length, nz / length)
+    return (0.0, 1.0, 0.0)
+
+
+def convert_dae_to_obj(dae_path: str, obj_path: str, exclude_node_names=()) -> dict:
+    """
+    Pure-Python Collada (.dae) -> Wavefront (.obj) converter using xml.etree.ElementTree.
+    Preserves full vertex positions, normals, UVs, and hierarchical node transforms,
+    and centers the resulting mesh horizontally with its bottom at Y=0 (for Y_UP DAE).
+    """
+    tree = ET.parse(dae_path)
+    root = tree.getroot()
+    ns_uri = root.tag.split("}")[0].strip("{") if "}" in root.tag else ""
+    ns = {"c": ns_uri} if ns_uri else {}
+
+    def _find(el, tag):
+        return el.find(f"c:{tag}", ns) if ns else el.find(tag)
+
+    def _findall(el, path):
+        if not ns:
+            return el.findall(path)
+        parts = path.split("/")
+        prefixed = "/".join(f"c:{p}" if p and not p.startswith(".") else p for p in parts)
+        return el.findall(prefixed, ns)
+
+    # Parse all geometries
+    geometries = {}
+    for geom in _findall(root, ".//geometry"):
+        gid = geom.attrib.get("id", "")
+        mesh_el = _find(geom, "mesh")
+        if mesh_el is None:
+            continue
+
+        sources = {}
+        for src in _findall(mesh_el, "source"):
+            sid = src.attrib.get("id", "")
+            fa = _find(src, "float_array")
+            if fa is None or not fa.text:
+                continue
+            acc = src.find(".//c:accessor", ns) if ns else src.find(".//accessor")
+            stride = int(acc.attrib.get("stride", "3")) if acc is not None else 3
+            floats = [float(v) for v in fa.text.split()]
+            sources[sid] = [
+                tuple(floats[i : i + stride]) for i in range(0, len(floats), stride)
+            ]
+
+        vertices_map = {}
+        verts_el = _find(mesh_el, "vertices")
+        if verts_el is not None:
+            vid = verts_el.attrib.get("id", "")
+            for inp in _findall(verts_el, "input"):
+                if inp.attrib.get("semantic") == "POSITION":
+                    vertices_map[vid] = inp.attrib.get("source", "").lstrip("#")
+
+        primitives = []
+        for prim_tag in ("polylist", "triangles"):
+            for prim in _findall(mesh_el, prim_tag):
+                inputs = {}
+                max_offset = 0
+                for inp in _findall(prim, "input"):
+                    sem = inp.attrib.get("semantic", "")
+                    off = int(inp.attrib.get("offset", "0"))
+                    src_id = inp.attrib.get("source", "").lstrip("#")
+                    if sem == "VERTEX" and src_id in vertices_map:
+                        src_id = vertices_map[src_id]
+                    if sem not in inputs:
+                        inputs[sem] = (off, src_id)
+                    if off > max_offset:
+                        max_offset = off
+
+                p_el = _find(prim, "p")
+                if p_el is None or not p_el.text:
+                    continue
+                p_vals = [int(v) for v in p_el.text.split()]
+                stride = max_offset + 1
+
+                if prim_tag == "polylist":
+                    vc_el = _find(prim, "vcount")
+                    vcounts = [int(v) for v in vc_el.text.split()] if (vc_el is not None and vc_el.text) else []
+                else:
+                    num_tris = int(prim.attrib.get("count", str(len(p_vals) // (3 * stride))))
+                    vcounts = [3] * num_tris
+
+                primitives.append((inputs, stride, vcounts, p_vals))
+
+        geometries[gid] = (sources, primitives)
+
+    # Walk visual_scene to collect transformed vertices, normals, UVs, and faces
+    all_v = []
+    all_vn = []
+    all_vt = []
+    all_faces = []  # list of (v_idx, vt_idx, vn_idx) triples (1-based)
+
+    identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    excluded = {n.lower() for n in exclude_node_names}
+
+    def _walk(node, parent_m):
+        nname = node.attrib.get("name", node.attrib.get("id", ""))
+        if nname.lower() in excluded:
+            return
+        m = parent_m
+        mat_el = _find(node, "matrix")
+        if mat_el is not None and mat_el.text:
+            m = _dae_mat_mul(m, _dae_parse_matrix(mat_el.text))
+
+        for ig in _findall(node, "instance_geometry"):
+            gid = ig.attrib.get("url", "").lstrip("#")
+            if gid not in geometries:
+                continue
+            sources, primitives = geometries[gid]
+            for inputs, stride, vcounts, p_vals in primitives:
+                if "VERTEX" not in inputs:
+                    continue
+                v_off, v_src_id = inputs["VERTEX"]
+                pos_list = sources.get(v_src_id, [])
+                n_off, n_src_id = inputs.get("NORMAL", (None, None))
+                nrm_list = sources.get(n_src_id, []) if n_src_id else []
+                t_off, t_src_id = inputs.get("TEXCOORD", (None, None))
+                uv_list = sources.get(t_src_id, []) if t_src_id else []
+
+                v_base = len(all_v)
+                vn_base = len(all_vn)
+                vt_base = len(all_vt)
+
+                for p in pos_list:
+                    all_v.append(_dae_xform_point(m, p[:3]))
+                for n in nrm_list:
+                    all_vn.append(_dae_xform_normal(m, n[:3]))
+                for uv in uv_list:
+                    all_vt.append((uv[0], uv[1]))
+
+                cursor = 0
+                for vc in vcounts:
+                    poly = []
+                    for k in range(vc):
+                        base_i = (cursor + k) * stride
+                        vi = v_base + p_vals[base_i + v_off] + 1
+                        vti = (vt_base + p_vals[base_i + t_off] + 1) if (t_off is not None and uv_list) else 0
+                        vni = (vn_base + p_vals[base_i + n_off] + 1) if (n_off is not None and nrm_list) else 0
+                        poly.append((vi, vti, vni))
+                    cursor += vc
+                    for k in range(1, vc - 1):
+                        all_faces.append((poly[0], poly[k], poly[k + 1]))
+
+        for child in _findall(node, "node"):
+            _walk(child, m)
+
+    vs = _find(root, "library_visual_scenes")
+    if vs is not None:
+        for scene in _findall(vs, "visual_scene"):
+            for top_node in _findall(scene, "node"):
+                _walk(top_node, identity)
+
+    if not all_v or not all_faces:
+        raise RuntimeError(f"DAE->OBJ produced empty geometry for {dae_path}")
+
+    # Center horizontally (X, Z) and ground bottom at Y=0 (DAE is Y_UP)
+    xs = [p[0] for p in all_v]
+    ys = [p[1] for p in all_v]
+    zs = [p[2] for p in all_v]
+    cx = 0.5 * (min(xs) + max(xs))
+    min_y = min(ys)
+    cz = 0.5 * (min(zs) + max(zs))
+
+    os.makedirs(os.path.dirname(obj_path), exist_ok=True)
+    with open(obj_path, "w", encoding="utf-8") as f:
+        f.write("# Converted from Collada DAE by import_lab_assets.py\n")
+        f.write("o SM_LabDoor\n")
+        f.write("usemtl lambert1\n")
+        for x, y, z in all_v:
+            f.write(f"v {x - cx:.6f} {y - min_y:.6f} {z - cz:.6f}\n")
+        for u, v in all_vt:
+            f.write(f"vt {u:.6f} {v:.6f}\n")
+        for nx, ny, nz in all_vn:
+            f.write(f"vn {nx:.6f} {ny:.6f} {nz:.6f}\n")
+        for tri in all_faces:
+            parts = []
+            for vi, vti, vni in tri:
+                if vti and vni:
+                    parts.append(f"{vi}/{vti}/{vni}")
+                elif vti:
+                    parts.append(f"{vi}/{vti}")
+                elif vni:
+                    parts.append(f"{vi}//{vni}")
+                else:
+                    parts.append(f"{vi}")
+            f.write(f"f {parts[0]} {parts[1]} {parts[2]}\n")
+
+    info = {
+        "verts": len(all_v),
+        "uvs": len(all_vt),
+        "normals": len(all_vn),
+        "tris": len(all_faces),
+        "size_dae_xyz": [round(max(xs) - min(xs), 2), round(max(ys) - min(ys), 2), round(max(zs) - min(zs), 2)],
+    }
+    log(f"Converted DAE -> OBJ: {obj_path} ({info})")
+    return info
+
+
+def import_double_doors_rusted():
+    dest = f"{DEST_ROOT}/DoubleDoorsRusted"
+    tex_dest = f"{dest}/Textures"
+    src_fbx = os.path.join(MODELS_ROOT, "double-doors-rusted", "source", "Sketchfab_2022_11_04_14_00_31.fbx")
+    staged = stage_all_textures_in_dir(
+        os.path.join(MODELS_ROOT, "double-doors-rusted", "textures"),
+        os.path.join(STAGING_ROOT, "double-doors-rusted-tex"),
+        skip_substrings=("internal_ground_ao",),
+    )
+
+    meshes = import_static_mesh_fbx_or_obj(src_fbx, dest, "SM_DoubleDoorsRusted", combine_meshes=True)
+    alb_key = next((k for k in staged if "basecolor" in k.lower()), None)
+    nrm_key = next((k for k in staged if "normal" in k.lower()), None)
+    met_key = next((k for k in staged if "metallic" in k.lower()), None)
+
+    alb = import_texture(staged[alb_key], tex_dest, "T_DoubleDoorsRusted_D", "albedo") if alb_key else None
+    nrm = import_texture(staged[nrm_key], tex_dest, "T_DoubleDoorsRusted_N", "normal") if nrm_key else None
+    met = import_texture(staged[met_key], tex_dest, "T_DoubleDoorsRusted_M", "metallic") if met_key else None
+
+    mat = build_pbr_material(
+        dest,
+        "M_DoubleDoorsRusted",
+        albedo=alb,
+        normal=nrm,
+        metallic=met,
+        albedo_tint=0.78,
+        desaturation=0.14,
+        default_roughness=0.58,
+    )
+    for m in meshes:
+        assign_materials_to_static_mesh(m, {}, mat)
+    return [measure_static_mesh(m) for m in meshes]
+
+
+def import_lab_stool():
+    dest = f"{DEST_ROOT}/LabStool"
+    tex_dest = f"{dest}/Textures"
+    src_fbx = os.path.join(MODELS_ROOT, "laboratory-stool", "source", "LabStools.fbx")
+    staged = stage_all_textures_in_dir(
+        os.path.join(MODELS_ROOT, "laboratory-stool", "textures"),
+        os.path.join(STAGING_ROOT, "laboratory-stool-tex"),
+        skip_substrings=("new_",),
+    )
+
+    meshes = import_static_mesh_fbx_or_obj(src_fbx, dest, "SM_LabStool", combine_meshes=True)
+    alb = import_texture(staged["Old_albedo.jpg"], tex_dest, "T_LabStool_D", "albedo")
+    nrm = import_texture(staged["Old_normal.png"], tex_dest, "T_LabStool_N", "normal")
+    rgh = import_texture(staged["Old_roughness.jpg"], tex_dest, "T_LabStool_R", "roughness")
+    met = import_texture(staged["Old_metallic.jpg"], tex_dest, "T_LabStool_M", "metallic")
+    ao = import_texture(staged["Old_AO.jpg"], tex_dest, "T_LabStool_AO", "ao")
+
+    mat = build_pbr_material(
+        dest,
+        "M_LabStool",
+        albedo=alb,
+        normal=nrm,
+        roughness=rgh,
+        metallic=met,
+        ao=ao,
+        albedo_tint=0.80,
+        desaturation=0.10,
+    )
+    for m in meshes:
+        assign_materials_to_static_mesh(m, {}, mat)
+    return [measure_static_mesh(m) for m in meshes]
+
+
+def import_lab_door():
+    dest = f"{DEST_ROOT}/LabDoor"
+    tex_dest = f"{dest}/Textures"
+    dae_path = os.path.join(STAGING_ROOT, "laboratory-door", "model", "model.dae")
+    obj_path = os.path.join(STAGING_ROOT, "laboratory-door", "SM_LabDoor.obj")
+
+    # Exclude outer Frame_Low so SM_LabDoor is a clean swinging door leaf (with glass, handle & hinges)
+    convert_dae_to_obj(dae_path, obj_path, exclude_node_names=("Frame_Low",))
+
+    staged = stage_all_textures_in_dir(
+        os.path.join(MODELS_ROOT, "laboratory-door", "textures"),
+        os.path.join(STAGING_ROOT, "laboratory-door-tex"),
+        skip_substrings=("opacity",),
+    )
+
+    meshes = import_static_mesh_fbx_or_obj(obj_path, dest, "SM_LabDoor", combine_meshes=True)
+    alb = import_texture(staged["lambert1_albedo.jpeg"], tex_dest, "T_LabDoor_D", "albedo")
+    nrm = import_texture(staged["lambert1_normal.png"], tex_dest, "T_LabDoor_N", "normal")
+    rgh = import_texture(staged["lambert1_roughness.jpeg"], tex_dest, "T_LabDoor_R", "roughness")
+    met = import_texture(staged["lambert1_metallic.jpeg"], tex_dest, "T_LabDoor_M", "metallic")
+    ao = import_texture(staged["lambert1_AO.jpeg"], tex_dest, "T_LabDoor_AO", "ao")
+
+    mat = build_pbr_material(
+        dest,
+        "M_LabDoor",
+        albedo=alb,
+        normal=nrm,
+        roughness=rgh,
+        metallic=met,
+        ao=ao,
+        albedo_tint=0.80,
+        desaturation=0.12,
+    )
+    for m in meshes:
+        assign_materials_to_static_mesh(m, {}, mat)
+    return [measure_static_mesh(m) for m in meshes]
+
+
 def try_import_dae_pack(pack_key: str, dest_subdir: str, dae_rel_path: str):
     """Test UE 5.9 Interchange import on a .dae file; return list of measured meshes or empty list."""
     dae_path = os.path.join(STAGING_ROOT, pack_key, dae_rel_path)
@@ -826,88 +1157,98 @@ def run_all():
     manifest = {}
 
     try:
-        # 1. black-honey-robotic-arm (.blend)
-        manifest["black-honey-robotic-arm"] = {
-            "status": "SKIPPED",
-            "reason": "Source is .blend (present_11_BACKED.blend) and Blender CLI is not installed on host.",
-            "meshes": [],
-        }
+        only_new = os.environ.get("PS_ONLY_NEW_ASSETS", "0") == "1"
 
-        # 2. cwm (.dae)
-        cwm_meshes = try_import_dae_pack("cwm", "CWM", os.path.join("model", "model.dae"))
-        if cwm_meshes:
-            manifest["cwm"] = {"status": "IMPORTED", "meshes": cwm_meshes}
-        else:
-            manifest["cwm"] = {
+        if not only_new:
+            # 1. black-honey-robotic-arm (.blend)
+            manifest["black-honey-robotic-arm"] = {
                 "status": "SKIPPED",
-                "reason": "Source is .dae (model.dae); UE 5.9 Interchange does not import Collada .dae, and neither blender nor assimp CLI is installed.",
+                "reason": "Source is .blend (present_11_BACKED.blend) and Blender CLI is not installed on host.",
                 "meshes": [],
             }
 
-        # 3. dna-lab-machine (.fbx)
-        manifest["dna-lab-machine"] = {
-            "status": "IMPORTED",
-            "meshes": import_dna_lab_machine(),
-        }
+            # 2. cwm (.dae)
+            cwm_meshes = try_import_dae_pack("cwm", "CWM", os.path.join("model", "model.dae"))
+            if cwm_meshes:
+                manifest["cwm"] = {"status": "IMPORTED", "meshes": cwm_meshes}
+            else:
+                manifest["cwm"] = {
+                    "status": "SKIPPED",
+                    "reason": "Source is .dae (model.dae); UE 5.9 Interchange does not import Collada .dae, and neither blender nor assimp CLI is installed.",
+                    "meshes": [],
+                }
 
-        # 4. ft-93-military-field-terminal (.fbx + 272MB 4K textures -> 2K)
-        manifest["ft-93-military-field-terminal"] = {
-            "status": "IMPORTED",
-            "meshes": import_ft93_terminal(),
-        }
-
-        # 5. generator (.obj + 4K textures -> 2K)
-        manifest["generator"] = {
-            "status": "IMPORTED",
-            "meshes": import_generator(),
-        }
-
-        # 6. lab-apparatus (.glb)
-        manifest["lab-apparatus"] = {
-            "status": "IMPORTED",
-            "meshes": import_lab_apparatus(),
-        }
-
-        # 7. lab-shelf-utility-cart-virus-laboratory (2 separate FBXs)
-        manifest["lab-shelf-utility-cart-virus-laboratory"] = {
-            "status": "IMPORTED",
-            "meshes": import_lab_shelf_and_utility_cart(),
-        }
-
-        # 8. lab-tube-for-pal (.fbx)
-        manifest["lab-tube-for-pal"] = {
-            "status": "IMPORTED",
-            "meshes": import_lab_tube(),
-        }
-
-        # 9. laboratory-door (.dae)
-        door_meshes = try_import_dae_pack("laboratory-door", "LaboratoryDoor", os.path.join("model", "model.dae"))
-        if door_meshes:
-            manifest["laboratory-door"] = {"status": "IMPORTED", "meshes": door_meshes}
-        else:
-            manifest["laboratory-door"] = {
-                "status": "SKIPPED",
-                "reason": "Source is .dae (model.dae); UE 5.9 Interchange does not import Collada .dae, and neither blender nor assimp CLI is installed.",
-                "meshes": [],
+            # 3. dna-lab-machine (.fbx)
+            manifest["dna-lab-machine"] = {
+                "status": "IMPORTED",
+                "meshes": import_dna_lab_machine(),
             }
 
-        # 10. plant-powered-stereo-prop-model (.fbx + 4K -> 2K; style-flagged)
-        manifest["plant-powered-stereo-prop-model"] = {
-            "status": "IMPORTED (RECOMMEND: SKIP PLACING)",
-            "reason": "Bright white plastic + neon lime-green stylized solarpunk stereo; clashes with gritty dark Jurassic horror lab.",
-            "meshes": import_plant_stereo(),
+            # 4. ft-93-military-field-terminal (.fbx + 272MB 4K textures -> 2K)
+            manifest["ft-93-military-field-terminal"] = {
+                "status": "IMPORTED",
+                "meshes": import_ft93_terminal(),
+            }
+
+            # 5. generator (.obj + 4K textures -> 2K)
+            manifest["generator"] = {
+                "status": "IMPORTED",
+                "meshes": import_generator(),
+            }
+
+            # 6. lab-apparatus (.glb)
+            manifest["lab-apparatus"] = {
+                "status": "IMPORTED",
+                "meshes": import_lab_apparatus(),
+            }
+
+            # 7. lab-shelf-utility-cart-virus-laboratory (2 separate FBXs)
+            manifest["lab-shelf-utility-cart-virus-laboratory"] = {
+                "status": "IMPORTED",
+                "meshes": import_lab_shelf_and_utility_cart(),
+            }
+
+            # 8. lab-tube-for-pal (.fbx)
+            manifest["lab-tube-for-pal"] = {
+                "status": "IMPORTED",
+                "meshes": import_lab_tube(),
+            }
+
+            # 10. plant-powered-stereo-prop-model (.fbx + 4K -> 2K; style-flagged)
+            manifest["plant-powered-stereo-prop-model"] = {
+                "status": "IMPORTED (RECOMMEND: SKIP PLACING)",
+                "reason": "Bright white plastic + neon lime-green stylized solarpunk stereo; clashes with gritty dark Jurassic horror lab.",
+                "meshes": import_plant_stereo(),
+            }
+
+            # 11. portable-generator (.fbx)
+            manifest["portable-generator"] = {
+                "status": "IMPORTED",
+                "meshes": import_portable_generator(),
+            }
+
+            # 12. simple-industrial-onoff-switch (.fbx)
+            manifest["simple-industrial-onoff-switch"] = {
+                "status": "IMPORTED",
+                "meshes": import_industrial_switch(),
+            }
+
+        # 9. laboratory-door (.dae -> pure-Python OBJ converter -> SM_LabDoor)
+        manifest["laboratory-door"] = {
+            "status": "IMPORTED",
+            "meshes": import_lab_door(),
         }
 
-        # 11. portable-generator (.fbx)
-        manifest["portable-generator"] = {
+        # 13. double-doors-rusted (.fbx + 17.5MB BaseColor PNG -> 2048px -> SM_DoubleDoorsRusted)
+        manifest["double-doors-rusted"] = {
             "status": "IMPORTED",
-            "meshes": import_portable_generator(),
+            "meshes": import_double_doors_rusted(),
         }
 
-        # 12. simple-industrial-onoff-switch (.fbx)
-        manifest["simple-industrial-onoff-switch"] = {
+        # 14. laboratory-stool (.fbx + Old_* worn PBR -> SM_LabStool)
+        manifest["laboratory-stool"] = {
             "status": "IMPORTED",
-            "meshes": import_industrial_switch(),
+            "meshes": import_lab_stool(),
         }
 
         saved = unreal.EditorAssetLibrary.save_directory(DEST_ROOT, only_if_is_dirty=False, recursive=True)

@@ -12,7 +12,10 @@ class UAISenseConfig_Hearing;
 class APSPatrolWaypoint;
 class APSRaptorCharacter;
 class APSHidingSpot;
+class APSLabDoor;
+class APSMouseDragDoor;
 class APSSlamDoor;
+class APSSlidingGlassDoor;
 
 UCLASS()
 class PRIMALSILENCE_API APSRaptorAIController : public AAIController
@@ -98,6 +101,8 @@ protected:
 		AActor*& OutBlockingGlassActor,
 		FVector& OutGlassHitLocation) const;
 	void CheckNearbyFlares();
+	void CheckAndPushNearbyDoors(float DeltaTime);
+	void UpdateAmbientHorrorCues(float DeltaTime, APSRaptorCharacter* Raptor);
 	bool CheckBlockingSlamDoor(float DeltaTime);
 	bool TickGlassBarrierReroute(APSRaptorCharacter* Raptor, AActor* Player, float DeltaTime);
 	void BeginGlassBarrierTest(APSRaptorCharacter* Raptor, AActor* Player, AActor* InGlassActor, const FVector& InGlassHitLoc);
@@ -139,9 +144,12 @@ protected:
 	float PatrolIdleRetryTimer = 0.f;
 	float PatrolStuckTimer = 0.f;
 	bool bPatrolCrouchStalking = false;
-	float PatrolCurrentSpeed = 320.f;
+	float PatrolCurrentSpeed = 165.f;
 	float PatrolTrotBurstRemaining = 0.f;
 	float PatrolNextBurstCheckTimer = 5.f;
+	float PatrolAmbientRoarTimer = 42.f;
+	float AmbientGlassBreakTimer = 32.f;
+	float DoorTraversalCheckTimer = 0.f;
 
 	TWeakObjectPtr<AActor> TrackedPlayer;
 	FVector LastKnownPlayerLocation = FVector::ZeroVector;
@@ -167,17 +175,21 @@ protected:
 	int32 LockOnStepsTaken = 0;
 	FVector LockOnPlayerAnchorPos = FVector::ZeroVector;
 
-	// StalkAmbush state tracking
+	// StalkAmbush / Bent-Down Silent Camp state tracking
 	FVector AmbushLocation = FVector::ZeroVector;
 	bool bReachedAmbushSpot = false;
+	bool bIsBentDownCamping = false;
+	bool bPendingBentDownCamp = false;
 	float AmbushCampDuration = 13.5f;
 	float AmbushCampElapsed = 0.f;
+	float AmbushLostSightTimer = 0.f;
 
 	// Search state tracking
 	TArray<FVector> SearchSweepPoints;
 	int32 CurrentSearchPointIdx = 0;
 	float SearchPointPauseTimer = 0.f;
 	bool bCheckingHidingSpot = false;
+	bool bSearchStandingUpScan = false;
 
 	// Chase state tracking
 	float ChaseTelegraphTimer = 0.f;
@@ -202,8 +214,8 @@ protected:
 	FVector GlassImpactPoint = FVector::ZeroVector;
 	FVector RememberedFlankLocation = FVector::ZeroVector;
 	float GlassTestTimer = 0.f;
-	float GlassTestDuration = 1.75f;
-	float GlassStrikeFeedbackTimer = 0.f;
+	float GlassTestDuration = 1.45f;
+	bool bGlassDisappointedShakeTriggered = false;
 	float GlassRerouteElapsed = 0.f;
 	float GlassRerouteRepathTimer = 0.f;
 	float GlassBarrierCooldownTimer = 0.f;
@@ -236,13 +248,22 @@ protected:
 	float SensitiveBehindHearingRange = 1000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float BrokenGlassHearingRange = 1500.f;
+	float LoudNoiseHearingRange = 2000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SneakAttackMinRange = 600.f;
+	float CrouchSilentLoudnessThreshold = 0.22f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SneakAttackMaxRange = 1800.f;
+	float ImmediateChaseRange = 700.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float AmbushMaxRange = 2400.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SneakAttackMinRange = 700.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SneakAttackMaxRange = 2400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float SneakAttackSpeed = 290.f;
@@ -254,7 +275,13 @@ protected:
 	float SneakCaughtLookingRange = 550.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PlayerViewHalfConeDeg = 40.f;
+	float PlayerViewHalfConeDeg = 42.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float DoorPushCheckRadius = 240.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float DoorPushCheckInterval = 0.2f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float Zone1GraceDuration = 15.f;
@@ -263,10 +290,10 @@ protected:
 	float Zone1MaxX = 1800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float HearingMaxRange = 4500.f;
+	float HearingMaxRange = 2000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float NearbyDoorHearingRange = 1200.f;
+	float NearbyDoorHearingRange = 2000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float LockOnDoorEscalateRange = 900.f;
@@ -308,10 +335,10 @@ protected:
 	float PatrolPauseChance = 0.40f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolMinSpeed = 260.f;
+	float PatrolMinSpeed = 150.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolMaxSpeed = 410.f;
+	float PatrolMaxSpeed = 320.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolCrouchStalkChance = 0.25f;

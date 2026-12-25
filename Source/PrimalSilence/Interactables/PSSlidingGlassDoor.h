@@ -32,6 +32,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Door")
 	void SetDoorOpen(bool bNewOpen, bool bImmediate = false);
 
+	UFUNCTION(BlueprintCallable, Category = "Door")
+	void PushOpenByRaptor(AActor* RaptorActor);
+
 	UFUNCTION(BlueprintPure, Category = "Door")
 	bool IsDoorOpen() const { return bIsOpen; }
 

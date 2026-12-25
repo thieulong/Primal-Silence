@@ -28,6 +28,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "SlamDoor")
 	void ForceOpen();
 
+	UFUNCTION(BlueprintCallable, Category = "SlamDoor")
+	void PushOpenByRaptor(AActor* RaptorActor);
+
 	UFUNCTION(BlueprintPure, Category = "SlamDoor")
 	bool IsBlockingRaptor() const { return bIsSlammedClosed; }
 
@@ -106,4 +109,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> BackPanelMaterial;
+
+	bool bUsingCustomDoorMesh = false;
 };
