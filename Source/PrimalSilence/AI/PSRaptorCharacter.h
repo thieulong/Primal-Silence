@@ -30,12 +30,45 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
 	void TriggerFlareFlinch(FVector FlareLocation);
 
-	/** Enables/disables low quadrupedal crouch-stalking posture (used during Patrol/Investigate segments). */
+	/** Enables/disables low quadrupedal crouch-stalking posture (aliases SetQuadrupedStance). */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Movement")
 	void SetCrouchStalking(bool bInCrouchStalking);
 
+	/** Explicitly toggles quadrupedal (4-leg) vs bipedal (2-leg) posture during non-Chase states. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Movement")
+	void SetQuadrupedStance(bool bEnableQuadruped);
+
 	UFUNCTION(BlueprintPure, Category = "Raptor|Movement")
 	bool IsCrouchStalking() const { return bIsCrouchStalking; }
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|Movement")
+	bool IsQuadrupedStance() const { return CurrentCrouchStalkAlpha > 0.5f; }
+
+	/** Plays distance-aware spot vocalization (growl <= 1200 cm, rumble > 1200 cm). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
+	void PlaySpotVocal(float Distance);
+
+	/** Triggers SneakAttack ambush hiss + jaw burst when bursting out of stealth. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
+	void TriggerSneakAmbushHiss();
+
+	/** Triggers a smooth ~1.4s horizontal left-right-left disappointed head shake when losing the player or finishing a search. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void TriggerDisappointedHeadShake();
+
+	/** Enables/disables Showcase Gym control mode (suppresses capture/AI ambient vocals, optionally walks in place). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Showcase")
+	void SetShowcaseMode(bool bEnabled, bool bWalkInPlace = false);
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|Showcase")
+	bool IsShowcaseMode() const { return bShowcaseMode; }
+
+	/** Triggers one of the 12 Dinosaur Showcase Gym actions (0..11). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Showcase")
+	void TriggerShowcaseAction(int32 ActionIndex);
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|Showcase")
+	int32 GetActiveShowcaseAction() const { return ActiveShowcaseAction; }
 
 	UFUNCTION(BlueprintPure, Category = "Raptor|State")
 	EPSRaptorState GetCurrentState() const;
@@ -68,13 +101,21 @@ public:
 	/** Plays visual/audio thud feedback when ramming a slammed door. */
 	void PlayDoorRamFeedback();
 
-	/** Applies an immediate in-memory mid-stride skeletal pose for editor/verification inspection. */
+	/** Applies an immediate in-memory heavy 2-legged sprint pose for editor/verification inspection. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewStridePose(float GaitPhase = 0.35f, bool bOpenJaw = true);
 
-	/** Capture distance threshold during Chase. */
+	/** Applies an immediate in-memory 4-legged bent-down stalker pose with upward-looking head for verification inspection. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void ApplyPreviewQuadrupedPose(float GaitPhase = 0.25f);
+
+	/** Capture distance threshold during Chase/SneakAttack. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
-	float CaptureRadius = 140.f;
+	float CaptureRadius = 160.f;
+
+	/** Default to 4-legged posture (~75-80%) when not chasing. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Raptor|Movement")
+	bool bPreferQuadruped = true;
 
 	/** Movement speeds (cm/s) per state. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
@@ -88,6 +129,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
 	float StalkAmbushSpeed = 380.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
+	float SneakAttackSpeed = 310.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
 	float ChaseSpeed = 675.f;
@@ -120,9 +164,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float DoorRamShakeRadius = 1200.f;
 
-	/** Uniform scale applied to the imported Indoraptor skeletal mesh (2.18 -> ~2.78m tall, clears 315-320cm doorways). */
+	/** Maximum distance (cm) at which heavy raptor footsteps trigger subtle player camera shake. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
+	float FootstepShakeRadius = 1200.f;
+
+	/** Uniform scale applied to the imported Indoraptor skeletal mesh (2.83 -> ~3.55-3.60m tall heavy presence). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 2.18f;
+	float IndoraptorMeshScale = 2.83f;
 
 protected:
 	struct FPSRaptorBonePoseParams
@@ -130,9 +178,10 @@ protected:
 		float GaitPhaseRad = 0.f;
 		float StrideWeight = 0.f;
 		float TurnBankDeg = 0.f;
-		float TailAmpDeg = 8.f;
+		float TailAmpDeg = 3.5f;
 		float TailWavePhaseRad = 0.f;
 		float TailPitchBiasDeg = 0.f;
+		float TailTipWiggleWeight = 0.f;
 		float SpinePitchDeg = 0.f;
 		float SpineYawDeg = 0.f;
 		float NeckPitchDeg = 0.f;
@@ -141,10 +190,6 @@ protected:
 		float HeadRollDeg = 0.f;
 		float JawOpenDeg = 4.f;
 		float ArmSprintPumpAlpha = 0.f;
-		float RightArmGrabAlpha = 0.f;
-		float LeftArmGrabAlpha = 0.f;
-		float RightFingerSplayAlpha = 0.25f;
-		float LeftFingerSplayAlpha = 0.25f;
 		float ArmOrganicPhase = 0.f;
 		float CrouchStalkAlpha = 0.f;
 
@@ -190,6 +235,7 @@ protected:
 	void SetupIndoraptorMesh();
 	void EnsureSkeletonCache();
 	float ComputeGroundZ() const;
+	float ComputeForwardWallPullback() const;
 	void ResetFootTargets(float GroundZ);
 	void BuildProxyGeometry();
 	void HideProxyGeometry();
@@ -320,14 +366,28 @@ protected:
 	bool bHasPrevActorYaw = false;
 	float SmoothedYawRate = 0.f;
 
-	// Organic Patrol head wandering & posture shifts
+	// Organic Patrol head wandering & posture shifts (default ~75-80% quadruped, ~20-25% upright bipedal burst)
 	float PatrolLookTimer = 1.5f;
 	float PatrolLookTargetYaw = 0.f;
 	float PatrolLookTargetPitch = 0.f;
 	float PatrolLookTargetRoll = 0.f;
-	float PatrolPostureTimer = 7.0f;
-	int32 PatrolPostureMode = 0; // 0 = Normal Prowl, 1 = Low Stalking Crouch, 2 = Upright Bipedal Scan/Sniff
+	float PatrolPostureTimer = 8.0f;
+	int32 PatrolPostureMode = 1; // 1 = Quadruped Prowl (default), 2 = Upright Bipedal Scan/Walk burst
 	float SuspiciousTiltSign = 1.f;
+
+	// Smooth horizontal disappointed head shake (~1.4s when losing player or finishing search)
+	float DisappointedShakeTimer = 0.f;
+	float DisappointedShakeDuration = 1.4f;
+
+	// Forward wall-clip pullback (up to -85 cm so snout/neck/torso never clip walls or closed doors)
+	float CurrentWallPullbackX = 0.f;
+
+	// Showcase Gym mode state
+	bool bShowcaseMode = false;
+	bool bShowcaseWalkInPlace = false;
+	int32 ActiveShowcaseAction = 1;
+	float ShowcaseActionElapsed = 0.f;
+	bool bShowcaseSneakHissTriggered = false;
 
 	// Intermittent ambient/chase vocalizations & jaw-roar burst envelope
 	float AmbientVocalTimer = 6.5f;
@@ -336,11 +396,6 @@ protected:
 	float JawRoarBurstTimer = 0.f;
 	float JawRoarBurstDuration = 1.15f;
 
-	// Intermittent chase lunge-grab bursts (randomized 0.8-1.5s every 2-4s)
-	float GrabBurstCooldownTimer = 2.5f;
-	float GrabBurstRemainingTime = 0.f;
-	bool bGrabRightArm = false;
-	bool bGrabLeftArm = false;
 	float ArmOrganicTime = 0.f;
 
 	float CurrentBodyPitch = 0.f;
@@ -353,10 +408,6 @@ protected:
 	float CurrentJawOpen = 3.f;
 	float CurrentStrideWeight = 0.f;
 	float CurrentArmSprintPumpAlpha = 0.f;
-	float CurrentRightArmGrabAlpha = 0.f;
-	float CurrentLeftArmGrabAlpha = 0.f;
-	float CurrentRightFingerSplay = 0.25f;
-	float CurrentLeftFingerSplay = 0.25f;
 	float CurrentTailPitchBias = 0.f;
 	float TailWaveTime = 0.f;
 };

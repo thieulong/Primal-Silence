@@ -152,6 +152,10 @@ UAudioComponent* UPSAudioHelper::SpawnAttachedLoop(
 	return AudioComp;
 }
 
+// -----------------------------------------------------------------------------
+// Raptor Audio Helpers
+// -----------------------------------------------------------------------------
+
 const TCHAR* UPSAudioHelper::GetRaptorRumbleLoopPath()
 {
 	return PSAudioPaths::Raptor_Rumble_Loop;
@@ -170,23 +174,24 @@ void UPSAudioHelper::PlayRandomRaptorFootstep(
 		? PickNonRepeatingPath(PSAudioPaths::Raptor_Running, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Running), LastRunIndex)
 		: PickNonRepeatingPath(PSAudioPaths::Raptor_Footsteps, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Footsteps), LastWalkIndex);
 
+	// Running footsteps pitch up cleanly (1.18-1.28) to match fast sprinting cadence
 	const float Pitch = bIsRunning
-		? FMath::FRandRange(0.94f, 1.07f)
+		? FMath::FRandRange(1.18f, 1.28f)
 		: FMath::FRandRange(0.92f, 1.05f);
 
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
 }
 
-void UPSAudioHelper::PlayRandomRaptorAmbientVocal(
+void UPSAudioHelper::PlayRandomRaptorPatrolVocal(
 	UObject* WorldContext,
 	const FVector& Location,
 	float VolumeMultiplier)
 {
-	static int32 LastAmbientIndex = INDEX_NONE;
+	static int32 LastPatrolIndex = INDEX_NONE;
 	const TCHAR* Path = PickNonRepeatingPath(
-		PSAudioPaths::Raptor_AmbientVocals,
-		UE_ARRAY_COUNT(PSAudioPaths::Raptor_AmbientVocals),
-		LastAmbientIndex);
+		PSAudioPaths::Raptor_PatrolVocals,
+		UE_ARRAY_COUNT(PSAudioPaths::Raptor_PatrolVocals),
+		LastPatrolIndex);
 
 	const float Pitch = FMath::FRandRange(0.95f, 1.05f);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
@@ -207,64 +212,224 @@ void UPSAudioHelper::PlayRandomRaptorChaseVocal(
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
 }
 
-void UPSAudioHelper::PlayRandomPlayerWalk(
+void UPSAudioHelper::PlayRaptorSpotVocal(
+	UObject* WorldContext,
+	const FVector& Location,
+	float DistToPlayerCm,
+	float VolumeMultiplier)
+{
+	const TCHAR* Path = (DistToPlayerCm <= 1200.0f)
+		? PSAudioPaths::Raptor_Growl
+		: PSAudioPaths::Raptor_Rumble;
+
+	const float Pitch = FMath::FRandRange(0.96f, 1.04f);
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
+}
+
+void UPSAudioHelper::PlayRandomRaptorSearchVocal(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier)
+{
+	static int32 LastSearchIndex = INDEX_NONE;
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Raptor_SearchVocals,
+		UE_ARRAY_COUNT(PSAudioPaths::Raptor_SearchVocals),
+		LastSearchIndex);
+
+	const float Pitch = FMath::FRandRange(0.95f, 1.05f);
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
+}
+
+void UPSAudioHelper::PlayRaptorAttackHiss(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier)
+{
+	const float Pitch = FMath::FRandRange(0.97f, 1.04f);
+	PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Hiss, Location, VolumeMultiplier, Pitch);
+}
+
+int32 UPSAudioHelper::GetRaptorAudioCueCount()
+{
+	return 10;
+}
+
+void UPSAudioHelper::PlayRaptorAudioCueByIndex(
+	UObject* WorldContext,
+	const FVector& Location,
+	int32 CueIndex,
+	FString& OutCueName)
+{
+	const int32 Count = GetRaptorAudioCueCount();
+	const int32 NormalizedIndex = ((CueIndex % Count) + Count) % Count;
+
+	switch (NormalizedIndex)
+	{
+	case 0:
+		OutCueName = TEXT("Raptor Footstep (Walk)");
+		PlayRandomRaptorFootstep(WorldContext, Location, false, 1.5f);
+		break;
+	case 1:
+		OutCueName = TEXT("Raptor Footstep (Run 1.18-1.28x Pitch)");
+		PlayRandomRaptorFootstep(WorldContext, Location, true, 1.5f);
+		break;
+	case 2:
+		OutCueName = TEXT("Raptor Rumble (Patrol / Distant Spot)");
+		PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Rumble, Location, 1.05f, 1.0f);
+		break;
+	case 3:
+		OutCueName = TEXT("Raptor Soft Growl (Patrol / Search)");
+		PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Soft_Growl, Location, 1.05f, 1.0f);
+		break;
+	case 4:
+		OutCueName = TEXT("Raptor Growl (Close Spot / Search)");
+		PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Growl, Location, 1.10f, 1.0f);
+		break;
+	case 5:
+		OutCueName = TEXT("Raptor Groan");
+		PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Groan, Location, 1.05f, 1.0f);
+		break;
+	case 6:
+		OutCueName = TEXT("Raptor Squeal");
+		PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Squeal, Location, 1.05f, 1.0f);
+		break;
+	case 7:
+		OutCueName = TEXT("Raptor Scream (Chase)");
+		PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Scream, Location, 1.15f, 1.0f);
+		break;
+	case 8:
+		OutCueName = TEXT("Raptor Screech (Chase)");
+		PlaySpatialSound(WorldContext, PSAudioPaths::Raptor_Screech, Location, 1.15f, 1.0f);
+		break;
+	case 9:
+	default:
+		OutCueName = TEXT("Raptor Attack Hiss (Sneak Ambush)");
+		PlayRaptorAttackHiss(WorldContext, Location, 1.25f);
+		break;
+	}
+}
+
+void UPSAudioHelper::PlayRandomRaptorAmbientVocal(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier)
+{
+	PlayRandomRaptorPatrolVocal(WorldContext, Location, VolumeMultiplier);
+}
+
+// -----------------------------------------------------------------------------
+// Player Surface-Aware Footstep Helpers
+// -----------------------------------------------------------------------------
+
+void UPSAudioHelper::PlayRandomPlayerWalkConcrete(
 	UObject* WorldContext,
 	const FVector& Location,
 	float VolumeMultiplier,
 	float PitchMultiplier)
 {
-	static int32 LastWalkIndex = INDEX_NONE;
+	static int32 LastIndex = INDEX_NONE;
 	const TCHAR* Path = PickNonRepeatingPath(
-		PSAudioPaths::Player_WalkLab,
-		UE_ARRAY_COUNT(PSAudioPaths::Player_WalkLab),
-		LastWalkIndex);
-
+		PSAudioPaths::Player_WalkConcrete,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_WalkConcrete),
+		LastIndex);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
 }
 
-void UPSAudioHelper::PlayRandomPlayerRun(
+void UPSAudioHelper::PlayRandomPlayerWalkHall(
 	UObject* WorldContext,
 	const FVector& Location,
 	float VolumeMultiplier,
 	float PitchMultiplier)
 {
-	static int32 LastRunIndex = INDEX_NONE;
+	static int32 LastIndex = INDEX_NONE;
 	const TCHAR* Path = PickNonRepeatingPath(
-		PSAudioPaths::Player_RunLab,
-		UE_ARRAY_COUNT(PSAudioPaths::Player_RunLab),
-		LastRunIndex);
-
+		PSAudioPaths::Player_WalkHall,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_WalkHall),
+		LastIndex);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
 }
 
-void UPSAudioHelper::PlayRandomPlayerWaterStep(
+void UPSAudioHelper::PlayRandomPlayerWalkGlass(
 	UObject* WorldContext,
 	const FVector& Location,
-	bool bIsRunning,
 	float VolumeMultiplier,
 	float PitchMultiplier)
 {
-	static int32 LastWaterWalkIndex = INDEX_NONE;
-	static int32 LastWaterRunIndex = INDEX_NONE;
-
-	const TCHAR* Path = bIsRunning
-		? PickNonRepeatingPath(PSAudioPaths::Player_WaterRun, UE_ARRAY_COUNT(PSAudioPaths::Player_WaterRun), LastWaterRunIndex)
-		: PickNonRepeatingPath(PSAudioPaths::Player_WaterWalk, UE_ARRAY_COUNT(PSAudioPaths::Player_WaterWalk), LastWaterWalkIndex);
-
+	static int32 LastIndex = INDEX_NONE;
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Player_WalkGlass,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_WalkGlass),
+		LastIndex);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
 }
 
-void UPSAudioHelper::PlayRandomPlayerMetalCrawl(
+void UPSAudioHelper::PlayRandomPlayerWalkWater(
 	UObject* WorldContext,
 	const FVector& Location,
 	float VolumeMultiplier,
 	float PitchMultiplier)
 {
-	static int32 LastMetalIndex = INDEX_NONE;
+	static int32 LastIndex = INDEX_NONE;
 	const TCHAR* Path = PickNonRepeatingPath(
-		PSAudioPaths::Player_MetalCrawl,
-		UE_ARRAY_COUNT(PSAudioPaths::Player_MetalCrawl),
-		LastMetalIndex);
+		PSAudioPaths::Player_WalkWater,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_WalkWater),
+		LastIndex);
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
 
+void UPSAudioHelper::PlayRandomPlayerMetalVent(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	static int32 LastIndex = INDEX_NONE;
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Player_MetalVent,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_MetalVent),
+		LastIndex);
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayRandomPlayerRunConcrete(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	static int32 LastIndex = INDEX_NONE;
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Player_RunConcrete,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_RunConcrete),
+		LastIndex);
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayRandomPlayerRunAsphalt(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	static int32 LastIndex = INDEX_NONE;
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Player_RunAsphalt,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_RunAsphalt),
+		LastIndex);
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayRandomPlayerRunWater(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	static int32 LastIndex = INDEX_NONE;
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Player_RunWater,
+		UE_ARRAY_COUNT(PSAudioPaths::Player_RunWater),
+		LastIndex);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
 }

@@ -1,19 +1,22 @@
 """
-Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 8).
+Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 10).
 
-Captures 9 inspection views of /Game/Maps/L_SectorB_Greybox into docs/screenshots/:
-  1. 01_Map_TopDown.png            - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
-  2. 02_Zone1_Airlock.png          - First-person view from PlayerStart toward intake shutter & neutral glass viewport
-  3. 03_Zone2_SpecimenHub.png      - Dark moody Cryo-Specimen Observation Hub (cracked tubes, locked 0.35 EV, Flare Box #1)
+Captures inspection views of /Game/Maps/L_SectorB_Greybox and /Game/Maps/L_DinoGym_Showcase into docs/screenshots/:
+  1. 01_Map_TopDown.png             - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
+  2. 02_Zone1_Airlock.png           - First-person view from PlayerStart toward intake shutter & neutral glass viewport
+  3. 03_Zone2_SpecimenHub.png       - Dark moody Cryo-Specimen Observation Hub (cracked tubes, locked 0.35 EV, Flare Box #1)
   4. 04_Zone3_Genetics_Breakers.png - Zone 3 wrecked server aisles, active Breaker Terminal, crawlspace entrance
-  5. 05_Zone4_Extraction.png       - Extraction Bulkhead bay (reinforced ribs, cover crates, red beacons)
-  6. 06_Raptor_Closeup.png         - Well-lit close-up of the Indoraptor (vivid original skin, golden flank stripes, crisp scales)
-  7. 07_Fixture_Glass_Detail.png   - Close-up of suspended CeilingFluorescent fixture + neutral reflective glass window
-  8. 08_Indoraptor_MidStride.png   - Side-three-quarter mid-stride pose via ApplyPreviewStridePose(0.35, True) (2-bone IK, grounded foot, splayed claws)
-  9. 09_Lab_Doors_Glass_Decals.png - Zone 2 North Lab sliding glass door, broken glass trap shards, and oxidized blood/claw storytelling decals
+  5. 05_Zone4_Extraction.png        - Extraction Bulkhead bay (reinforced ribs, cover crates, red beacons)
+  6. 06_Raptor_Closeup.png          - Well-lit close-up of the +30% Indoraptor
+  7. 07_Fixture_Glass_Detail.png    - Close-up of suspended CeilingFluorescent fixture + neutral reflective glass window
+  8. 08_Indoraptor_MidStride.png    - Heavy 2-legged sprint mid-stride pose via ApplyPreviewStridePose(0.35, True) (natural arms, zero wall clipping)
+  9. 09_Lab_Doors_Glass_Decals.png  - Zone 2 North Lab sliding glass door, broken glass trap shards, and blood/claw decals
+ 10. 10_DinoGym_Overview.png        - L_DinoGym_Showcase showing +30% Indoraptor beside 1m/2m/3m/4m scale wall & glass-door test corner
+ 11. 11_DinoGym_Quadruped_Stalk.png - L_DinoGym_Showcase ApplyPreviewQuadrupedPose(0.25) 4-legged bent-down stalker with upward-looking head
+ 12. 12_SectorB_ElevatedVent.png    - Sector B Crawlspace #3 elevated jump-and-crawl vent at Z=155cm with climbable stepped crates
 
-IMPORTANT: This script NEVER saves L_SectorB_Greybox.umap. All temporary visibility
-toggles (CeilingMesh, fog), temporary fill lights, and preview stride pose exist strictly in memory.
+IMPORTANT: This script NEVER saves L_SectorB_Greybox.umap or L_DinoGym_Showcase.umap. All temporary visibility
+toggles (CeilingMesh, fog), temporary fill lights, and preview poses exist strictly in memory.
 
 Usage:
   UnrealEditor-Cmd PrimalSilence.uproject -ExecutePythonScript=Scripts/capture_inspection_views.py
@@ -27,6 +30,7 @@ import unreal
 
 
 MAP_PATH = "/Game/Maps/L_SectorB_Greybox"
+GYM_MAP_PATH = "/Game/Maps/L_DinoGym_Showcase"
 PROJECT_DIR = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 OUTPUT_DIR = os.path.join(PROJECT_DIR, "docs", "screenshots")
 CAPTURE_WIDTH = 1600
@@ -530,29 +534,29 @@ def main():
         # -----------------------------------------------------------------
         # 8. 08_Indoraptor_MidStride.png
         #    Apply ApplyPreviewStridePose(0.35, True) in-memory ONLY so we
-        #    capture real per-bone leg lift, knee bend, tail wave, open jaw,
-        #    zero mouth light, and crisp reptilian scale detail.
+        #    capture heavy 2-legged sprint with natural arms, grounded foot,
+        #    open jaw, and zero wall clipping on the +30% Indoraptor.
         # -----------------------------------------------------------------
         if raptor:
             raptor.call_method("ApplyPreviewStridePose", (0.35, True))
             unreal.log("[Screenshots] Applied in-memory ApplyPreviewStridePose(0.35, True) on Indoraptor.")
 
-        stride_cam_loc = r_loc + (r_fwd * 350.0) + (r_right * 460.0) + unreal.Vector(0.0, 0.0, 42.0)
-        stride_look_target = r_loc + (r_fwd * 25.0) + unreal.Vector(0.0, 0.0, 32.0)
+        stride_cam_loc = r_loc + (r_fwd * 400.0) + (r_right * 540.0) + unreal.Vector(0.0, 0.0, 55.0)
+        stride_look_target = r_loc + (r_fwd * 25.0) + unreal.Vector(0.0, 0.0, 35.0)
 
         stride_fill = spawn_temp_point_light(
             world,
-            r_loc + (r_fwd * 240.0) + (r_right * 260.0) + unreal.Vector(0.0, 0.0, 190.0),
-            intensity=1.8,
-            radius=900.0,
+            r_loc + (r_fwd * 260.0) + (r_right * 300.0) + unreal.Vector(0.0, 0.0, 220.0),
+            intensity=2.0,
+            radius=1050.0,
             color=(0.90, 0.92, 0.96),
             cast_shadows=False,
         )
         stride_rim = spawn_temp_point_light(
             world,
-            r_loc - (r_fwd * 220.0) - (r_right * 140.0) + unreal.Vector(0.0, 0.0, 210.0),
-            intensity=3.0,
-            radius=750.0,
+            r_loc - (r_fwd * 240.0) - (r_right * 160.0) + unreal.Vector(0.0, 0.0, 240.0),
+            intensity=3.2,
+            radius=850.0,
             color=(0.95, 0.24, 0.16),
             cast_shadows=False,
         )
@@ -564,7 +568,7 @@ def main():
                 "08_Indoraptor_MidStride.png",
                 stride_cam_loc,
                 look_at_rotator(stride_cam_loc, stride_look_target),
-                fov=60.0,
+                fov=64.0,
                 exposure_bias=0.0,
                 min_brightness=0.35,
                 max_brightness=0.35,
@@ -610,12 +614,108 @@ def main():
         finally:
             lab_fill.destroy_actor()
 
+        # -----------------------------------------------------------------
+        # 12. 12_SectorB_ElevatedVent.png
+        #     Sector B Crawlspace #3 elevated jump-and-crawl vent at Z=155cm
+        #     connecting Zone 2 North Side Lab <-> Zone 3 Server Wing, with
+        #     climbable stepped crates (76cm + 148cm) leading directly in.
+        # -----------------------------------------------------------------
+        vent_cam_loc = unreal.Vector(4340.0, 1720.0, 195.0)
+        vent_cam_target = unreal.Vector(4850.0, 1440.0, 185.0)
+        vent_fill = spawn_temp_point_light(
+            world,
+            unreal.Vector(4520.0, 1600.0, 210.0),
+            intensity=1.4,
+            radius=900.0,
+            color=(0.94, 0.96, 1.0),
+            cast_shadows=False,
+        )
+        try:
+            capture_view(
+                world,
+                capture_actor,
+                render_target,
+                "12_SectorB_ElevatedVent.png",
+                vent_cam_loc,
+                look_at_rotator(vent_cam_loc, vent_cam_target),
+                fov=80.0,
+                exposure_bias=2.6,
+                min_brightness=0.35,
+                max_brightness=0.35,
+                warmup_frames=5,
+            )
+        finally:
+            vent_fill.destroy_actor()
+
     finally:
         for actor in temp_actors:
             if actor and unreal.SystemLibrary.is_valid(actor):
                 actor.destroy_actor()
 
-    unreal.log("[Screenshots] Capture complete. Map was NOT saved.")
+    # =====================================================================
+    # PART 2: L_DinoGym_Showcase (10_DinoGym_Overview & 11_DinoGym_Quadruped_Stalk)
+    # =====================================================================
+    if unreal.EditorAssetLibrary.does_asset_exist(GYM_MAP_PATH):
+        unreal.log(f"[Screenshots] Loading map: {GYM_MAP_PATH}")
+        unreal.EditorLoadingAndSavingUtils.load_map(GYM_MAP_PATH)
+        gym_world = get_editor_world()
+        if gym_world:
+            gym_capture = actor_sub.spawn_actor_from_class(
+                unreal.SceneCapture2D,
+                unreal.Vector(0.0, 0.0, 200.0),
+                unreal.Rotator(0.0, 0.0, 0.0),
+            )
+            gym_rt = unreal.RenderingLibrary.create_render_target2d(
+                gym_world,
+                CAPTURE_WIDTH,
+                CAPTURE_HEIGHT,
+                unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB,
+            )
+            gym_raptor = find_raptor_actor(gym_world)
+            try:
+                # 10. 10_DinoGym_Overview.png
+                gym_ov_loc = unreal.Vector(-680.0, -340.0, 210.0)
+                gym_ov_target = unreal.Vector(80.0, 140.0, 165.0)
+                capture_view(
+                    gym_world,
+                    gym_capture,
+                    gym_rt,
+                    "10_DinoGym_Overview.png",
+                    gym_ov_loc,
+                    look_at_rotator(gym_ov_loc, gym_ov_target),
+                    fov=76.0,
+                    exposure_bias=1.6,
+                    min_brightness=0.35,
+                    max_brightness=0.35,
+                    warmup_frames=5,
+                )
+
+                # 11. 11_DinoGym_Quadruped_Stalk.png
+                if gym_raptor:
+                    gym_raptor.call_method("ApplyPreviewQuadrupedPose", (0.25,))
+                    unreal.log("[Screenshots] Applied in-memory ApplyPreviewQuadrupedPose(0.25) on Gym Indoraptor.")
+                quad_loc = unreal.Vector(-580.0, -320.0, 140.0)
+                quad_target = unreal.Vector(-40.0, 0.0, 105.0)
+                capture_view(
+                    gym_world,
+                    gym_capture,
+                    gym_rt,
+                    "11_DinoGym_Quadruped_Stalk.png",
+                    quad_loc,
+                    look_at_rotator(quad_loc, quad_target),
+                    fov=66.0,
+                    exposure_bias=1.6,
+                    min_brightness=0.35,
+                    max_brightness=0.35,
+                    warmup_frames=5,
+                )
+            finally:
+                if gym_capture and unreal.SystemLibrary.is_valid(gym_capture):
+                    gym_capture.destroy_actor()
+    else:
+        unreal.log_warning(f"[Screenshots] Gym map not found at {GYM_MAP_PATH}; skipping 10 & 11.")
+
+    unreal.log("[Screenshots] Capture complete. Neither map was saved.")
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ class UStaticMeshComponent;
 /**
  * Type 3 Lab Door: Standard Hinged Industrial Lab Door.
  * - Smooth [E] toggle (SupportsMouseDrag() == false)
- * - Hinged pivot smoothly swings 92 degrees open/closed (318 cm clear height)
+ * - Hinged pivot smoothly swings 92 degrees open/closed (385 cm clear height)
  * - RustedMetal industrial door leaf with eye-level smoked glass vision slit
  * - Emits a small localized creak (0.55 volume + AI hearing event 0.35 loudness / 750 cm range)
  */

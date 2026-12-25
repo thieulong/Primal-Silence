@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerStart.h"
 #include "Interactables/PSHidingSpot.h"
 #include "Interactables/PSSlamDoor.h"
+#include "Interactables/PSSlidingGlassDoor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
@@ -29,9 +30,9 @@ APSRaptorAIController::APSRaptorAIController()
 	SetPerceptionComponent(*RaptorPerception);
 
 	SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(TEXT("SightConfig"));
-	SightConfig->SightRadius = SightMaxRange;
-	SightConfig->LoseSightRadius = SightMaxRange + 400.f;
-	SightConfig->PeripheralVisionAngleDegrees = SightHalfAngleDeg;
+	SightConfig->SightRadius = 3800.f;
+	SightConfig->LoseSightRadius = 4200.f;
+	SightConfig->PeripheralVisionAngleDegrees = 110.f;
 	SightConfig->SetMaxAge(5.f);
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;
@@ -50,6 +51,19 @@ APSRaptorAIController::APSRaptorAIController()
 	RaptorPerception->OnTargetPerceptionUpdated.AddDynamic(this, &APSRaptorAIController::HandleTargetPerceptionUpdated);
 }
 
+void APSRaptorAIController::SetShowcasePaused(bool bPaused)
+{
+	bShowcasePaused = bPaused;
+	if (bShowcasePaused)
+	{
+		StopMovement();
+		bCurrentlySeesPlayer = false;
+		ChaseTelegraphTimer = 0.f;
+		bSkipNextChaseTelegraph = false;
+		ResetGlassBarrierState();
+	}
+}
+
 void APSRaptorAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
@@ -57,6 +71,7 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	RunElapsedTime = 0.f;
 	bZone1GraceBroken = false;
 	ChaseTelegraphTimer = 0.f;
+	bSkipNextChaseTelegraph = false;
 	ChaseRepathTimer = 0.f;
 	bChaseMoveFailed = false;
 	bHasAppliedRandomSafeSpawn = false;
@@ -67,10 +82,18 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	bPatrolCrouchStalking = false;
 	CurrentWaypointIndex = INDEX_NONE;
 	RecentWaypointIndices.Reset();
+	SneakRepathTimer = 0.f;
+	SneakLostSightTimer = 0.f;
+	BehindMovementCheckTimer = 0.f;
+	GlassBarrierCooldownTimer = 0.f;
+	ResetGlassBarrierState();
 
 	CachePatrolWaypoints();
-	RelocateToRandomSafeSpawn();
-	TransitionToState(EPSRaptorState::Patrol);
+	if (!bShowcasePaused)
+	{
+		RelocateToRandomSafeSpawn();
+		TransitionToState(EPSRaptorState::Patrol);
+	}
 }
 
 bool APSRaptorAIController::IsZone1AntiCampActive() const
@@ -449,6 +472,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 	if (NewState != EPSRaptorState::Chase)
 	{
 		ChaseTelegraphTimer = 0.f;
+		ResetGlassBarrierState();
 	}
 
 	if (NewState != EPSRaptorState::Patrol)
@@ -468,9 +492,17 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 			Raptor->SetTargetHeadScanYaw(0.f);
 			Raptor->SetTargetHeadTilt(0.f);
 		}
-		if (NewState != EPSRaptorState::Patrol && NewState != EPSRaptorState::Investigate)
+		if (NewState != EPSRaptorState::Patrol && NewState != EPSRaptorState::Investigate && NewState != EPSRaptorState::SneakAttack)
 		{
 			Raptor->SetCrouchStalking(false);
+		}
+		if (NewState == EPSRaptorState::Chase)
+		{
+			Raptor->SetQuadrupedStance(false);
+		}
+		else if (NewState == EPSRaptorState::SneakAttack)
+		{
+			Raptor->SetQuadrupedStance(true);
 		}
 		Raptor->OnAIStateChanged(OldState, NewState);
 	}
@@ -570,6 +602,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		ActiveBlockingDoor.Reset();
 		if (Raptor)
 		{
+			Raptor->SetQuadrupedStance(false);
 			Raptor->SetCrouchStalking(false);
 		}
 		if (TrackedPlayer.IsValid())
@@ -577,7 +610,10 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 			LastKnownPlayerLocation = TrackedPlayer->GetActorLocation();
 		}
 
-		if (OldState != EPSRaptorState::Chase)
+		const bool bInstantSnap = bSkipNextChaseTelegraph;
+		bSkipNextChaseTelegraph = false;
+
+		if (OldState != EPSRaptorState::Chase && !bInstantSnap)
 		{
 			ChaseTelegraphTimer = ChaseTelegraphDuration;
 			StopMovement();
@@ -588,10 +624,15 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		}
 		else if (TrackedPlayer.IsValid())
 		{
+			ChaseTelegraphTimer = 0.f;
 			if (Raptor)
 			{
 				Raptor->SetChaseTelegraphing(false);
 				Raptor->SetMovementSpeedForState(EPSRaptorState::Chase);
+				if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+				{
+					MoveComp->MaxWalkSpeed = Raptor->ChaseSpeed;
+				}
 			}
 			const EPathFollowingRequestResult::Type MoveResult = MoveToActorSafe(TrackedPlayer.Get(), 65.f);
 			bChaseMoveFailed = (MoveResult == EPathFollowingRequestResult::Failed);
@@ -599,14 +640,45 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		}
 		else
 		{
+			ChaseTelegraphTimer = 0.f;
 			if (Raptor)
 			{
 				Raptor->SetChaseTelegraphing(false);
 				Raptor->SetMovementSpeedForState(EPSRaptorState::Chase);
+				if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+				{
+					MoveComp->MaxWalkSpeed = Raptor->ChaseSpeed;
+				}
 			}
 			const EPathFollowingRequestResult::Type MoveResult = MoveToLocationSafe(LastKnownPlayerLocation, 65.f);
 			bChaseMoveFailed = (MoveResult == EPathFollowingRequestResult::Failed);
 			ChaseRepathTimer = ChaseRepathInterval;
+		}
+		break;
+	}
+
+	case EPSRaptorState::SneakAttack:
+	{
+		SneakRepathTimer = 0.f;
+		SneakLostSightTimer = 0.f;
+		if (Raptor)
+		{
+			Raptor->SetChaseTelegraphing(false);
+			Raptor->SetQuadrupedStance(true);
+			Raptor->SetCrouchStalking(true);
+			if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+			{
+				MoveComp->MaxWalkSpeed = SneakAttackSpeed;
+			}
+		}
+		if (TrackedPlayer.IsValid())
+		{
+			LastKnownPlayerLocation = TrackedPlayer->GetActorLocation();
+			MoveToActorSafe(TrackedPlayer.Get(), 80.f);
+		}
+		else
+		{
+			TransitionToState(EPSRaptorState::Search);
 		}
 		break;
 	}
@@ -638,6 +710,10 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		}
 		else
 		{
+			if (Raptor)
+			{
+				Raptor->TriggerDisappointedHeadShake();
+			}
 			TransitionToState(EPSRaptorState::Patrol);
 		}
 		break;
@@ -647,7 +723,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 
 void APSRaptorAIController::HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
-	if (!Actor || Actor == GetPawn())
+	if (bShowcasePaused || !Actor || Actor == GetPawn())
 	{
 		return;
 	}
@@ -664,6 +740,11 @@ void APSRaptorAIController::HandleTargetPerceptionUpdated(AActor* Actor, FAIStim
 
 void APSRaptorAIController::HandleSightStimulus(AActor* Actor, const FAIStimulus& Stimulus)
 {
+	if (bShowcasePaused)
+	{
+		return;
+	}
+
 	APSPlayerCharacter* Player = Cast<APSPlayerCharacter>(Actor);
 	if (!Player)
 	{
@@ -673,7 +754,9 @@ void APSRaptorAIController::HandleSightStimulus(AActor* Actor, const FAIStimulus
 	if (Player->IsGhostModeInvisible())
 	{
 		bCurrentlySeesPlayer = false;
-		if (CurrentState == EPSRaptorState::Chase || CurrentState == EPSRaptorState::SuspiciousLockOn)
+		if (CurrentState == EPSRaptorState::Chase ||
+		    CurrentState == EPSRaptorState::SuspiciousLockOn ||
+		    CurrentState == EPSRaptorState::SneakAttack)
 		{
 			TransitionToState(EPSRaptorState::Patrol);
 		}
@@ -692,7 +775,9 @@ void APSRaptorAIController::HandleSightStimulus(AActor* Actor, const FAIStimulus
 	QueryPlayerStealth(Player, Snapshot);
 
 	float Dist = 0.f;
-	if (!EvaluateSightDetection(Player, Snapshot, Dist))
+	AActor* BlockingGlassActor = nullptr;
+	FVector GlassHitLocation = FVector::ZeroVector;
+	if (!EvaluateSightDetection(Player, Snapshot, Dist, BlockingGlassActor, GlassHitLocation))
 	{
 		return;
 	}
@@ -707,27 +792,12 @@ void APSRaptorAIController::HandleSightStimulus(AActor* Actor, const FAIStimulus
 		KnownPlayerHidingSpot = FindPlayerCurrentHidingSpot(Player);
 	}
 
-	if (CurrentState == EPSRaptorState::Chase)
-	{
-		return;
-	}
-
-	if (ShouldEnterSuspiciousLockOn(Snapshot, Dist))
-	{
-		if (CurrentState != EPSRaptorState::SuspiciousLockOn)
-		{
-			TransitionToState(EPSRaptorState::SuspiciousLockOn);
-		}
-	}
-	else
-	{
-		TransitionToState(EPSRaptorState::Chase);
-	}
+	OnPlayerSpotted(Player, Snapshot, Dist, BlockingGlassActor, GlassHitLocation);
 }
 
 void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimulus& Stimulus)
 {
-	if (!Stimulus.WasSuccessfullySensed())
+	if (bShowcasePaused || !Stimulus.WasSuccessfullySensed())
 	{
 		return;
 	}
@@ -737,7 +807,9 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	{
 		if (ActivePlayer->IsGhostModeInvisible())
 		{
-			if (CurrentState == EPSRaptorState::Chase || CurrentState == EPSRaptorState::SuspiciousLockOn)
+			if (CurrentState == EPSRaptorState::Chase ||
+			    CurrentState == EPSRaptorState::SuspiciousLockOn ||
+			    CurrentState == EPSRaptorState::SneakAttack)
 			{
 				TransitionToState(EPSRaptorState::Patrol);
 			}
@@ -746,6 +818,10 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	}
 
 	const FName Tag = Stimulus.Tag;
+	const bool bIsGlassNoise =
+		(Tag == PSNoiseTags::FlareBoxBreak) ||
+		Tag.ToString().Contains(TEXT("Glass"), ESearchCase::IgnoreCase);
+
 	const bool bIsKnownTag =
 		Tag == PSNoiseTags::Footstep ||
 		Tag == PSNoiseTags::FlareStrike ||
@@ -755,6 +831,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		Tag == PSNoiseTags::DoorSlam ||
 		Tag == PSNoiseTags::BreakerReset ||
 		Tag == PSNoiseTags::ExtractionGrind ||
+		bIsGlassNoise ||
 		Tag == NAME_None;
 
 	if (!bIsKnownTag)
@@ -766,9 +843,13 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	LastNoiseTag = Tag;
 
 	const float DistToNoise = GetPawn() ? FVector::Dist(GetPawn()->GetActorLocation(), LastNoiseLocation) : 0.f;
+	const bool bCloseMovementAlert = (Tag == PSNoiseTags::Footstep || Tag == PSNoiseTags::DoorDrag) && (DistToNoise <= SensitiveBehindHearingRange);
+	const bool bBrokenGlassAlert = bIsGlassNoise && (DistToNoise <= BrokenGlassHearingRange);
 	const bool bNearbyDoorDrag = (Tag == PSNoiseTags::DoorDrag) && (DistToNoise <= NearbyDoorHearingRange);
 
-	if (Tag == PSNoiseTags::FlareBoxBreak ||
+	if (bCloseMovementAlert ||
+	    bBrokenGlassAlert ||
+	    Tag == PSNoiseTags::FlareBoxBreak ||
 	    Tag == PSNoiseTags::DoorSlam ||
 	    Tag == PSNoiseTags::ExtractionGrind ||
 	    Tag == PSNoiseTags::BreakerReset ||
@@ -793,25 +874,56 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// During SuspiciousLockOn, a loud sound or nearby door drag from the player breaks stealth immediately
-	if (CurrentState == EPSRaptorState::SuspiciousLockOn)
+	// During SneakAttack, keep stalking silently unless a major loud noise triggers an immediate chase
+	if (CurrentState == EPSRaptorState::SneakAttack)
 	{
-		const bool bCloseDoorDrag = (Tag == PSNoiseTags::DoorDrag) && (DistToNoise <= LockOnDoorEscalateRange);
-		if (Tag == PSNoiseTags::FlareStrike ||
-		    Tag == PSNoiseTags::DoorSlam ||
-		    Tag == PSNoiseTags::FlareBoxBreak ||
-		    bCloseDoorDrag ||
-		    Stimulus.Strength >= 0.75f)
+		LastKnownPlayerLocation = Stimulus.StimulusLocation;
+		if (Tag == PSNoiseTags::DoorSlam || Tag == PSNoiseTags::FlareStrike)
 		{
+			if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
+			{
+				Raptor->PlaySpotVocal(DistToNoise);
+			}
 			TransitionToState(EPSRaptorState::Chase);
 		}
 		return;
 	}
 
-	// Nearby door drag within 1200 cm ALWAYS interrupts Patrol/Search/StalkAmbush -> Investigate at door location
-	if (bNearbyDoorDrag)
+	// During SuspiciousLockOn, any close movement, glass crunch, loud sound, or nearby door drag breaks stealth immediately
+	if (CurrentState == EPSRaptorState::SuspiciousLockOn)
 	{
-		TransitionToState(EPSRaptorState::Investigate);
+		const bool bCloseDoorDrag = (Tag == PSNoiseTags::DoorDrag) && (DistToNoise <= LockOnDoorEscalateRange);
+		if (bCloseMovementAlert ||
+		    bBrokenGlassAlert ||
+		    Tag == PSNoiseTags::FlareStrike ||
+		    Tag == PSNoiseTags::DoorSlam ||
+		    Tag == PSNoiseTags::FlareBoxBreak ||
+		    bCloseDoorDrag ||
+		    Stimulus.Strength >= 0.75f)
+		{
+			if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
+			{
+				Raptor->PlaySpotVocal(DistToNoise);
+			}
+			TransitionToState(EPSRaptorState::Chase);
+		}
+		return;
+	}
+
+	// Sensitive directional hearing: ANY Footstep/DoorDrag within 1000 cm (10 m — even from behind!)
+	// or broken glass within 1500 cm (15 m) immediately alerts the Indoraptor to investigate.
+	if (bCloseMovementAlert || bBrokenGlassAlert || bNearbyDoorDrag)
+	{
+		if (CurrentState == EPSRaptorState::Investigate)
+		{
+			bReachedInvestigatePoint = false;
+			InvestigateOriginLocation = LastNoiseLocation;
+			MoveToLocationSafe(LastNoiseLocation, 65.f);
+		}
+		else
+		{
+			TransitionToState(EPSRaptorState::Investigate);
+		}
 		return;
 	}
 
@@ -822,7 +934,8 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		Tag == PSNoiseTags::FlareBoxBreak ||
 		Tag == PSNoiseTags::DoorSlam ||
 		Tag == PSNoiseTags::FlareStrike ||
-		Tag == PSNoiseTags::FlareActive;
+		Tag == PSNoiseTags::FlareActive ||
+		bIsGlassNoise;
 
 	if (bHighPriority)
 	{
@@ -830,8 +943,8 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// Footsteps or distant DoorDrag: occasionally choose StalkAmbush when at mid/far range to cut off the player
-	if ((Tag == PSNoiseTags::Footstep || Tag == PSNoiseTags::DoorDrag) && DistToNoise > 900.f && FMath::FRand() < 0.4f)
+	// Distant footsteps or DoorDrag (> 1000 cm): occasionally choose StalkAmbush to cut off the player
+	if ((Tag == PSNoiseTags::Footstep || Tag == PSNoiseTags::DoorDrag) && DistToNoise > SensitiveBehindHearingRange && FMath::FRand() < 0.4f)
 	{
 		TransitionToState(EPSRaptorState::StalkAmbush);
 	}
@@ -844,6 +957,11 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 void APSRaptorAIController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	if (bShowcasePaused)
+	{
+		return;
+	}
 
 	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
 	if (!Raptor)
@@ -869,6 +987,7 @@ void APSRaptorAIController::Tick(float DeltaTime)
 
 	RunElapsedTime += DeltaTime;
 	StateElapsedTime += DeltaTime;
+	GlassBarrierCooldownTimer = FMath::Max(0.f, GlassBarrierCooldownTimer - DeltaTime);
 
 	// Check close-range lit flares for flinch escape valve
 	CheckNearbyFlares();
@@ -885,45 +1004,75 @@ void APSRaptorAIController::Tick(float DeltaTime)
 
 	if (AActor* Player = TrackedPlayer.Get())
 	{
+		bool bPlayerGhostInvisible = false;
 		if (const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Player))
 		{
 			if (PlayerChar->IsGhostModeInvisible())
 			{
+				bPlayerGhostInvisible = true;
 				bCurrentlySeesPlayer = false;
-				if (CurrentState == EPSRaptorState::Chase || CurrentState == EPSRaptorState::SuspiciousLockOn)
+				if (CurrentState == EPSRaptorState::Chase ||
+				    CurrentState == EPSRaptorState::SuspiciousLockOn ||
+				    CurrentState == EPSRaptorState::SneakAttack)
 				{
 					TransitionToState(EPSRaptorState::Patrol);
 				}
 			}
 		}
 
-		FPSPlayerStealthSnapshot Snapshot;
-		QueryPlayerStealth(Player, Snapshot);
-
-		float Dist = 0.f;
-		const bool bCanSeeNow = EvaluateSightDetection(Player, Snapshot, Dist);
-		bCurrentlySeesPlayer = bCanSeeNow;
-
-		if (bCanSeeNow)
+		if (!bPlayerGhostInvisible)
 		{
-			LastKnownPlayerLocation = Player->GetActorLocation();
-			LastKnownPlayerVelocity = Player->GetVelocity();
+			FPSPlayerStealthSnapshot Snapshot;
+			QueryPlayerStealth(Player, Snapshot);
 
-			if (Snapshot.bIsHidden && !Snapshot.bEnteredHideUnseen)
-			{
-				bSawPlayerEnterHide = true;
-				KnownPlayerHidingSpot = FindPlayerCurrentHidingSpot(Player);
-			}
+			float Dist = 0.f;
+			AActor* BlockingGlassActor = nullptr;
+			FVector GlassHitLocation = FVector::ZeroVector;
+			const bool bCanSeeNow = EvaluateSightDetection(Player, Snapshot, Dist, BlockingGlassActor, GlassHitLocation);
+			bCurrentlySeesPlayer = bCanSeeNow;
 
-			if (CurrentState != EPSRaptorState::Chase && CurrentState != EPSRaptorState::SuspiciousLockOn)
+			if (bCanSeeNow)
 			{
-				if (ShouldEnterSuspiciousLockOn(Snapshot, Dist))
+				LastKnownPlayerLocation = Player->GetActorLocation();
+				LastKnownPlayerVelocity = Player->GetVelocity();
+
+				if (Snapshot.bIsHidden && !Snapshot.bEnteredHideUnseen)
 				{
-					TransitionToState(EPSRaptorState::SuspiciousLockOn);
+					bSawPlayerEnterHide = true;
+					KnownPlayerHidingSpot = FindPlayerCurrentHidingSpot(Player);
 				}
-				else
+
+				OnPlayerSpotted(Player, Snapshot, Dist, BlockingGlassActor, GlassHitLocation);
+			}
+			else if (CurrentState != EPSRaptorState::Chase && CurrentState != EPSRaptorState::SneakAttack)
+			{
+				// Sensitive directional hearing fallback: slight player movement within 1000 cm (10 m)
+				// even directly behind the raptor immediately alerts it.
+				BehindMovementCheckTimer -= DeltaTime;
+				if (BehindMovementCheckTimer <= 0.f)
 				{
-					TransitionToState(EPSRaptorState::Chase);
+					BehindMovementCheckTimer = 0.25f;
+					if (!Snapshot.bIsHidden && Snapshot.MoveSpeed > StillnessMaxMoveSpeed && Dist <= SensitiveBehindHearingRange)
+					{
+						bZone1GraceBroken = true;
+						LastNoiseLocation = Player->GetActorLocation();
+						LastNoiseTag = PSNoiseTags::Footstep;
+						if (CurrentState == EPSRaptorState::SuspiciousLockOn)
+						{
+							Raptor->PlaySpotVocal(Dist);
+							TransitionToState(EPSRaptorState::Chase);
+						}
+						else if (CurrentState == EPSRaptorState::Investigate)
+						{
+							bReachedInvestigatePoint = false;
+							InvestigateOriginLocation = LastNoiseLocation;
+							MoveToLocationSafe(LastNoiseLocation, 65.f);
+						}
+						else
+						{
+							TransitionToState(EPSRaptorState::Investigate);
+						}
+					}
 				}
 			}
 		}
@@ -948,6 +1097,9 @@ void APSRaptorAIController::Tick(float DeltaTime)
 		break;
 	case EPSRaptorState::Search:
 		TickSearch(DeltaTime);
+		break;
+	case EPSRaptorState::SneakAttack:
+		TickSneakAttack(DeltaTime);
 		break;
 	}
 }
@@ -1175,6 +1327,7 @@ void APSRaptorAIController::TickSuspiciousLockOn(float DeltaTime)
 	    Dist <= LockOnMinDistance ||
 	    bPlayerMoved)
 	{
+		Raptor->PlaySpotVocal(Dist);
 		TransitionToState(EPSRaptorState::Chase);
 		return;
 	}
@@ -1258,8 +1411,9 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 			return;
 		}
 
-		// Telegraph finished: immediately restore ChaseSpeed, clear telegraphing, and issue MoveToActor without waiting a tick!
+		// Telegraph finished: immediately restore full-speed 2-legged ChaseSpeed without waiting a tick!
 		Raptor->SetChaseTelegraphing(false);
+		Raptor->SetQuadrupedStance(false);
 		Raptor->SetCrouchStalking(false);
 		Raptor->SetMovementSpeedForState(EPSRaptorState::Chase);
 		if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
@@ -1272,7 +1426,9 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 		ChaseRepathTimer = ChaseRepathInterval;
 	}
 
-	// Ensure ChaseSpeed is always active after telegraph (never left at 0)
+	// Ensure full-speed 2-legged ChaseSpeed is always active after telegraph (never slow-walking!)
+	Raptor->SetQuadrupedStance(false);
+	Raptor->SetCrouchStalking(false);
 	if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 	{
 		if (MoveComp->MaxWalkSpeed < Raptor->ChaseSpeed * 0.95f)
@@ -1283,6 +1439,12 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 
 	// Escape Valve 1: Check for closed/slammed APSSlamDoor blocking pursuit
 	if (CheckBlockingSlamDoor(DeltaTime))
+	{
+		return;
+	}
+
+	// Glass-Door / Observation-Glass Barrier Test & Smart Flank Reroute
+	if (TickGlassBarrierReroute(Raptor, Player, DeltaTime))
 	{
 		return;
 	}
@@ -1388,6 +1550,7 @@ void APSRaptorAIController::TickSearch(float DeltaTime)
 	if (SearchSweepPoints.Num() == 0 || StateElapsedTime > 16.f)
 	{
 		Raptor->SetTargetHeadScanYaw(0.f);
+		Raptor->TriggerDisappointedHeadShake();
 		TransitionToState(EPSRaptorState::Patrol);
 		return;
 	}
@@ -1408,12 +1571,475 @@ void APSRaptorAIController::TickSearch(float DeltaTime)
 
 			if (CurrentSearchPointIdx >= SearchSweepPoints.Num())
 			{
+				Raptor->TriggerDisappointedHeadShake();
 				TransitionToState(EPSRaptorState::Patrol);
 				return;
 			}
 			MoveToLocationSafe(SearchSweepPoints[CurrentSearchPointIdx], 65.f);
 		}
 	}
+}
+
+void APSRaptorAIController::TickSneakAttack(float DeltaTime)
+{
+	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
+	AActor* Player = TrackedPlayer.Get();
+	if (!Raptor || !Player)
+	{
+		TransitionToState(EPSRaptorState::Search);
+		return;
+	}
+
+	// Maintain silent low 4-legged stalking speed (290 cm/s)
+	Raptor->SetQuadrupedStance(true);
+	Raptor->SetCrouchStalking(true);
+	if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+	{
+		MoveComp->MaxWalkSpeed = SneakAttackSpeed;
+	}
+
+	const FVector RaptorLoc = Raptor->GetActorLocation();
+	const FVector PlayerLoc = Player->GetActorLocation();
+	const float Dist = FVector::Dist(RaptorLoc, PlayerLoc);
+	const bool bPlayerLooking = IsPlayerLookingAtRaptor(Player, PlayerViewHalfConeDeg);
+
+	// Ambush jumpscare trigger: within 280 cm OR player suddenly turns around within 550 cm!
+	if (Dist <= SneakAmbushTriggerRange || (bPlayerLooking && Dist <= SneakCaughtLookingRange))
+	{
+		Raptor->TriggerSneakAmbushHiss();
+		Raptor->SetQuadrupedStance(false);
+		Raptor->SetCrouchStalking(false);
+		bSkipNextChaseTelegraph = true; // 0.0s telegraph snap straight into full-speed Chase!
+		TransitionToState(EPSRaptorState::Chase);
+		return;
+	}
+
+	// If player spots us from farther away (> 550 cm), abandon sneak and commit to full 2-legged Chase!
+	if (bPlayerLooking && bCurrentlySeesPlayer)
+	{
+		Raptor->PlaySpotVocal(Dist);
+		Raptor->SetQuadrupedStance(false);
+		Raptor->SetCrouchStalking(false);
+		TransitionToState(EPSRaptorState::Chase);
+		return;
+	}
+
+	if (bCurrentlySeesPlayer)
+	{
+		SneakLostSightTimer = 0.f;
+		LastKnownPlayerLocation = PlayerLoc;
+		LastKnownPlayerVelocity = Player->GetVelocity();
+	}
+	else
+	{
+		SneakLostSightTimer += DeltaTime;
+		if (SneakLostSightTimer >= 4.5f || Dist > SneakAttackMaxRange + 500.f)
+		{
+			TransitionToState(EPSRaptorState::Search);
+			return;
+		}
+	}
+
+	// Silently stalk directly behind the player
+	SneakRepathTimer -= DeltaTime;
+	if (SneakRepathTimer <= 0.f || GetMoveStatus() == EPathFollowingStatus::Idle)
+	{
+		SneakRepathTimer = 0.35f;
+
+		FVector PlayerFwd2D = Player->GetActorForwardVector().GetSafeNormal2D();
+		if (const APawn* PlayerPawn = Cast<APawn>(Player))
+		{
+			const FVector CtrlFwd = PlayerPawn->GetControlRotation().Vector().GetSafeNormal2D();
+			if (!CtrlFwd.IsNearlyZero())
+			{
+				PlayerFwd2D = CtrlFwd;
+			}
+		}
+
+		// Aim slightly behind the player when mid-range, then close directly into ambush distance
+		const FVector StalkGoal = (Dist > 420.f)
+			? (PlayerLoc - PlayerFwd2D * 120.f)
+			: PlayerLoc;
+		MoveToLocationSafe(StalkGoal, 60.f);
+	}
+}
+
+void APSRaptorAIController::OnPlayerSpotted(
+	AActor* Player,
+	const FPSPlayerStealthSnapshot& Snapshot,
+	float Dist,
+	AActor* BlockingGlassActor,
+	const FVector& GlassHitLocation)
+{
+	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
+	if (!Raptor || !Player)
+	{
+		return;
+	}
+
+	if (CurrentState == EPSRaptorState::Chase)
+	{
+		if (BlockingGlassActor && GlassBarrierPhase == EGlassBarrierPhase::None && GlassBarrierCooldownTimer <= 0.f)
+		{
+			BeginGlassBarrierTest(Raptor, Player, BlockingGlassActor, GlassHitLocation);
+		}
+		return;
+	}
+
+	if (CurrentState == EPSRaptorState::SneakAttack)
+	{
+		return;
+	}
+
+	const bool bPlayerLooking = IsPlayerLookingAtRaptor(Player, PlayerViewHalfConeDeg);
+
+	// 1. Silent Sneak-Attack: mid-range (600-1800 cm), player NOT looking at raptor, and no glass barrier in front
+	if (CurrentState != EPSRaptorState::SuspiciousLockOn &&
+	    !BlockingGlassActor &&
+	    !bPlayerLooking &&
+	    Dist >= SneakAttackMinRange &&
+	    Dist <= SneakAttackMaxRange)
+	{
+		TransitionToState(EPSRaptorState::SneakAttack);
+		return;
+	}
+
+	// 2. Suspicious Lock-On: only if player is frozen in deep shadow beyond LockOnMinDistance
+	if (ShouldEnterSuspiciousLockOn(Snapshot, Dist))
+	{
+		if (CurrentState != EPSRaptorState::SuspiciousLockOn)
+		{
+			TransitionToState(EPSRaptorState::SuspiciousLockOn);
+		}
+		return;
+	}
+
+	// 3. Decisive 2-legged Chase: player is facing/aware OR within 600 cm -> play spot vocal & commit straight to Chase!
+	Raptor->PlaySpotVocal(Dist);
+	TransitionToState(EPSRaptorState::Chase);
+
+	if (BlockingGlassActor && GlassBarrierCooldownTimer <= 0.f)
+	{
+		BeginGlassBarrierTest(Raptor, Player, BlockingGlassActor, GlassHitLocation);
+	}
+}
+
+bool APSRaptorAIController::IsPlayerLookingAtRaptor(const AActor* PlayerActor, float HalfConeDeg) const
+{
+	const APawn* MyPawn = GetPawn();
+	if (!MyPawn || !PlayerActor)
+	{
+		return true;
+	}
+
+	FVector PlayerControlForward2D = PlayerActor->GetActorForwardVector().GetSafeNormal2D();
+	if (const APawn* PlayerPawn = Cast<APawn>(PlayerActor))
+	{
+		const FVector CtrlFwd = PlayerPawn->GetControlRotation().Vector().GetSafeNormal2D();
+		if (!CtrlFwd.IsNearlyZero())
+		{
+			PlayerControlForward2D = CtrlFwd;
+		}
+	}
+
+	const FVector DirFromPlayerToRaptor2D = (MyPawn->GetActorLocation() - PlayerActor->GetActorLocation()).GetSafeNormal2D();
+	if (DirFromPlayerToRaptor2D.IsNearlyZero())
+	{
+		return true;
+	}
+
+	const float CosThreshold = FMath::Cos(FMath::DegreesToRadians(HalfConeDeg));
+	return FVector::DotProduct(PlayerControlForward2D, DirFromPlayerToRaptor2D) >= CosThreshold;
+}
+
+bool APSRaptorAIController::IsGlassBarrierHit(const FHitResult& Hit) const
+{
+	const AActor* HitActor = Hit.GetActor();
+	const UPrimitiveComponent* HitComp = Hit.GetComponent();
+	if (!HitActor || !HitComp)
+	{
+		return false;
+	}
+
+	if (const APSSlidingGlassDoor* GlassDoor = Cast<APSSlidingGlassDoor>(HitActor))
+	{
+		// Only closed or partially closed sliding glass doors act as glass barriers
+		return !GlassDoor->IsDoorOpen() || GlassDoor->GetOpenProgress() < 0.7f;
+	}
+
+	const FString CompName = HitComp->GetName();
+	if (HitComp->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Ignore)
+	{
+		if (CompName.Contains(TEXT("Glass"), ESearchCase::IgnoreCase) ||
+		    CompName.Contains(TEXT("Window"), ESearchCase::IgnoreCase) ||
+		    HitActor->GetName().Contains(TEXT("Glass"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool APSRaptorAIController::HasSightThroughMaxOneGlassLayer(
+	const FVector& Start,
+	const FVector& End,
+	const AActor* IgnoreA,
+	const AActor* IgnoreB) const
+{
+	AActor* UnusedGlassActor = nullptr;
+	FVector UnusedGlassHitLoc = FVector::ZeroVector;
+	return HasSightThroughMaxOneGlassLayerInternal(Start, End, IgnoreA, IgnoreB, UnusedGlassActor, UnusedGlassHitLoc);
+}
+
+bool APSRaptorAIController::HasSightThroughMaxOneGlassLayerInternal(
+	const FVector& Start,
+	const FVector& End,
+	const AActor* IgnoreA,
+	const AActor* IgnoreB,
+	AActor*& OutFirstGlassActor,
+	FVector& OutFirstGlassHitLoc) const
+{
+	OutFirstGlassActor = nullptr;
+	OutFirstGlassHitLoc = FVector::ZeroVector;
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RaptorGlassSightTrace), false);
+	if (IgnoreA)
+	{
+		Params.AddIgnoredActor(IgnoreA);
+	}
+	if (IgnoreB)
+	{
+		Params.AddIgnoredActor(IgnoreB);
+	}
+
+	// Step 1: Solid wall / opaque occlusion check (glass collision ignores ECC_Visibility, walls block it).
+	FHitResult VisHit;
+	if (World->LineTraceSingleByChannel(VisHit, Start, End, ECC_Visibility, Params))
+	{
+		// Solid wall, closed steel door, or opaque cover blocks sight completely.
+		return false;
+	}
+
+	// Step 2: Count glass layers along the sight ray using ECC_Pawn (which hits both APSSlidingGlassDoor & observation glass).
+	const FVector Delta = End - Start;
+	const float TotalDist = Delta.Size();
+	if (TotalDist <= KINDA_SMALL_NUMBER)
+	{
+		return true;
+	}
+	const FVector Dir = Delta / TotalDist;
+
+	FVector CurStart = Start;
+	int32 GlassLayerCount = 0;
+
+	for (int32 StepIdx = 0; StepIdx < 4; ++StepIdx)
+	{
+		FHitResult PhysHit;
+		if (!World->LineTraceSingleByChannel(PhysHit, CurStart, End, ECC_Pawn, Params))
+		{
+			// Reached target cleanly with <= 1 glass layer
+			return true;
+		}
+
+		if (IsGlassBarrierHit(PhysHit))
+		{
+			++GlassLayerCount;
+			if (GlassLayerCount == 1)
+			{
+				OutFirstGlassActor = PhysHit.GetActor();
+				OutFirstGlassHitLoc = PhysHit.ImpactPoint;
+			}
+			else
+			{
+				// 2+ glass layers block Indoraptor sight!
+				return false;
+			}
+
+			// Step safely past this glass pane (24 cm) to check for a second glass layer behind it
+			CurStart = PhysHit.ImpactPoint + Dir * 24.f;
+			if (FVector::DotProduct(End - CurStart, Dir) <= 0.f)
+			{
+				return true;
+			}
+		}
+		else
+		{
+			// Non-glass physical blocker (e.g. invisible barrier or solid frame)
+			return false;
+		}
+	}
+
+	return GlassLayerCount <= 1;
+}
+
+void APSRaptorAIController::ResetGlassBarrierState()
+{
+	GlassBarrierPhase = EGlassBarrierPhase::None;
+	GlassBarrierActor.Reset();
+	GlassApproachPoint = FVector::ZeroVector;
+	GlassImpactPoint = FVector::ZeroVector;
+	RememberedFlankLocation = FVector::ZeroVector;
+	GlassTestTimer = 0.f;
+	GlassStrikeFeedbackTimer = 0.f;
+	GlassRerouteElapsed = 0.f;
+	GlassRerouteRepathTimer = 0.f;
+}
+
+void APSRaptorAIController::BeginGlassBarrierTest(
+	APSRaptorCharacter* Raptor,
+	AActor* Player,
+	AActor* InGlassActor,
+	const FVector& InGlassHitLoc)
+{
+	if (!Raptor || !Player || !InGlassActor)
+	{
+		return;
+	}
+
+	const FVector RaptorLoc = Raptor->GetActorLocation();
+	const FVector ToGlass2D = (InGlassHitLoc - RaptorLoc).GetSafeNormal2D();
+
+	GlassBarrierPhase = EGlassBarrierPhase::ApproachingGlass;
+	GlassBarrierActor = InGlassActor;
+	GlassImpactPoint = InGlassHitLoc;
+	GlassApproachPoint = InGlassHitLoc - ToGlass2D * 115.f;
+	GlassApproachPoint.Z = RaptorLoc.Z;
+	RememberedFlankLocation = Player->GetActorLocation();
+	GlassTestTimer = 0.f;
+	GlassTestDuration = FMath::FRandRange(1.5f, 2.0f);
+	GlassStrikeFeedbackTimer = 0.f;
+	GlassRerouteElapsed = 0.f;
+	GlassRerouteRepathTimer = 0.f;
+
+	MoveToLocationSafe(GlassApproachPoint, 55.f);
+}
+
+bool APSRaptorAIController::TickGlassBarrierReroute(APSRaptorCharacter* Raptor, AActor* Player, float DeltaTime)
+{
+	if (!Raptor || !Player)
+	{
+		ResetGlassBarrierState();
+		return false;
+	}
+
+	const FVector RaptorLoc = Raptor->GetActorLocation();
+	const FVector PlayerLoc = Player->GetActorLocation();
+
+	// If not currently in a glass barrier maneuver, check whether a glass door/wall is directly blocking approach
+	if (GlassBarrierPhase == EGlassBarrierPhase::None)
+	{
+		if (GlassBarrierCooldownTimer <= 0.f && bCurrentlySeesPlayer)
+		{
+			AActor* BlockingGlass = nullptr;
+			FVector GlassHitLoc = FVector::ZeroVector;
+			const FVector Start = RaptorLoc + FVector(0.f, 0.f, 80.f);
+			const FVector End = PlayerLoc + FVector(0.f, 0.f, 50.f);
+			if (HasSightThroughMaxOneGlassLayerInternal(Start, End, Raptor, Player, BlockingGlass, GlassHitLoc) && BlockingGlass)
+			{
+				BeginGlassBarrierTest(Raptor, Player, BlockingGlass, GlassHitLoc);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// If the glass barrier was a sliding glass door that is now open, cancel reroute and rush right through!
+	if (const APSSlidingGlassDoor* GlassDoor = Cast<APSSlidingGlassDoor>(GlassBarrierActor.Get()))
+	{
+		if (GlassDoor->IsDoorOpen() && GlassDoor->GetOpenProgress() >= 0.7f)
+		{
+			ResetGlassBarrierState();
+			return false;
+		}
+	}
+
+	if (GlassBarrierPhase == EGlassBarrierPhase::ApproachingGlass)
+	{
+		if (bCurrentlySeesPlayer)
+		{
+			RememberedFlankLocation = PlayerLoc;
+		}
+
+		const float DistToGlass2D = FVector::Dist2D(RaptorLoc, GlassImpactPoint);
+		if (DistToGlass2D <= 190.f || GetMoveStatus() == EPathFollowingStatus::Idle)
+		{
+			GlassBarrierPhase = EGlassBarrierPhase::TestingGlass;
+			GlassTestTimer = 0.f;
+			GlassStrikeFeedbackTimer = 0.f;
+			StopMovement();
+			Raptor->PlayDoorRamFeedback();
+		}
+		return true;
+	}
+
+	if (GlassBarrierPhase == EGlassBarrierPhase::TestingGlass)
+	{
+		StopMovement();
+		FaceLocationSmooth(GlassImpactPoint, DeltaTime, 10.f);
+		if (bCurrentlySeesPlayer)
+		{
+			RememberedFlankLocation = PlayerLoc;
+		}
+
+		GlassTestTimer += DeltaTime;
+		GlassStrikeFeedbackTimer += DeltaTime;
+		if (GlassStrikeFeedbackTimer >= 0.85f)
+		{
+			GlassStrikeFeedbackTimer = 0.f;
+			Raptor->PlayDoorRamFeedback();
+		}
+
+		if (GlassTestTimer >= GlassTestDuration)
+		{
+			GlassBarrierPhase = EGlassBarrierPhase::ReroutingAround;
+			GlassRerouteElapsed = 0.f;
+			GlassRerouteRepathTimer = 0.6f;
+			GlassBarrierCooldownTimer = 6.0f;
+			if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+			{
+				MoveComp->MaxWalkSpeed = Raptor->ChaseSpeed;
+			}
+			MoveToLocationSafe(RememberedFlankLocation, 75.f);
+		}
+		return true;
+	}
+
+	if (GlassBarrierPhase == EGlassBarrierPhase::ReroutingAround)
+	{
+		GlassRerouteElapsed += DeltaTime;
+		GlassRerouteRepathTimer -= DeltaTime;
+
+		// Check if we have flanked around so there is now a clear, zero-glass line of sight to the player
+		AActor* StillGlass = nullptr;
+		FVector UnusedHit = FVector::ZeroVector;
+		const bool bClearNoGlassSight =
+			HasSightThroughMaxOneGlassLayerInternal(RaptorLoc + FVector(0.f, 0.f, 80.f), PlayerLoc + FVector(0.f, 0.f, 50.f), Raptor, Player, StillGlass, UnusedHit) &&
+			(StillGlass == nullptr);
+
+		const float DistToFlank2D = FVector::Dist2D(RaptorLoc, RememberedFlankLocation);
+		if (bClearNoGlassSight || DistToFlank2D <= 165.f || GlassRerouteElapsed >= 8.0f)
+		{
+			LastKnownPlayerLocation = RememberedFlankLocation;
+			ResetGlassBarrierState();
+			return false;
+		}
+
+		if (GlassRerouteRepathTimer <= 0.f || GetMoveStatus() == EPathFollowingStatus::Idle)
+		{
+			GlassRerouteRepathTimer = 0.6f;
+			MoveToLocationSafe(RememberedFlankLocation, 75.f);
+		}
+		return true;
+	}
+
+	return false;
 }
 
 bool APSRaptorAIController::QueryPlayerStealth(AActor* PlayerActor, FPSPlayerStealthSnapshot& OutSnapshot) const
@@ -1434,8 +2060,16 @@ bool APSRaptorAIController::QueryPlayerStealth(AActor* PlayerActor, FPSPlayerSte
 	return false;
 }
 
-bool APSRaptorAIController::EvaluateSightDetection(AActor* PlayerActor, const FPSPlayerStealthSnapshot& Snapshot, float& OutDistance) const
+bool APSRaptorAIController::EvaluateSightDetection(
+	AActor* PlayerActor,
+	const FPSPlayerStealthSnapshot& Snapshot,
+	float& OutDistance,
+	AActor*& OutBlockingGlassActor,
+	FVector& OutGlassHitLocation) const
 {
+	OutBlockingGlassActor = nullptr;
+	OutGlassHitLocation = FVector::ZeroVector;
+
 	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
 	if (!Raptor || !PlayerActor)
 	{
@@ -1456,17 +2090,19 @@ bool APSRaptorAIController::EvaluateSightDetection(AActor* PlayerActor, const FP
 		return false;
 	}
 
-	OutDistance = FVector::Dist(Raptor->GetActorLocation(), PlayerActor->GetActorLocation());
+	const FVector RaptorLoc = Raptor->GetActorLocation();
+	const FVector PlayerLoc = PlayerActor->GetActorLocation();
+	OutDistance = FVector::Dist(RaptorLoc, PlayerLoc);
 
-	// Modulate effective sight range by player's illumination score
+	// Modulate effective sight range by player's illumination score (max 3800 cm)
 	float EffectiveRange = SightMaxRange;
 	if (Snapshot.IlluminationScore < DeepShadowIlluminationThreshold)
 	{
-		EffectiveRange = SightMaxRange * 0.55f; // ~1650 cm in deep shadow
+		EffectiveRange = SightMaxRange * 0.55f; // ~2090 cm in deep shadow
 	}
 	else if (Snapshot.IlluminationScore < DarkIlluminationThreshold)
 	{
-		EffectiveRange = SightMaxRange * 0.78f; // ~2340 cm in dim corridors
+		EffectiveRange = SightMaxRange * 0.78f; // ~2964 cm in dim corridors
 	}
 
 	if (OutDistance > EffectiveRange)
@@ -1474,7 +2110,36 @@ bool APSRaptorAIController::EvaluateSightDetection(AActor* PlayerActor, const FP
 		return false;
 	}
 
-	return Raptor->HasLineOfSightToActor(PlayerActor);
+	// 220 deg total FOV (110 deg half-angle: front, left, right — NOT directly behind!)
+	if (OutDistance > 120.f)
+	{
+		const FVector Forward2D = Raptor->GetActorForwardVector().GetSafeNormal2D();
+		const FVector DirToPlayer2D = (PlayerLoc - RaptorLoc).GetSafeNormal2D();
+		const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(SightHalfAngleDeg));
+		if (FVector::DotProduct(Forward2D, DirToPlayer2D) < CosHalfFov)
+		{
+			return false;
+		}
+	}
+
+	// 1-layer glass sight check: eye-height trace first, then mid-torso fallback
+	const FVector EyeStart = RaptorLoc + FVector(0.f, 0.f, 115.f);
+	const FVector EyeEnd = PlayerLoc + FVector(0.f, 0.f, 50.f);
+	if (HasSightThroughMaxOneGlassLayerInternal(EyeStart, EyeEnd, Raptor, PlayerActor, OutBlockingGlassActor, OutGlassHitLocation))
+	{
+		return true;
+	}
+
+	const FVector TorsoStart = RaptorLoc + FVector(0.f, 0.f, 55.f);
+	const FVector TorsoEnd = PlayerLoc + FVector(0.f, 0.f, 35.f);
+	if (HasSightThroughMaxOneGlassLayerInternal(TorsoStart, TorsoEnd, Raptor, PlayerActor, OutBlockingGlassActor, OutGlassHitLocation))
+	{
+		return true;
+	}
+
+	// Slight lateral offset fallback (+24 cm right) so thin vertical glass door meeting stiles never blind the raptor
+	const FVector SideOffset = Raptor->GetActorRightVector().GetSafeNormal2D() * 24.f;
+	return HasSightThroughMaxOneGlassLayerInternal(EyeStart + SideOffset, EyeEnd + SideOffset, Raptor, PlayerActor, OutBlockingGlassActor, OutGlassHitLocation);
 }
 
 void APSRaptorAIController::CheckNearbyFlares()

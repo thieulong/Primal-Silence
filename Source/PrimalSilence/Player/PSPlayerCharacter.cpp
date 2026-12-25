@@ -602,6 +602,39 @@ bool APSPlayerCharacter::IsInMetalCrawlspaceZone() const
 	return World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params);
 }
 
+bool APSPlayerCharacter::IsInBrokenGlassZone() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const FVector PlayerLoc = GetActorLocation();
+	const FVector2D PlayerXY(PlayerLoc.X, PlayerLoc.Y);
+
+	for (TActorIterator<APSBrokenGlassTrap> It(World); It; ++It)
+	{
+		const APSBrokenGlassTrap* GlassTrap = *It;
+		if (!GlassTrap)
+		{
+			continue;
+		}
+
+		const FVector TrapLoc = GlassTrap->GetActorLocation();
+		const float HalfX = FMath::Max(160.0f, GlassTrap->TrapHalfExtent.X + 45.0f);
+		const float HalfY = FMath::Max(160.0f, GlassTrap->TrapHalfExtent.Y + 45.0f);
+		if (FMath::Abs(PlayerXY.X - TrapLoc.X) <= HalfX &&
+			FMath::Abs(PlayerXY.Y - TrapLoc.Y) <= HalfY &&
+			FMath::Abs(PlayerLoc.Z - TrapLoc.Z) <= 180.0f)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool APSPlayerCharacter::IsInWetFloorZone() const
 {
 	const FVector PlayerLoc = GetActorLocation();
@@ -622,28 +655,24 @@ bool APSPlayerCharacter::IsInWetFloorZone() const
 		}
 	}
 
-	// Wet containment spill / broken glass floor patches near APSBrokenGlassTrap actors
-	if (UWorld* World = GetWorld())
-	{
-		for (TActorIterator<APSBrokenGlassTrap> It(World); It; ++It)
-		{
-			const APSBrokenGlassTrap* GlassTrap = *It;
-			if (!GlassTrap)
-			{
-				continue;
-			}
-
-			const FVector TrapLoc = GlassTrap->GetActorLocation();
-			const float Radius = FMath::Max(220.0f, FMath::Max(GlassTrap->TrapHalfExtent.X, GlassTrap->TrapHalfExtent.Y) + 60.0f);
-			if (FVector2D::DistSquared(PlayerXY, FVector2D(TrapLoc.X, TrapLoc.Y)) <= Radius * Radius &&
-				FMath::Abs(PlayerLoc.Z - TrapLoc.Z) <= 180.0f)
-			{
-				return true;
-			}
-		}
-	}
-
 	return false;
+}
+
+bool APSPlayerCharacter::IsInWideHallZone() const
+{
+	const FVector PlayerLoc = GetActorLocation();
+
+	// Zone 2 Central Cryo-Specimen Observation Hub (X=[2500..4300], Y=[2500..4900])
+	const bool bInObservationHub =
+		(PlayerLoc.X >= 2500.0f && PlayerLoc.X <= 4300.0f &&
+		 PlayerLoc.Y >= 2500.0f && PlayerLoc.Y <= 4900.0f);
+
+	// Zone 4 Extraction Bulkhead Bay (X=[6000..9200], Y=[5000..7200])
+	const bool bInExtractionBay =
+		(PlayerLoc.X >= 6000.0f && PlayerLoc.X <= 9200.0f &&
+		 PlayerLoc.Y >= 5000.0f && PlayerLoc.Y <= 7200.0f);
+
+	return bInObservationHub || bInExtractionBay;
 }
 
 void APSPlayerCharacter::PlaySurfaceAwareFootstep(
@@ -653,26 +682,53 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	float Volume,
 	float Pitch)
 {
+	// Lower overall player movement volume by 20% (0.80x) for balanced stealth mix
+	constexpr float PlayerMovementVolumeScale = 0.80f;
+	const float ScaledVolume = Volume * PlayerMovementVolumeScale;
+
+	if (bSprintStep)
+	{
+		if (IsInWetFloorZone())
+		{
+			UPSAudioHelper::PlayRandomPlayerRunWater(this, FeetLoc, ScaledVolume, Pitch);
+		}
+		else if (IsInWideHallZone())
+		{
+			UPSAudioHelper::PlayRandomPlayerRunAsphalt(this, FeetLoc, ScaledVolume, Pitch);
+		}
+		else
+		{
+			UPSAudioHelper::PlayRandomPlayerRunConcrete(this, FeetLoc, ScaledVolume, Pitch);
+		}
+		return;
+	}
+
+	// Walking / Crouching exact surface priority mapping
 	if (bCrouchStep && IsInMetalCrawlspaceZone())
 	{
-		UPSAudioHelper::PlayRandomPlayerMetalCrawl(this, FeetLoc, Volume, Pitch);
+		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, ScaledVolume, Pitch);
+		return;
+	}
+
+	if (IsInBrokenGlassZone())
+	{
+		UPSAudioHelper::PlayRandomPlayerWalkGlass(this, FeetLoc, ScaledVolume, Pitch);
 		return;
 	}
 
 	if (IsInWetFloorZone())
 	{
-		UPSAudioHelper::PlayRandomPlayerWaterStep(this, FeetLoc, bSprintStep, Volume, Pitch);
+		UPSAudioHelper::PlayRandomPlayerWalkWater(this, FeetLoc, ScaledVolume, Pitch);
 		return;
 	}
 
-	if (bSprintStep)
+	if (IsInWideHallZone())
 	{
-		UPSAudioHelper::PlayRandomPlayerRun(this, FeetLoc, Volume, Pitch);
+		UPSAudioHelper::PlayRandomPlayerWalkHall(this, FeetLoc, ScaledVolume, Pitch);
+		return;
 	}
-	else
-	{
-		UPSAudioHelper::PlayRandomPlayerWalk(this, FeetLoc, Volume, Pitch);
-	}
+
+	UPSAudioHelper::PlayRandomPlayerWalkConcrete(this, FeetLoc, ScaledVolume, Pitch);
 }
 
 void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)

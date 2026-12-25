@@ -37,6 +37,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
 	bool IsChaseTelegraphing() const { return ChaseTelegraphTimer > 0.f; }
 
+	/** Pauses/resumes the Sector B AI loop so L_DinoGym_Showcase can drive the Indoraptor directly. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|AI")
+	void SetShowcasePaused(bool bPaused);
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool IsShowcasePaused() const { return bShowcasePaused; }
+
+	/** Returns true if sight between Start and End passes through at most 1 glass layer and 0 solid walls. */
+	bool HasSightThroughMaxOneGlassLayer(const FVector& Start, const FVector& End, const AActor* IgnoreA = nullptr, const AActor* IgnoreB = nullptr) const;
+
 	/** Called by APSRaptorCharacter when a flare flinch occurs. */
 	void NotifyFlareFlinch(const FVector& FlareLocation);
 
@@ -67,11 +77,31 @@ protected:
 	void TickStalkAmbush(float DeltaTime);
 	void TickChase(float DeltaTime);
 	void TickSearch(float DeltaTime);
+	void TickSneakAttack(float DeltaTime);
+
+	void OnPlayerSpotted(AActor* Player, const FPSPlayerStealthSnapshot& Snapshot, float Dist, AActor* BlockingGlassActor, const FVector& GlassHitLocation);
+	bool IsPlayerLookingAtRaptor(const AActor* PlayerActor, float HalfConeDeg = 40.f) const;
+	bool IsGlassBarrierHit(const FHitResult& Hit) const;
+	bool HasSightThroughMaxOneGlassLayerInternal(
+		const FVector& Start,
+		const FVector& End,
+		const AActor* IgnoreA,
+		const AActor* IgnoreB,
+		AActor*& OutFirstGlassActor,
+		FVector& OutFirstGlassHitLoc) const;
 
 	bool QueryPlayerStealth(AActor* PlayerActor, FPSPlayerStealthSnapshot& OutSnapshot) const;
-	bool EvaluateSightDetection(AActor* PlayerActor, const FPSPlayerStealthSnapshot& Snapshot, float& OutDistance) const;
+	bool EvaluateSightDetection(
+		AActor* PlayerActor,
+		const FPSPlayerStealthSnapshot& Snapshot,
+		float& OutDistance,
+		AActor*& OutBlockingGlassActor,
+		FVector& OutGlassHitLocation) const;
 	void CheckNearbyFlares();
 	bool CheckBlockingSlamDoor(float DeltaTime);
+	bool TickGlassBarrierReroute(APSRaptorCharacter* Raptor, AActor* Player, float DeltaTime);
+	void BeginGlassBarrierTest(APSRaptorCharacter* Raptor, AActor* Player, AActor* InGlassActor, const FVector& InGlassHitLoc);
+	void ResetGlassBarrierState();
 	APSHidingSpot* FindNearbyHidingSpot(const FVector& Center, float Radius) const;
 	APSHidingSpot* FindPlayerCurrentHidingSpot(const AActor* PlayerActor) const;
 	void FaceLocationSmooth(const FVector& TargetLocation, float DeltaTime, float InterpSpeed = 6.f);
@@ -151,11 +181,42 @@ protected:
 
 	// Chase state tracking
 	float ChaseTelegraphTimer = 0.f;
+	bool bSkipNextChaseTelegraph = false;
 	float LostSightTimer = 0.f;
 	float ChaseRepathTimer = 0.f;
 	bool bChaseMoveFailed = false;
 	TWeakObjectPtr<APSSlamDoor> ActiveBlockingDoor;
 	float DoorRamElapsed = 0.f;
+
+	// Glass-door / observation-glass barrier test & smart flank reroute
+	enum class EGlassBarrierPhase : uint8
+	{
+		None,
+		ApproachingGlass,
+		TestingGlass,
+		ReroutingAround
+	};
+	EGlassBarrierPhase GlassBarrierPhase = EGlassBarrierPhase::None;
+	TWeakObjectPtr<AActor> GlassBarrierActor;
+	FVector GlassApproachPoint = FVector::ZeroVector;
+	FVector GlassImpactPoint = FVector::ZeroVector;
+	FVector RememberedFlankLocation = FVector::ZeroVector;
+	float GlassTestTimer = 0.f;
+	float GlassTestDuration = 1.75f;
+	float GlassStrikeFeedbackTimer = 0.f;
+	float GlassRerouteElapsed = 0.f;
+	float GlassRerouteRepathTimer = 0.f;
+	float GlassBarrierCooldownTimer = 0.f;
+
+	// SneakAttack state tracking
+	float SneakRepathTimer = 0.f;
+	float SneakLostSightTimer = 0.f;
+
+	// Sensitive behind-hearing proximity check
+	float BehindMovementCheckTimer = 0.f;
+
+	// Showcase Gym pause flag
+	bool bShowcasePaused = false;
 
 	// Run / anti-spawn-camp tracking
 	float RunElapsedTime = 0.f;
@@ -163,13 +224,37 @@ protected:
 
 	// Tuning parameters
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SightMaxRange = 3000.f;
+	float SightMaxRange = 3800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SightHalfAngleDeg = 65.f; // 130 deg total FOV
+	float SightHalfAngleDeg = 110.f; // 220 deg total FOV (front, left, right — NOT directly behind)
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float ChaseTelegraphDuration = 0.45f;
+	float ChaseTelegraphDuration = 0.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SensitiveBehindHearingRange = 1000.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float BrokenGlassHearingRange = 1500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SneakAttackMinRange = 600.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SneakAttackMaxRange = 1800.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SneakAttackSpeed = 290.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SneakAmbushTriggerRange = 280.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SneakCaughtLookingRange = 550.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PlayerViewHalfConeDeg = 40.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float Zone1GraceDuration = 15.f;

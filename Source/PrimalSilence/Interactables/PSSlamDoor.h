@@ -53,10 +53,10 @@ public:
 	float SlamCameraShakeRadius = 800.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SlamDoor")
-	FVector ClosedPanelRelativeLocation = FVector(0.0f, 0.0f, 159.0f);
+	FVector ClosedPanelRelativeLocation = FVector(0.0f, 0.0f, 192.5f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SlamDoor")
-	FVector OpenPanelRelativeLocation = FVector(0.0f, 210.0f, 159.0f);
+	FVector OpenPanelRelativeLocation = FVector(0.0f, 210.0f, 192.5f);
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;

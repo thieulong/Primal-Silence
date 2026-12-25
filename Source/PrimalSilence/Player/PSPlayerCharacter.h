@@ -129,7 +129,9 @@ protected:
 	void UpdateMovementAndStamina(float DeltaTime);
 	void UpdateFootstepNoise(float DeltaTime);
 	bool IsInMetalCrawlspaceZone() const;
+	bool IsInBrokenGlassZone() const;
 	bool IsInWetFloorZone() const;
+	bool IsInWideHallZone() const;
 	void PlaySurfaceAwareFootstep(const FVector& FeetLoc, bool bSprintStep, bool bCrouchStep, float Volume, float Pitch);
 	void UpdateFlareState(float DeltaTime);
 	void UpdateInteractFocus();

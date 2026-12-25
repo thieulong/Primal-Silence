@@ -18,23 +18,23 @@ APSLabDoor::APSLabDoor()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
-	// Steel doorframe for 210 cm doorway with 318 cm clear height
+	// Steel doorframe for 210 cm doorway with 385 cm clear height
 	FrameTopMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrameTopMesh"));
 	FrameTopMesh->SetupAttachment(SceneRoot);
-	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 328.0f));
+	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 395.0f));
 	FrameTopMesh->SetRelativeScale3D(FVector(0.36f, 2.20f, 0.20f));
 	FrameTopMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	HingeJambMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HingeJambMesh"));
 	HingeJambMesh->SetupAttachment(SceneRoot);
-	HingeJambMesh->SetRelativeLocation(FVector(0.0f, -104.0f, 159.0f));
-	HingeJambMesh->SetRelativeScale3D(FVector(0.36f, 0.10f, 3.18f));
+	HingeJambMesh->SetRelativeLocation(FVector(0.0f, -104.0f, 192.5f));
+	HingeJambMesh->SetRelativeScale3D(FVector(0.36f, 0.10f, 3.85f));
 	HingeJambMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	StrikeJambMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StrikeJambMesh"));
 	StrikeJambMesh->SetupAttachment(SceneRoot);
-	StrikeJambMesh->SetRelativeLocation(FVector(0.0f, 104.0f, 159.0f));
-	StrikeJambMesh->SetRelativeScale3D(FVector(0.36f, 0.10f, 3.18f));
+	StrikeJambMesh->SetRelativeLocation(FVector(0.0f, 104.0f, 192.5f));
+	StrikeJambMesh->SetRelativeScale3D(FVector(0.36f, 0.10f, 3.85f));
 	StrikeJambMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	// Hinged pivot anchored on the inner edge of HingeJambMesh
@@ -42,7 +42,7 @@ APSLabDoor::APSLabDoor()
 	DoorHingePivot->SetupAttachment(SceneRoot);
 	DoorHingePivot->SetRelativeLocation(FVector(0.0f, -99.0f, 0.0f));
 
-	// Industrial door leaf: 198 cm wide (Y = [0..198] in pivot space) x 316 cm tall (Z = [1..317])
+	// Industrial door leaf: 198 cm wide (Y = [0..198] in pivot space) x 383 cm tall (Z = [1..384])
 	// Segmented around a 44 cm wide x 106 cm tall vertical vision slit at Y = [122..166], Z = [128..234]
 	LeafBottomPanel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeafBottomPanel"));
 	LeafBottomPanel->SetupAttachment(DoorHingePivot);
@@ -52,8 +52,8 @@ APSLabDoor::APSLabDoor()
 
 	LeafTopPanel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeafTopPanel"));
 	LeafTopPanel->SetupAttachment(DoorHingePivot);
-	LeafTopPanel->SetRelativeLocation(FVector(0.0f, 99.0f, 275.5f));
-	LeafTopPanel->SetRelativeScale3D(FVector(0.14f, 1.98f, 0.83f));
+	LeafTopPanel->SetRelativeLocation(FVector(0.0f, 99.0f, 309.0f));
+	LeafTopPanel->SetRelativeScale3D(FVector(0.14f, 1.98f, 1.50f));
 	LeafTopPanel->SetCollisionProfileName(TEXT("BlockAll"));
 
 	LeafHingeSidePanel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeafHingeSidePanel"));

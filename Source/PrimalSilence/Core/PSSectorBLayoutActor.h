@@ -42,7 +42,7 @@ protected:
 
 /**
  * Procedural PBR & wrecked-lab world builder for Sector B: Specimen & Genetics Wing
- * (~95m x 75m, 9500x7500 cm, ceiling 420 cm, 4 zones, interconnected multi-loop layout with zero dead ends).
+ * (~95m x 75m, 9500x7500 cm, ceiling 480 cm, 4 zones, interconnected multi-loop layout with zero dead ends).
  *
  * Call BuildSectorBLayout() in Editor (via Details button or Python) to populate and save
  * L_SectorB_Greybox.umap, with a BeginPlay safety fallback if played unbuilt.
@@ -87,8 +87,8 @@ protected:
 	void AddRotatedBoxInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& Center, const FVector& Size, const FRotator& Rotation);
 	void AddCylinderInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& Center, float Radius, float Height, const FRotator& Rotation = FRotator::ZeroRotator);
 	void AddWallSegment(const FVector& MinCorner, const FVector& MaxCorner);
-	void AddWallWithDoorwayX(float WallY, float StartX, float EndX, float DoorCenterX, float DoorWidth = 200.0f, float DoorHeight = 318.0f, float Thickness = 30.0f);
-	void AddWallWithDoorwayY(float WallX, float StartY, float EndY, float DoorCenterY, float DoorWidth = 200.0f, float DoorHeight = 318.0f, float Thickness = 30.0f);
+	void AddWallWithDoorwayX(float WallY, float StartX, float EndX, float DoorCenterX, float DoorWidth = 200.0f, float DoorHeight = 385.0f, float Thickness = 30.0f);
+	void AddWallWithDoorwayY(float WallX, float StartY, float EndY, float DoorCenterY, float DoorWidth = 200.0f, float DoorHeight = 385.0f, float Thickness = 30.0f);
 	void AddObservationGlassWallX(float WallY, float StartX, float EndX, float Thickness = 30.0f);
 	void AddObservationGlassWallY(float WallX, float StartY, float EndY, float Thickness = 30.0f);
 

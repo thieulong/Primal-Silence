@@ -23,7 +23,8 @@ enum class EPSRaptorState : uint8
 	SuspiciousLockOn	UMETA(DisplayName = "Suspicious Lock-On"),
 	StalkAmbush			UMETA(DisplayName = "Stalk Ambush"),
 	Chase				UMETA(DisplayName = "Chase"),
-	Search				UMETA(DisplayName = "Search")
+	Search				UMETA(DisplayName = "Search"),
+	SneakAttack			UMETA(DisplayName = "Sneak Attack")
 };
 
 UENUM(BlueprintType)

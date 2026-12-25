@@ -11,7 +11,7 @@ class UStaticMeshComponent;
 /**
  * Type 2 Lab Door: Sleek bi-parting pneumatic sliding glass lab door.
  * - Smooth [E] toggle (SupportsMouseDrag() == false)
- * - 318 cm clear height when open (Indoraptor-safe)
+ * - 385 cm clear height when open (+30% Indoraptor-safe)
  * - Neutral smoked reflective ContainmentGlass (ignores ECC_Visibility so player & Indoraptor see through it)
  * - Nearly silent pneumatic slide (0.25 volume, ZERO AI hearing alert)
  */

@@ -15,23 +15,23 @@ APSSlidingGlassDoor::APSSlidingGlassDoor()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
-	// Sleek brushed-aluminum outer track header (spans Z = [318..336], 318 cm clear height!)
+	// Sleek brushed-aluminum outer track header (spans Z = [385..403], 385 cm clear height!)
 	FrameTopMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrameTopMesh"));
 	FrameTopMesh->SetupAttachment(SceneRoot);
-	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 327.0f));
+	FrameTopMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 394.0f));
 	FrameTopMesh->SetRelativeScale3D(FVector(0.36f, 2.86f, 0.18f));
 	FrameTopMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	LeftJambMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeftJambMesh"));
 	LeftJambMesh->SetupAttachment(SceneRoot);
-	LeftJambMesh->SetRelativeLocation(FVector(0.0f, -137.0f, 159.0f));
-	LeftJambMesh->SetRelativeScale3D(FVector(0.36f, 0.08f, 3.18f));
+	LeftJambMesh->SetRelativeLocation(FVector(0.0f, -137.0f, 192.5f));
+	LeftJambMesh->SetRelativeScale3D(FVector(0.36f, 0.08f, 3.85f));
 	LeftJambMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	RightJambMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightJambMesh"));
 	RightJambMesh->SetupAttachment(SceneRoot);
-	RightJambMesh->SetRelativeLocation(FVector(0.0f, 137.0f, 159.0f));
-	RightJambMesh->SetRelativeScale3D(FVector(0.36f, 0.08f, 3.18f));
+	RightJambMesh->SetRelativeLocation(FVector(0.0f, 137.0f, 192.5f));
+	RightJambMesh->SetRelativeScale3D(FVector(0.36f, 0.08f, 3.85f));
 	RightJambMesh->SetCollisionProfileName(TEXT("BlockAll"));
 
 	// Subtle cyan access switches on both sides of left jamb (ECC_Visibility blocked for reliable [E] focus)
@@ -69,16 +69,16 @@ APSSlidingGlassDoor::APSSlidingGlassDoor()
 		// Smoked translucent visual glass pane (NoCollision, no shadow)
 		OutGlassVisual = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("%sGlassVisual"), Prefix));
 		OutGlassVisual->SetupAttachment(OutLeafRoot);
-		OutGlassVisual->SetRelativeLocation(FVector(0.0f, 0.0f, 160.0f));
-		OutGlassVisual->SetRelativeScale3D(FVector(0.04f, 1.24f, 2.86f));
+		OutGlassVisual->SetRelativeLocation(FVector(0.0f, 0.0f, 193.5f));
+		OutGlassVisual->SetRelativeScale3D(FVector(0.04f, 1.24f, 3.53f));
 		OutGlassVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		OutGlassVisual->SetCastShadow(false);
 
 		// Physical glass blocker that IGNORES ECC_Visibility & ECC_Camera so player & Indoraptor see right through it!
 		OutGlassCollision = CreateDefaultSubobject<UBoxComponent>(*FString::Printf(TEXT("%sGlassCollision"), Prefix));
 		OutGlassCollision->SetupAttachment(OutLeafRoot);
-		OutGlassCollision->SetRelativeLocation(FVector(0.0f, 0.0f, 159.0f));
-		OutGlassCollision->SetBoxExtent(FVector(6.0f, 66.0f, 158.0f));
+		OutGlassCollision->SetRelativeLocation(FVector(0.0f, 0.0f, 192.5f));
+		OutGlassCollision->SetBoxExtent(FVector(6.0f, 66.0f, 191.5f));
 		OutGlassCollision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		OutGlassCollision->SetCollisionResponseToAllChannels(ECR_Block);
 		OutGlassCollision->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
@@ -87,7 +87,7 @@ APSSlidingGlassDoor::APSSlidingGlassDoor()
 		// Sleek brushed-aluminum top rail, bottom kick rail, and central vertical handle stile (block ECC_Visibility for [E] aim)
 		OutTopRail = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("%sTopRail"), Prefix));
 		OutTopRail->SetupAttachment(OutLeafRoot);
-		OutTopRail->SetRelativeLocation(FVector(0.0f, 0.0f, 310.0f));
+		OutTopRail->SetRelativeLocation(FVector(0.0f, 0.0f, 377.0f));
 		OutTopRail->SetRelativeScale3D(FVector(0.09f, 1.32f, 0.14f));
 		OutTopRail->SetCollisionProfileName(TEXT("BlockAll"));
 
@@ -99,8 +99,8 @@ APSSlidingGlassDoor::APSSlidingGlassDoor()
 
 		OutMeetingStile = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("%sMeetingStile"), Prefix));
 		OutMeetingStile->SetupAttachment(OutLeafRoot);
-		OutMeetingStile->SetRelativeLocation(FVector(0.0f, MeetingStileLocalY, 159.0f));
-		OutMeetingStile->SetRelativeScale3D(FVector(0.11f, 0.09f, 3.16f));
+		OutMeetingStile->SetRelativeLocation(FVector(0.0f, MeetingStileLocalY, 192.5f));
+		OutMeetingStile->SetRelativeScale3D(FVector(0.11f, 0.09f, 3.83f));
 		OutMeetingStile->SetCollisionProfileName(TEXT("BlockAll"));
 	};
 

@@ -39,12 +39,14 @@ namespace SectorBConsts
 {
 	constexpr float MapSizeX = 9500.0f;
 	constexpr float MapSizeY = 7500.0f;
-	constexpr float CeilingZ = 420.0f;
+	constexpr float CeilingZ = 480.0f;
 	constexpr float FloorThickness = 50.0f;
 	constexpr float CeilingThickness = 50.0f;
 	constexpr float OuterWallThickness = 40.0f;
 	constexpr float InnerWallThickness = 30.0f;
 	constexpr float CrawlspaceCeilingZ = 125.0f;
+	constexpr float ElevatedVentFloorZ = 155.0f;
+	constexpr float ElevatedVentCeilingZ = 285.0f;
 }
 
 // ============================================================================
@@ -353,8 +355,8 @@ void APSSectorBWorldBuilder::UpdateNavMeshBounds()
 	}
 
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const FVector TargetOrigin(4750.0f, 3750.0f, 220.0f);
-	const FVector TargetExtent(4950.0f, 3950.0f, 420.0f);
+	const FVector TargetOrigin(4750.0f, 3750.0f, 240.0f);
+	const FVector TargetExtent(4950.0f, 3950.0f, 480.0f);
 
 	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
 	{
@@ -663,13 +665,13 @@ void APSSectorBWorldBuilder::AddSpecimenCylinder(const FVector& CenterBottom, bo
 		// Intact tall illuminated glass containment vat (Z = 55..335, radius 68cm)
 		AddCylinderInstance(SpecimenGlassInstances, CenterBottom + FVector(0.0f, 0.0f, 195.0f), 68.0f, 280.0f);
 		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 360.0f), 86.0f, 50.0f);
-		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 400.0f), 32.0f, 40.0f);
+		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 430.0f), 32.0f, 100.0f);
 	}
 	else
 	{
 		// Breached & tilted specimen cylinder: cracked leaning glass stub, torn ceiling conduit, fallen cap & jagged floor shards!
 		AddCylinderInstance(SpecimenGlassInstances, CenterBottom + FVector(6.0f, -4.0f, 92.0f), 68.0f, 82.0f, FRotator(11.0f, 24.0f, -9.0f));
-		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 385.0f), 30.0f, 75.0f, FRotator(14.0f, -20.0f, 8.0f));
+		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 445.0f), 30.0f, 75.0f, FRotator(14.0f, -20.0f, 8.0f));
 		// Knocked-off heavy top cap tilted on the floor beside the pedestal
 		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(-128.0f, 96.0f, 34.0f), 80.0f, 42.0f, FRotator(24.0f, 38.0f, -20.0f));
 		// Jagged glass shards scattered on the wet concrete floor (NoCollision)
@@ -1062,7 +1064,7 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	// - Y=[5100..7200]: Solid West wall of Zone 2 South Side Lab
 	AddWallSegment(FVector(1600.0f - 15.0f, 300.0f, 0.0f), FVector(1600.0f + 15.0f, 2300.0f, CeilingZ));
 	AddObservationGlassWallY(1600.0f, 2300.0f, 3520.0f, InnerWallThickness);
-	AddWallWithDoorwayY(1600.0f, 3520.0f, 3880.0f, 3700.0f, 200.0f, 318.0f, InnerWallThickness);
+	AddWallWithDoorwayY(1600.0f, 3520.0f, 3880.0f, 3700.0f, 200.0f, 385.0f, InnerWallThickness);
 	AddObservationGlassWallY(1600.0f, 3880.0f, 5100.0f, InnerWallThickness);
 	AddWallSegment(FVector(1600.0f - 15.0f, 5100.0f, 0.0f), FVector(1600.0f + 15.0f, 7200.0f, CeilingZ));
 
@@ -1090,13 +1092,13 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	}
 	AddObservationGlassWallX(2500.0f, 2518.0f, 4282.0f, InnerWallThickness);
 	AddObservationGlassWallX(4900.0f, 2518.0f, 4282.0f, InnerWallThickness);
-	// West wall (X=2500): Glass flanking an open 300cm central archway at Y=3700 (320cm Indoraptor clearance)
+	// West wall (X=2500): Glass flanking an open 300cm central archway at Y=3700 (385cm +30% Indoraptor clearance)
 	AddObservationGlassWallY(2500.0f, 2518.0f, 3510.0f, InnerWallThickness);
-	AddWallWithDoorwayY(2500.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 320.0f, InnerWallThickness);
+	AddWallWithDoorwayY(2500.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 385.0f, InnerWallThickness);
 	AddObservationGlassWallY(2500.0f, 3890.0f, 4882.0f, InnerWallThickness);
-	// East wall (X=4300): Glass flanking an open 300cm central archway at Y=3700 (320cm Indoraptor clearance)
+	// East wall (X=4300): Glass flanking an open 300cm central archway at Y=3700 (385cm +30% Indoraptor clearance)
 	AddObservationGlassWallY(4300.0f, 2518.0f, 3510.0f, InnerWallThickness);
-	AddWallWithDoorwayY(4300.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 320.0f, InnerWallThickness);
+	AddWallWithDoorwayY(4300.0f, 3510.0f, 3890.0f, 3700.0f, 300.0f, 385.0f, InnerWallThickness);
 	AddObservationGlassWallY(4300.0f, 3890.0f, 4882.0f, InnerWallThickness);
 
 	// Central Specimen Pillar at (3400, 3700) holding Emergency Flare Box #1 on West face
@@ -1104,32 +1106,37 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	AddBoxInstance(HazardAccentInstances, FVector(3306.0f, 3606.0f, 185.0f), FVector(3494.0f, 3794.0f, 205.0f));
 
 	// North Side Lab Flanking Partition (Y=1300, X=[1615..5185]) with TWO 280cm Sliding Glass Doorways at X=2250 & X=4550
-	AddWallWithDoorwayX(1300.0f, 1615.0f, 2850.0f, 2250.0f, 280.0f, 318.0f, InnerWallThickness);
+	AddWallWithDoorwayX(1300.0f, 1615.0f, 2850.0f, 2250.0f, 280.0f, 385.0f, InnerWallThickness);
 	AddObservationGlassWallX(1300.0f, 2850.0f, 3950.0f, InnerWallThickness);
-	AddWallWithDoorwayX(1300.0f, 3950.0f, 5185.0f, 4550.0f, 280.0f, 318.0f, InnerWallThickness);
+	AddWallWithDoorwayX(1300.0f, 3950.0f, 5185.0f, 4550.0f, 280.0f, 385.0f, InnerWallThickness);
 
 	// South Side Lab Flanking Partition (Y=6100, X=[1615..5185]) with TWO 280cm Sliding Glass Doorways at X=2250 & X=4550
-	AddWallWithDoorwayX(6100.0f, 1615.0f, 2850.0f, 2250.0f, 280.0f, 318.0f, InnerWallThickness);
+	AddWallWithDoorwayX(6100.0f, 1615.0f, 2850.0f, 2250.0f, 280.0f, 385.0f, InnerWallThickness);
 	AddObservationGlassWallX(6100.0f, 2850.0f, 3950.0f, InnerWallThickness);
-	AddWallWithDoorwayX(6100.0f, 3950.0f, 5185.0f, 4550.0f, 280.0f, 318.0f, InnerWallThickness);
+	AddWallWithDoorwayX(6100.0f, 3950.0f, 5185.0f, 4550.0f, 280.0f, 385.0f, InnerWallThickness);
 
-	// Two Main Loop Choke-Point Bulkhead Partitions for APSSlamDoor #1 (North) and #2 (South), 318cm clearance
-	AddWallWithDoorwayY(3400.0f, 1315.0f, 2485.0f, 1900.0f, 210.0f, 318.0f, InnerWallThickness);
-	AddWallWithDoorwayY(3400.0f, 4915.0f, 6085.0f, 5500.0f, 210.0f, 318.0f, InnerWallThickness);
+	// Two Main Loop Choke-Point Bulkhead Partitions for APSSlamDoor #1 (North) and #2 (South), 385cm clearance
+	AddWallWithDoorwayY(3400.0f, 1315.0f, 2485.0f, 1900.0f, 210.0f, 385.0f, InnerWallThickness);
+	AddWallWithDoorwayY(3400.0f, 4915.0f, 6085.0f, 5500.0f, 210.0f, 385.0f, InnerWallThickness);
 
 	// =========================================================================
 	// 4. ZONE 2 <-> ZONE 3 DIVIDING WALL (X = 5200, Y = [300..7200])
-	//    - North Side Lab crossing (Y=800): Hinged Lab Door #1 (210cm x 318cm)
-	//    - North Main crossing (Y=1900): Secondary MouseDragDoor #1 (200cm x 318cm)
-	//    - Center crossing (Y=3700): Always-open 300cm x 320cm bulkhead archway
-	//    - South Main crossing (Y=5500): Secondary MouseDragDoor #2 (200cm x 318cm)
-	//    - South Side Lab crossing (Y=6650): Always-open 280cm x 320cm archway
+	//    - North Side Lab crossing (Y=800): Hinged Lab Door #1 (210cm x 385cm)
+	//    - Elevated Maintenance Vent pass-through (Y=[1320..1560], Z=[155..285])
+	//    - North Main crossing (Y=1900): Secondary MouseDragDoor #1 (200cm x 385cm)
+	//    - Center crossing (Y=3700): Always-open 300cm x 385cm bulkhead archway
+	//    - South Main crossing (Y=5500): Secondary MouseDragDoor #2 (200cm x 385cm)
+	//    - South Side Lab crossing (Y=6650): Always-open 280cm x 385cm archway
 	// =========================================================================
-	AddWallWithDoorwayY(5200.0f, 300.0f, 1300.0f, 800.0f, 210.0f, 318.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 1300.0f, 2500.0f, 1900.0f, 200.0f, 318.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 2500.0f, 4900.0f, 3700.0f, 300.0f, 320.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 4900.0f, 6100.0f, 5500.0f, 200.0f, 318.0f, InnerWallThickness);
-	AddWallWithDoorwayY(5200.0f, 6100.0f, 7200.0f, 6650.0f, 280.0f, 320.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 300.0f, 1300.0f, 800.0f, 210.0f, 385.0f, InnerWallThickness);
+	// Split wall around Elevated Maintenance Vent opening (Y=[1320..1560], Z=[155..285])
+	AddWallSegment(FVector(5200.0f - 15.0f, 1300.0f, 0.0f), FVector(5200.0f + 15.0f, 1320.0f, CeilingZ));
+	AddWallSegment(FVector(5200.0f - 15.0f, 1320.0f, 0.0f), FVector(5200.0f + 15.0f, 1560.0f, ElevatedVentFloorZ));
+	AddWallSegment(FVector(5200.0f - 15.0f, 1320.0f, ElevatedVentCeilingZ), FVector(5200.0f + 15.0f, 1560.0f, CeilingZ));
+	AddWallWithDoorwayY(5200.0f, 1560.0f, 2500.0f, 1900.0f, 200.0f, 385.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 2500.0f, 4900.0f, 3700.0f, 300.0f, 385.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 4900.0f, 6100.0f, 5500.0f, 200.0f, 385.0f, InnerWallThickness);
+	AddWallWithDoorwayY(5200.0f, 6100.0f, 7200.0f, 6650.0f, 280.0f, 385.0f, InnerWallThickness);
 
 	// =========================================================================
 	// 5. ZONE 3: GENETICS, SERVER WING & DUAL MAINTENANCE CRAWLSPACES
@@ -1144,13 +1151,13 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	AddWallSegment(FVector(9240.0f, 5900.0f, 0.0f), FVector(9440.0f, 5930.0f, CeilingZ));
 	AddWallSegment(FVector(9240.0f, 6270.0f, 0.0f), FVector(9440.0f, 6300.0f, CeilingZ));
 
-	// Genetics Lab Core (X=[5900..7900], Y=[2300..3750]) — clean non-overlapping corner junctions, 318cm clearance
+	// Genetics Lab Core (X=[5900..7900], Y=[2300..3750]) — clean non-overlapping corner junctions, 385cm clearance
 	// - North wall (Y=2300): Secondary MouseDragDoor #3 at X=6900
-	AddWallWithDoorwayX(2300.0f, 5885.0f, 7915.0f, 6900.0f, 200.0f, 318.0f, InnerWallThickness);
-	// - West wall (X=5900): Hinged Lab Door #2 at Y=3025 (210cm x 318cm)
-	AddWallWithDoorwayY(5900.0f, 2315.0f, 3735.0f, 3025.0f, 210.0f, 318.0f, InnerWallThickness);
+	AddWallWithDoorwayX(2300.0f, 5885.0f, 7915.0f, 6900.0f, 200.0f, 385.0f, InnerWallThickness);
+	// - West wall (X=5900): Hinged Lab Door #2 at Y=3025 (210cm x 385cm)
+	AddWallWithDoorwayY(5900.0f, 2315.0f, 3735.0f, 3025.0f, 210.0f, 385.0f, InnerWallThickness);
 	// - East wall (X=7900): Secondary MouseDragDoor #4 at Y=3025
-	AddWallWithDoorwayY(7900.0f, 2315.0f, 3735.0f, 3025.0f, 200.0f, 318.0f, InnerWallThickness);
+	AddWallWithDoorwayY(7900.0f, 2315.0f, 3735.0f, 3025.0f, 200.0f, 385.0f, InnerWallThickness);
 	// - South wall (Y=3750): Solid wall separating Genetics Core from Crawlspace #1
 	AddWallSegment(FVector(5885.0f, 3750.0f - 15.0f, 0.0f), FVector(7915.0f, 3750.0f + 15.0f, CeilingZ));
 
@@ -1199,12 +1206,44 @@ void APSSectorBWorldBuilder::BuildArchitecture()
 	AddBoxInstance(AmberScreenInstances, FVector(8761.0f, 2065.0f, CrawlspaceCeilingZ - 4.0f), FVector(8774.0f, 2185.0f, CrawlspaceCeilingZ));
 	AddBoxInstance(AmberScreenInstances, FVector(8761.0f, 2815.0f, CrawlspaceCeilingZ - 4.0f), FVector(8774.0f, 2935.0f, CrawlspaceCeilingZ));
 
+	// CRAWLSPACE #3: Elevated Maintenance Jump-and-Crawl Vent (East-West, X=[4850..5450], Y=[1320..1560], Z=[155..285], clear height 130cm)
+	// Passes directly through the Zone 2 <-> Zone 3 North dividing wall (X=5200), connecting Zone 2 North Side Lab / North Corridor <-> Zone 3 Server Wing!
+	// Interior floor slab (Z=[143..155]), interior ceiling slab (Z=[285..299]), and duct sidewalls (Y=[1308..1320] & Y=[1560..1572])
+	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1308.0f, ElevatedVentFloorZ - 12.0f), FVector(5450.0f, 1572.0f, ElevatedVentFloorZ));
+	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1308.0f, ElevatedVentCeilingZ), FVector(5450.0f, 1572.0f, ElevatedVentCeilingZ + 14.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1308.0f, ElevatedVentFloorZ), FVector(5450.0f, 1320.0f, ElevatedVentCeilingZ));
+	AddBoxInstance(TrimPillarInstances, FVector(4850.0f, 1560.0f, ElevatedVentFloorZ), FVector(5450.0f, 1572.0f, ElevatedVentCeilingZ));
+	// Sturdy steel support legs anchoring the elevated duct to the floor at both ends
+	AddBoxInstance(TrimPillarInstances, FVector(4860.0f, 1308.0f, 0.0f), FVector(4882.0f, 1330.0f, ElevatedVentFloorZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(4860.0f, 1550.0f, 0.0f), FVector(4882.0f, 1572.0f, ElevatedVentFloorZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(5418.0f, 1308.0f, 0.0f), FVector(5440.0f, 1330.0f, ElevatedVentFloorZ - 12.0f));
+	AddBoxInstance(TrimPillarInstances, FVector(5418.0f, 1550.0f, 0.0f), FVector(5440.0f, 1572.0f, ElevatedVentFloorZ - 12.0f));
+	// Framed hazard vent portals at both entrances (West X=4850, East X=5450)
+	AddTunnelVentGrillePortal(FVector(4850.0f, 1440.0f, ElevatedVentFloorZ), FVector(-1.0f, 0.0f, 0.0f), 240.0f, ElevatedVentCeilingZ - ElevatedVentFloorZ, -1.0f);
+	AddTunnelVentGrillePortal(FVector(5450.0f, 1440.0f, ElevatedVentFloorZ), FVector(1.0f, 0.0f, 0.0f), 240.0f, ElevatedVentCeilingZ - ElevatedVentFloorZ, 1.0f);
+	AddBoxInstance(HazardAccentInstances, FVector(4842.0f, 1320.0f, ElevatedVentCeilingZ + 14.0f), FVector(4858.0f, 1560.0f, ElevatedVentCeilingZ + 32.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(5442.0f, 1320.0f, ElevatedVentCeilingZ + 14.0f), FVector(5458.0f, 1560.0f, ElevatedVentCeilingZ + 32.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(4842.0f, 1320.0f, ElevatedVentFloorZ - 16.0f), FVector(4858.0f, 1560.0f, ElevatedVentFloorZ - 2.0f));
+	AddBoxInstance(HazardAccentInstances, FVector(5442.0f, 1320.0f, ElevatedVentFloorZ - 16.0f), FVector(5458.0f, 1560.0f, ElevatedVentFloorZ - 2.0f));
+	// Interior conduit pipes + warm amber light strip along elevated vent ceiling
+	AddOverheadPipeX(1332.0f, ElevatedVentCeilingZ - 10.0f, 4870.0f, 5430.0f, 5.0f);
+	AddOverheadPipeX(1548.0f, ElevatedVentCeilingZ - 10.0f, 4870.0f, 5430.0f, 5.0f);
+	AddBoxInstance(AmberScreenInstances, FVector(5070.0f, 1433.0f, ElevatedVentCeilingZ - 4.0f), FVector(5230.0f, 1447.0f, ElevatedVentCeilingZ));
+
+	// Sturdy, climbable stepped cargo crates on BOTH sides (Jump [Space] onto 76cm lower crate -> Jump onto 148cm upper crate -> Crouch [C] into Z=155cm vent!)
+	// West Side (Zone 2 approach into X=4850)
+	AddCargoCrate(FVector(4780.0f, 1440.0f, 0.0f), FVector(140.0f, 210.0f, 148.0f), 0.0f);
+	AddCargoCrate(FVector(4645.0f, 1440.0f, 0.0f), FVector(130.0f, 180.0f, 76.0f), 0.0f);
+	// East Side (Zone 3 Server Wing approach into X=5450, cleanly clearing Server Rack Row B at Y=[1550..1650])
+	AddCargoCrate(FVector(5515.0f, 1435.0f, 0.0f), FVector(130.0f, 200.0f, 148.0f), 0.0f);
+	AddCargoCrate(FVector(5645.0f, 1425.0f, 0.0f), FVector(130.0f, 170.0f, 76.0f), 0.0f);
+
 	// =========================================================================
 	// 6. ZONE 4: EXTRACTION BULKHEAD BAY (South-East, X=[6000..9200], Y=[5000..7200])
 	//    Connected via BOTH Zone 3 South Maintenance archway (Y=5000) and SE Transition Hall (X=6000)
 	// =========================================================================
-	AddWallWithDoorwayX(5000.0f, 5985.0f, 9200.0f, 7600.0f, 340.0f, 320.0f, InnerWallThickness);
-	AddWallWithDoorwayY(6000.0f, 5015.0f, 7200.0f, 6100.0f, 340.0f, 320.0f, InnerWallThickness);
+	AddWallWithDoorwayX(5000.0f, 5985.0f, 9200.0f, 7600.0f, 340.0f, 385.0f, InnerWallThickness);
+	AddWallWithDoorwayY(6000.0f, 5015.0f, 7200.0f, 6100.0f, 340.0f, 385.0f, InnerWallThickness);
 }
 
 void APSSectorBWorldBuilder::BuildPropsAndDetails()
@@ -1231,11 +1270,11 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddBoxInstance(TrimPillarInstances, FVector(460.0f, 5070.0f, 0.0f), FVector(920.0f, 5190.0f, 230.0f));
 	AddOverturnedCart(FVector(1180.0f, 4760.0f, 0.0f), -24.0f);
 	AddRubblePile(FVector(1420.0f, 2360.0f, 0.0f), 0.9f, 18.0f);
-	AddBrokenHangingPipe(FVector(1220.0f, 2950.0f, CeilingZ), 135.0f, 18.0f, 35.0f, 13.0f);
+	AddBrokenHangingPipe(FVector(1220.0f, 2950.0f, CeilingZ), 100.0f, 18.0f, 35.0f, 13.0f);
 	AddFloorCableRun(FVector(220.0f, 2320.0f, 0.0f), FVector(1520.0f, 2380.0f, 0.0f));
 	AddFloorHazardStripeX(3700.0f, 300.0f, 1560.0f, 28.0f);
-	AddOverheadPipeX(2750.0f, 375.0f, 40.0f, 1580.0f, 16.0f);
-	AddOverheadPipeX(4650.0f, 375.0f, 40.0f, 1580.0f, 16.0f);
+	AddOverheadPipeX(2750.0f, 435.0f, 40.0f, 1580.0f, 16.0f);
+	AddOverheadPipeX(4650.0f, 435.0f, 40.0f, 1580.0f, 16.0f);
 
 	// =========================================================================
 	// ZONE 2 PROPS: 4 Cryo-Specimen Cylinders (2 BREACHED/TILTED!), Side Lab Wreckage,
@@ -1265,8 +1304,8 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddOverturnedCart(FVector(4120.0f, 5140.0f, 0.0f), -35.0f);
 	AddRubblePile(FVector(1720.0f, 1520.0f, 0.0f), 1.1f, 12.0f);
 	AddRubblePile(FVector(5040.0f, 4720.0f, 0.0f), 1.0f, -44.0f);
-	AddBrokenHangingPipe(FVector(2050.0f, 2550.0f, CeilingZ), 145.0f, -15.0f, 60.0f, 14.0f);
-	AddBrokenHangingPipe(FVector(4750.0f, 4400.0f, CeilingZ), 130.0f, 16.0f, -45.0f, 14.0f);
+	AddBrokenHangingPipe(FVector(2050.0f, 2550.0f, CeilingZ), 105.0f, -15.0f, 60.0f, 14.0f);
+	AddBrokenHangingPipe(FVector(4750.0f, 4400.0f, CeilingZ), 100.0f, 16.0f, -45.0f, 14.0f);
 	AddFloorCableRun(FVector(1680.0f, 1380.0f, 0.0f), FVector(3280.0f, 1380.0f, 0.0f));
 	AddFloorCableRun(FVector(3520.0f, 6020.0f, 0.0f), FVector(5120.0f, 6020.0f, 0.0f));
 
@@ -1275,8 +1314,8 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	{
 		AddBoxInstance(TrimPillarInstances, FVector(RibX - 20.0f, 300.0f, CeilingZ - 32.0f), FVector(RibX + 20.0f, 7200.0f, CeilingZ));
 	}
-	AddOverheadPipeX(1900.0f, 368.0f, 1620.0f, 5180.0f, 16.0f);
-	AddOverheadPipeX(5500.0f, 368.0f, 1620.0f, 5180.0f, 16.0f);
+	AddOverheadPipeX(1900.0f, 432.0f, 1620.0f, 5180.0f, 16.0f);
+	AddOverheadPipeX(5500.0f, 432.0f, 1620.0f, 5180.0f, 16.0f);
 	AddFloorHazardStripeY(2050.0f, 1900.0f, 5500.0f, 22.0f);
 	AddFloorHazardStripeY(4750.0f, 1900.0f, 5500.0f, 22.0f);
 
@@ -1307,15 +1346,15 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddRubblePile(FVector(5340.0f, 1180.0f, 0.0f), 1.0f, 25.0f);
 	AddRubblePile(FVector(7980.0f, 3660.0f, 0.0f), 1.1f, -18.0f);
 	AddRubblePile(FVector(8980.0f, 4680.0f, 0.0f), 1.2f, 40.0f);
-	AddBrokenHangingPipe(FVector(6280.0f, 1260.0f, CeilingZ), 130.0f, 20.0f, -30.0f, 15.0f);
-	AddBrokenHangingPipe(FVector(8260.0f, 3600.0f, CeilingZ), 140.0f, -16.0f, 15.0f, 14.0f);
+	AddBrokenHangingPipe(FVector(6280.0f, 1260.0f, CeilingZ), 100.0f, 20.0f, -30.0f, 15.0f);
+	AddBrokenHangingPipe(FVector(8260.0f, 3600.0f, CeilingZ), 105.0f, -16.0f, 15.0f, 14.0f);
 	AddFloorCableRun(FVector(5280.0f, 420.0f, 0.0f), FVector(7100.0f, 420.0f, 0.0f));
 	AddFloorCableRun(FVector(5960.0f, 4120.0f, 0.0f), FVector(7880.0f, 4120.0f, 0.0f));
 
 	// Overhead Pipework in Zone 3
-	AddOverheadPipeX(650.0f, 372.0f, 5220.0f, 9180.0f, 16.0f);
-	AddOverheadPipeX(4480.0f, 372.0f, 5220.0f, 9180.0f, 18.0f);
-	AddOverheadPipeY(8260.0f, 390.0f, 340.0f, 4980.0f, 16.0f);
+	AddOverheadPipeX(650.0f, 434.0f, 5220.0f, 9180.0f, 16.0f);
+	AddOverheadPipeX(4480.0f, 434.0f, 5220.0f, 9180.0f, 18.0f);
+	AddOverheadPipeY(8260.0f, 448.0f, 340.0f, 4980.0f, 16.0f);
 
 	// =========================================================================
 	// ZONE 4 PROPS: Reinforced Bulkhead Ribs, Cargo Crates & Overturned Trolleys
@@ -1496,6 +1535,13 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 		NavBlocker2->ConfigureExtent(FVector(125.0f, 780.0f, 70.0f));
 	}
 
+	// Crawlspace #3 Hiding Spot + NavMesh Exclusion (Elevated Maintenance Jump-and-Crawl Vent, Z=[155..285])
+	SpawnSectorActor<APSHidingSpot>(FVector(5150.0f, 1440.0f, 210.0f), FRotator::ZeroRotator, TEXT("PS_HidingSpot_Crawlspace3_ElevatedVent"));
+	if (APSCrawlspaceNavBlocker* NavBlocker3 = SpawnSectorActor<APSCrawlspaceNavBlocker>(FVector(5150.0f, 1440.0f, 220.0f), FRotator::ZeroRotator, TEXT("PS_CrawlspaceNavExclusion_Elevated")))
+	{
+		NavBlocker3->ConfigureExtent(FVector(320.0f, 130.0f, 80.0f));
+	}
+
 	// 7. Three Candidate Breaker Terminals in Zone 3 (GameMode activates 2 of 3 per run!)
 	SpawnSectorActor<APSBreakerTerminal>(FVector(5750.0f, 370.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), TEXT("PS_Breaker_1_ServerWingNW"));
 	SpawnSectorActor<APSBreakerTerminal>(FVector(9120.0f, 1200.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Breaker_2_MaintenanceNE"));
@@ -1536,8 +1582,8 @@ void APSSectorBWorldBuilder::BuildGameplayActors()
 		}
 	}
 
-	// 10. Indoraptor Predator (spawned in Zone 3 open Server Wing corridor at Z=125 matching CapsuleHalfHeight=118cm)
-	SpawnSectorActor<APSRaptorCharacter>(FVector(7050.0f, 1950.0f, 125.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Indoraptor_Zone3"));
+	// 10. Indoraptor Predator (spawned in Zone 3 open Server Wing corridor at Z=152 matching +30% CapsuleHalfHeight=148cm)
+	SpawnSectorActor<APSRaptorCharacter>(FVector(7050.0f, 1950.0f, 152.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_Indoraptor_Zone3"));
 
 	// 11. Sector B Horror Audio Director (2D hum bed, Uneasy Silence ducking, pipe drip emitters)
 	SpawnSectorActor<APSAudioDirector>(FVector(4750.0f, 3750.0f, 360.0f), FRotator::ZeroRotator, TEXT("PS_AudioDirector"));
@@ -1646,35 +1692,35 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 	const FLinearColor CryoCyan(0.14f, 0.88f, 0.82f, 1.0f);
 
 	// Zone 1: Suspended fluorescent worklight + wall-mounted security monitor sconce + ceiling-caged red shutter beacon
-	SpawnLabLight(FVector(580.0f, 3700.0f, 345.0f), DimEmergencyWhite, 1100.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z1_AirlockDim"), true, false);
+	SpawnLabLight(FVector(580.0f, 3700.0f, 405.0f), DimEmergencyWhite, 1100.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z1_AirlockDim"), true, false);
 	SpawnLabLight(FVector(880.0f, 2236.0f, 252.0f), CryoCyan, 480.0f, 620.0f, EPSLightFixtureType::WallMonitorSconce, false, TEXT("PS_Light_Z1_SecurityMonitors"), false, false, FVector(0.0f, 1.0f, 0.0f));
-	SpawnLabLight(FVector(1510.0f, 3700.0f, 344.0f), EmergencyRed, 1100.0f, 780.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z1_ShutterWarningBeacon"), true);
+	SpawnLabLight(FVector(1510.0f, 3700.0f, 412.0f), EmergencyRed, 1100.0f, 780.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z1_ShutterWarningBeacon"), true);
 
-	// Zone 2: Specimen cap/pedestal lights, ceiling-caged slam beacons (above 318cm lintel) + suspended corridor fluorescents
+	// Zone 2: Specimen cap/pedestal lights, ceiling-caged slam beacons (above 385cm lintel) + suspended corridor fluorescents
 	SpawnLabLight(FVector(2900.0f, 2950.0f, 322.0f), CryoCyan, 1150.0f, 740.0f, EPSLightFixtureType::SpecimenCap, false, TEXT("PS_Light_Z2_CryoVat_NW"), false);
 	SpawnLabLight(FVector(3900.0f, 2950.0f, 72.0f), DimAmber, 680.0f, 580.0f, EPSLightFixtureType::SpecimenCap, true, TEXT("PS_Light_Z2_CryoVat_NE_Breached"), false);
 	SpawnLabLight(FVector(2900.0f, 4450.0f, 72.0f), DimAmber, 680.0f, 580.0f, EPSLightFixtureType::SpecimenCap, true, TEXT("PS_Light_Z2_CryoVat_SW_Breached"), false);
 	SpawnLabLight(FVector(3900.0f, 4450.0f, 322.0f), CryoCyan, 1150.0f, 740.0f, EPSLightFixtureType::SpecimenCap, false, TEXT("PS_Light_Z2_CryoVat_SE"), false);
-	SpawnLabLight(FVector(3345.0f, 1900.0f, 352.0f), EmergencyRed, 1050.0f, 820.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z2_RedSlamNorth"), true);
-	SpawnLabLight(FVector(3345.0f, 5500.0f, 352.0f), EmergencyRed, 1050.0f, 820.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z2_RedSlamSouth"), true);
-	SpawnLabLight(FVector(2050.0f, 3700.0f, 345.0f), DimEmergencyWhite, 950.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_WestPromenadeFill"), false, true);
-	SpawnLabLight(FVector(4750.0f, 3700.0f, 345.0f), DimEmergencyWhite, 950.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_EastPromenadeFill"), false, true);
-	SpawnLabLight(FVector(3320.0f, 800.0f, 335.0f), DimAmber, 820.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_NorthSideLabFill"), false, false);
-	SpawnLabLight(FVector(3320.0f, 6650.0f, 335.0f), DimAmber, 820.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_SouthSideLabFill"), false, false);
+	SpawnLabLight(FVector(3345.0f, 1900.0f, 416.0f), EmergencyRed, 1050.0f, 820.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z2_RedSlamNorth"), true);
+	SpawnLabLight(FVector(3345.0f, 5500.0f, 416.0f), EmergencyRed, 1050.0f, 820.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z2_RedSlamSouth"), true);
+	SpawnLabLight(FVector(2050.0f, 3700.0f, 405.0f), DimEmergencyWhite, 950.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_WestPromenadeFill"), false, true);
+	SpawnLabLight(FVector(4750.0f, 3700.0f, 405.0f), DimEmergencyWhite, 950.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_EastPromenadeFill"), false, true);
+	SpawnLabLight(FVector(3320.0f, 800.0f, 398.0f), DimAmber, 820.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_NorthSideLabFill"), false, false);
+	SpawnLabLight(FVector(3320.0f, 6650.0f, 398.0f), DimAmber, 820.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_SouthSideLabFill"), false, false);
 
 	// Zone 3: Suspended server aisle & genetics core fluorescents + ceiling-caged red maintenance strobes
-	SpawnLabLight(FVector(6300.0f, 1260.0f, 335.0f), DimAmber, 920.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_ServerFaultGlow"), false, false);
-	SpawnLabLight(FVector(7450.0f, 1950.0f, 340.0f), DimEmergencyWhite, 960.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_ServerSouthAisleFill"), false, false);
-	SpawnLabLight(FVector(8450.0f, 1200.0f, 340.0f), EmergencyRed, 1050.0f, 860.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z3_RedMaintenanceNE"), true);
-	SpawnLabLight(FVector(6900.0f, 3025.0f, 335.0f), CryoCyan, 900.0f, 1050.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_GeneticsConsoleGlow"), false, false);
-	SpawnLabLight(FVector(6900.0f, 4500.0f, 335.0f), EmergencyRed, 980.0f, 860.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z3_RedMaintenanceSouth"), true);
-	SpawnLabLight(FVector(8320.0f, 3025.0f, 340.0f), DimEmergencyWhite, 860.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_EastCatwalkFill"), false, true);
+	SpawnLabLight(FVector(6300.0f, 1260.0f, 398.0f), DimAmber, 920.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_ServerFaultGlow"), false, false);
+	SpawnLabLight(FVector(7450.0f, 1950.0f, 402.0f), DimEmergencyWhite, 960.0f, 1250.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_ServerSouthAisleFill"), false, false);
+	SpawnLabLight(FVector(8450.0f, 1200.0f, 402.0f), EmergencyRed, 1050.0f, 860.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z3_RedMaintenanceNE"), true);
+	SpawnLabLight(FVector(6900.0f, 3025.0f, 398.0f), CryoCyan, 900.0f, 1050.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_GeneticsConsoleGlow"), false, false);
+	SpawnLabLight(FVector(6900.0f, 4500.0f, 398.0f), EmergencyRed, 980.0f, 860.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z3_RedMaintenanceSouth"), true);
+	SpawnLabLight(FVector(8320.0f, 3025.0f, 402.0f), DimEmergencyWhite, 860.0f, 1150.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z3_EastCatwalkFill"), false, true);
 
 	// Zone 4: Suspended bay fluorescents (clear of ceiling ribs) + ceiling-caged pulsing red extraction strobes
-	SpawnLabLight(FVector(7400.0f, 6100.0f, 345.0f), DimEmergencyWhite, 960.0f, 1300.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z4_BayCenterFill"), false, false);
-	SpawnLabLight(FVector(8920.0f, 6100.0f, 345.0f), DimEmergencyWhite, 760.0f, 880.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z4_BulkheadConsoleDim"), false, true);
-	SpawnLabLight(FVector(8650.0f, 5450.0f, 325.0f), EmergencyRed, 1250.0f, 940.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z4_RedBeaconNorth"), true);
-	SpawnLabLight(FVector(8650.0f, 6750.0f, 325.0f), EmergencyRed, 1250.0f, 940.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z4_RedBeaconSouth"), true);
+	SpawnLabLight(FVector(7400.0f, 6100.0f, 405.0f), DimEmergencyWhite, 960.0f, 1300.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z4_BayCenterFill"), false, false);
+	SpawnLabLight(FVector(8920.0f, 6100.0f, 405.0f), DimEmergencyWhite, 760.0f, 880.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z4_BulkheadConsoleDim"), false, true);
+	SpawnLabLight(FVector(8650.0f, 5450.0f, 395.0f), EmergencyRed, 1250.0f, 940.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z4_RedBeaconNorth"), true);
+	SpawnLabLight(FVector(8650.0f, 6750.0f, 395.0f), EmergencyRed, 1250.0f, 940.0f, EPSLightFixtureType::EmergencyStrobe, true, TEXT("PS_Light_Z4_RedBeaconSouth"), true);
 
 	// Connecting Tunnel Interior Conduit Lights (strictly <= 500 cd so shadow stealth inside crawlspaces is preserved!)
 	auto SpawnTunnelConduitLight = [this, &DimAmber](const FVector& Loc, const FString& Name)
@@ -1697,4 +1743,7 @@ void APSSectorBWorldBuilder::BuildAtmosphereAndLighting()
 	SpawnTunnelConduitLight(FVector(7350.0f, 3882.5f, 114.0f), TEXT("PS_Light_Tunnel1_ConduitEast"));
 	SpawnTunnelConduitLight(FVector(8767.5f, 2125.0f, 114.0f), TEXT("PS_Light_Tunnel2_ConduitNorth"));
 	SpawnTunnelConduitLight(FVector(8767.5f, 2875.0f, 114.0f), TEXT("PS_Light_Tunnel2_ConduitSouth"));
+	SpawnTunnelConduitLight(FVector(5150.0f, 1440.0f, 274.0f), TEXT("PS_Light_Tunnel3_ElevatedVentConduit"));
+	// Subtle warm amber worklight above West stepped crates so the elevated jump-and-crawl vent is immediately readable
+	SpawnLabLight(FVector(4720.0f, 1440.0f, 385.0f), DimAmber, 680.0f, 760.0f, EPSLightFixtureType::CeilingFluorescent, false, TEXT("PS_Light_Z2_ElevatedVentApproach"), false, false);
 }
