@@ -162,10 +162,10 @@ public:
 	float StalkAmbushSpeed = 380.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SneakAttackSpeed = 310.f;
+	float SneakAttackSpeed = 260.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float ChaseSpeed = 675.f;
+	float ChaseSpeed = 620.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
 	float SearchSpeed = 240.f;

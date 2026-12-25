@@ -48,6 +48,7 @@ APSLabDoor::APSLabDoor()
 	DoorLeafVisualMesh->SetCollisionProfileName(TEXT("BlockAll"));
 	DoorLeafVisualMesh->SetVisibility(false);
 	DoorLeafVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	DoorLeafVisualMesh->SetCanEverAffectNavigation(false);
 
 	// Industrial door leaf: 198 cm wide (Y = [0..198] in pivot space) x 383 cm tall (Z = [1..384])
 	// Segmented around a 44 cm wide x 106 cm tall vertical vision slit at Y = [122..166], Z = [128..234]
@@ -56,24 +57,28 @@ APSLabDoor::APSLabDoor()
 	LeafBottomPanel->SetRelativeLocation(FVector(0.0f, 99.0f, 64.5f));
 	LeafBottomPanel->SetRelativeScale3D(FVector(0.14f, 1.98f, 1.27f));
 	LeafBottomPanel->SetCollisionProfileName(TEXT("BlockAll"));
+	LeafBottomPanel->SetCanEverAffectNavigation(false);
 
 	LeafTopPanel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeafTopPanel"));
 	LeafTopPanel->SetupAttachment(DoorHingePivot);
 	LeafTopPanel->SetRelativeLocation(FVector(0.0f, 99.0f, 309.0f));
 	LeafTopPanel->SetRelativeScale3D(FVector(0.14f, 1.98f, 1.50f));
 	LeafTopPanel->SetCollisionProfileName(TEXT("BlockAll"));
+	LeafTopPanel->SetCanEverAffectNavigation(false);
 
 	LeafHingeSidePanel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeafHingeSidePanel"));
 	LeafHingeSidePanel->SetupAttachment(DoorHingePivot);
 	LeafHingeSidePanel->SetRelativeLocation(FVector(0.0f, 61.0f, 181.0f));
 	LeafHingeSidePanel->SetRelativeScale3D(FVector(0.14f, 1.22f, 1.06f));
 	LeafHingeSidePanel->SetCollisionProfileName(TEXT("BlockAll"));
+	LeafHingeSidePanel->SetCanEverAffectNavigation(false);
 
 	LeafLatchSidePanel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeafLatchSidePanel"));
 	LeafLatchSidePanel->SetupAttachment(DoorHingePivot);
 	LeafLatchSidePanel->SetRelativeLocation(FVector(0.0f, 182.0f, 181.0f));
 	LeafLatchSidePanel->SetRelativeScale3D(FVector(0.14f, 0.32f, 1.06f));
 	LeafLatchSidePanel->SetCollisionProfileName(TEXT("BlockAll"));
+	LeafLatchSidePanel->SetCanEverAffectNavigation(false);
 
 	// Small eye-level glass vision slit (NoCollision so sightlines pass cleanly through the slit)
 	VisionSlitGlassMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("VisionSlitGlassMesh"));
@@ -82,6 +87,7 @@ APSLabDoor::APSLabDoor()
 	VisionSlitGlassMesh->SetRelativeScale3D(FVector(0.04f, 0.44f, 1.06f));
 	VisionSlitGlassMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	VisionSlitGlassMesh->SetCastShadow(false);
+	VisionSlitGlassMesh->SetCanEverAffectNavigation(false);
 
 	// Industrial lever/push handles on both faces of the door leaf
 	FrontHandleMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrontHandleMesh"));
@@ -89,12 +95,14 @@ APSLabDoor::APSLabDoor()
 	FrontHandleMesh->SetRelativeLocation(FVector(10.0f, 178.0f, 114.0f));
 	FrontHandleMesh->SetRelativeScale3D(FVector(0.06f, 0.24f, 0.08f));
 	FrontHandleMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FrontHandleMesh->SetCanEverAffectNavigation(false);
 
 	BackHandleMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BackHandleMesh"));
 	BackHandleMesh->SetupAttachment(DoorHingePivot);
 	BackHandleMesh->SetRelativeLocation(FVector(-10.0f, 178.0f, 114.0f));
 	BackHandleMesh->SetRelativeScale3D(FVector(0.06f, 0.24f, 0.08f));
 	BackHandleMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BackHandleMesh->SetCanEverAffectNavigation(false);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeMeshAsset.Succeeded())

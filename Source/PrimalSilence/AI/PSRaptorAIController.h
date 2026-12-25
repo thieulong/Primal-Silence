@@ -16,6 +16,7 @@ class APSLabDoor;
 class APSMouseDragDoor;
 class APSSlamDoor;
 class APSSlidingGlassDoor;
+class APSFlareActor;
 
 UCLASS()
 class PRIMALSILENCE_API APSRaptorAIController : public AAIController
@@ -101,6 +102,9 @@ protected:
 		AActor*& OutBlockingGlassActor,
 		FVector& OutGlassHitLocation) const;
 	void CheckNearbyFlares();
+	void BeginFlareDistraction(APSFlareActor* Flare);
+	void TickFlareDistraction(float DeltaTime, APSRaptorCharacter* Raptor);
+	bool IsLocationFromIgnoredFlare(const FVector& Location, float Tolerance = 260.f) const;
 	void CheckAndPushNearbyDoors(float DeltaTime);
 	void UpdateAmbientHorrorCues(float DeltaTime, APSRaptorCharacter* Raptor);
 	bool CheckBlockingSlamDoor(float DeltaTime);
@@ -174,6 +178,18 @@ protected:
 	float LockOnTimer = 0.f;
 	int32 LockOnStepsTaken = 0;
 	FVector LockOnPlayerAnchorPos = FVector::ZeroVector;
+	float SuspiciousDismissCooldown = 0.f;
+
+	// Flare distraction state (one-time per flare: 1.85s Roar + 0.8s Disappointed Head Shake -> 10m Search)
+	TSet<TWeakObjectPtr<APSFlareActor>> IgnoredFlares;
+	bool bIsFlareDistracted = false;
+	float FlareDistractionTimer = 0.f;
+	bool bFlareDisappointedShakeTriggered = false;
+	FVector ActiveFlareLocation = FVector::ZeroVector;
+	bool bFlareInterruptedChase = false;
+	FVector FlarePostSearchCenter = FVector::ZeroVector;
+	float FlarePostSearchRadius = 1000.f;
+	bool bUseFlareSearchCenter = false;
 
 	// StalkAmbush / Bent-Down Silent Camp state tracking
 	FVector AmbushLocation = FVector::ZeroVector;
@@ -266,7 +282,13 @@ protected:
 	float SneakAttackMaxRange = 2400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SneakAttackSpeed = 290.f;
+	float SneakAttackSpeed = 260.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float AmbushLockOnDuration = 2.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PointBlankChaseRange = 450.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float SneakAmbushTriggerRange = 280.f;
@@ -320,7 +342,7 @@ protected:
 	float StillnessMaxMouseDelta = 1.5f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float FlareFlinchRange = 300.f;
+	float FlareFlinchRange = 600.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float SearchHidingSpotRadius = 900.f;
@@ -332,7 +354,7 @@ protected:
 	float PatrolMoveRetryInterval = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolPauseChance = 0.40f;
+	float PatrolPauseChance = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolMinSpeed = 150.f;

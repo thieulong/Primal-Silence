@@ -81,6 +81,7 @@ APSSlamDoor::APSSlamDoor()
 	DoorPanelMesh->SetRelativeLocation(OpenPanelRelativeLocation);
 	DoorPanelMesh->SetRelativeScale3D(FVector(0.28f, 2.1f, 3.85f));
 	DoorPanelMesh->SetCollisionProfileName(TEXT("BlockAll"));
+	DoorPanelMesh->SetCanEverAffectNavigation(false);
 
 	NavBlockVolume = CreateDefaultSubobject<UBoxComponent>(TEXT("NavBlockVolume"));
 	NavBlockVolume->SetupAttachment(SceneRoot);
@@ -175,6 +176,11 @@ void APSSlamDoor::OnConstruction(const FTransform& Transform)
 		{
 			BackControlPanelMesh->SetMaterial(0, EmissiveMat);
 		}
+	}
+
+	if (DoorPanelMesh)
+	{
+		DoorPanelMesh->SetCanEverAffectNavigation(bIsSlammedClosed);
 	}
 }
 
@@ -389,6 +395,7 @@ void APSSlamDoor::ApplyDoorState()
 	{
 		DoorPanelMesh->SetRelativeLocation(bIsSlammedClosed ? ClosedPanelRelativeLocation : OpenPanelRelativeLocation);
 		DoorPanelMesh->SetCollisionEnabled(bIsSlammedClosed ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::QueryOnly);
+		DoorPanelMesh->SetCanEverAffectNavigation(bIsSlammedClosed);
 	}
 
 	if (NavBlockVolume)

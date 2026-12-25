@@ -2330,6 +2330,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				DesiredSpinePitch = -22.f;
 				DesiredNeckPitch = -16.f;
 				DesiredHeadLevelCompPitch = 16.f;
+				DesiredHeadRoll = 0.f;
 				DesiredJawOpen = 8.f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 3.8f)) * 4.f;
 				DesiredArmSprintPumpAlpha = 1.0f;
 				DesiredTailPitchBias = -10.f;
@@ -2425,17 +2426,6 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		{
 			ApplyTopDownBiteCurve(CaptureElapsed, false);
 		}
-		else if (IsFlinching())
-		{
-			DesiredPitch = 10.f;
-			DesiredSpinePitch = 14.f;
-			DesiredNeckPitch = 20.f;
-			DesiredNeckYaw = FMath::Sin(FlinchRemainingTime * 22.f) * 26.f;
-			DesiredHeadRoll = -22.f;
-			DesiredJawOpen = 30.f;
-			DesiredArmSprintPumpAlpha = 0.f;
-			TailAmpDeg = 5.5f;
-		}
 		else if (bIsBentDownCamping)
 		{
 			ApplyBentDownTargetLock(BentDownLookTarget);
@@ -2447,6 +2437,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredSpinePitch = -18.f;
 			DesiredNeckPitch = -14.f;
 			DesiredHeadLevelCompPitch = 14.f;
+			DesiredHeadRoll = 0.f;
 			DesiredJawOpen = 36.f;
 			DesiredArmSprintPumpAlpha = 0.75f;
 			DesiredTailPitchBias = -8.f;
@@ -2454,12 +2445,13 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		}
 		else if (bChasing)
 		{
-			// Heavy grounded bipedal sprint: aggressive horizontal spine/neck line, calm heavy tail, inward pumping arms
+			// Heavy grounded bipedal sprint: aggressive horizontal spine/neck line, level head (Roll=0), calm heavy tail, inward pumping arms
 			DesiredPitch = -11.f + (bMoving ? -FMath::Max(0.f, FMath::Sin(2.f * GaitCycleTime + 0.35f)) * 2.8f : 0.f);
 			DesiredCrouch = -13.f;
 			DesiredSpinePitch = -22.f;
 			DesiredNeckPitch = -16.f;
 			DesiredHeadLevelCompPitch = 16.f;
+			DesiredHeadRoll = 0.f;
 			DesiredJawOpen = 7.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 3.8f)) * 3.5f;
 			DesiredArmSprintPumpAlpha = 1.0f;
 			DesiredTailPitchBias = -10.f;
@@ -2838,7 +2830,8 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		Pose.NeckPitchDeg = CurrentHeadPitch;
 		Pose.HeadLevelCompPitchDeg = CurrentHeadLevelCompPitch;
 		Pose.NeckYawDeg = CurrentHeadYaw;
-		Pose.HeadRollDeg = CurrentHeadRoll;
+		// During Chase sprint, counter-level head roll (-CurrentBodyRoll) so the head NEVER tilts sideways while sprinting!
+		Pose.HeadRollDeg = (bChasing && DisappointedShakeTimer <= 0.f) ? -CurrentBodyRoll : CurrentHeadRoll;
 		Pose.JawOpenDeg = CurrentJawOpen;
 		Pose.ArmSprintPumpAlpha = CurrentArmSprintPumpAlpha;
 		Pose.ArmOrganicPhase = ArmOrganicTime;
@@ -2881,13 +2874,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 	float DesiredRoll = TargetHeadRoll;
 	float DesiredYaw = TargetHeadYaw;
 
-	if (IsFlinching())
-	{
-		DesiredPitch = 36.f;
-		DesiredYaw = FMath::Sin(FlinchRemainingTime * 22.f) * 18.f;
-		DesiredRoll = -16.f;
-	}
-	else if (bIsChaseTelegraphing)
+	if (bIsChaseTelegraphing)
 	{
 		// Menacing crouch-windup pose: snout dipped low before the lunge
 		DesiredPitch = -26.f;
@@ -2895,6 +2882,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 	else if (State == EPSRaptorState::Chase)
 	{
 		DesiredPitch = -10.f;
+		DesiredRoll = 0.f;
 	}
 
 	CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredRoll, DeltaTime, 7.f);
@@ -3000,30 +2988,9 @@ void APSRaptorCharacter::CheckCaptureOverlap()
 
 void APSRaptorCharacter::TriggerFlareFlinch(FVector FlareLocation)
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	const float Now = World->GetTimeSeconds();
-	if (Now - LastFlinchTriggerTime < FlinchCooldown)
-	{
-		return;
-	}
-
-	LastFlinchTriggerTime = Now;
-	FlinchRemainingTime = FlinchDuration;
+	// Delegate flare handling cleanly to the AI controller's one-time Roar + Disappointed Head Shake distraction
+	// (no legacy rapid sky-headshake flinch loop).
 	LastFlinchSourceLocation = FlareLocation;
-
-	if (BreathAudioComp && BreathAudioComp->IsPlaying())
-	{
-		BreathAudioComp->FadeOut(0.15f, 0.f);
-	}
-
-	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_FlinchRecoil, GetHeadAudioLocation(), 1.05f, FMath::FRandRange(0.95f, 1.05f));
-
-	UE_LOG(LogTemp, Log, TEXT("[Raptor] FLARE FLINCH triggered for %.1fs by flare at %s"), FlinchDuration, *FlareLocation.ToCompactString());
 
 	if (APSRaptorAIController* AI = Cast<APSRaptorAIController>(GetController()))
 	{
