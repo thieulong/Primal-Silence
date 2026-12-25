@@ -32,6 +32,16 @@ APSBreakerTerminal::APSBreakerTerminal()
 	LeverMesh->SetRelativeScale3D(FVector(0.35f, 0.18f, 0.45f));
 	LeverMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	SwitchPropMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SwitchPropMesh"));
+	SwitchPropMesh->SetupAttachment(SceneRoot);
+	// SM_IndustrialSwitch bounds: Min=(-22.13, -28.47, 59.52), Size=(44.83, 32.71, 66.07), back at +Y=4.24, front at -Y=-28.47.
+	// Yaw=+90 deg faces front toward +X (CabinetMesh front face at X=+22.5); Scale=0.50 -> ~22.4x16.4x33.0 cm, centered at Z=122 beside LeverMesh.
+	SwitchPropMesh->SetRelativeLocation(FVector(24.1f, 25.0f, 75.7f));
+	SwitchPropMesh->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
+	SwitchPropMesh->SetRelativeScale3D(FVector(0.50f));
+	SwitchPropMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SwitchPropMesh->SetCanEverAffectNavigation(false);
+
 	IndicatorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("IndicatorMesh"));
 	IndicatorMesh->SetupAttachment(CabinetMesh);
 	IndicatorMesh->SetRelativeLocation(FVector(55.0f, 0.0f, 45.0f));
@@ -84,6 +94,8 @@ void APSBreakerTerminal::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
+	EnsureSwitchPropMeshLoaded();
+
 	if (UMaterialInterface* MetalMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
 	{
 		if (CabinetMesh)
@@ -124,6 +136,8 @@ void APSBreakerTerminal::OnConstruction(const FTransform& Transform)
 void APSBreakerTerminal::BeginPlay()
 {
 	Super::BeginPlay();
+
+	EnsureSwitchPropMeshLoaded();
 
 	if (CabinetMesh)
 	{
@@ -311,6 +325,17 @@ void APSBreakerTerminal::EmitSustainedResetNoise()
 		if (SustainedNoiseElapsed >= SustainedNoiseDuration)
 		{
 			World->GetTimerManager().ClearTimer(SustainedNoiseTimerHandle);
+		}
+	}
+}
+
+void APSBreakerTerminal::EnsureSwitchPropMeshLoaded()
+{
+	if (SwitchPropMesh && !SwitchPropMesh->GetStaticMesh())
+	{
+		if (UStaticMesh* SwitchAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Environment/LabAssets/IndustrialSwitch/SM_IndustrialSwitch.SM_IndustrialSwitch")))
+		{
+			SwitchPropMesh->SetStaticMesh(SwitchAsset);
 		}
 	}
 }

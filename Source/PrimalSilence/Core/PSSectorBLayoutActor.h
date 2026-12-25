@@ -5,6 +5,7 @@
 #include "PSSectorBLayoutActor.generated.h"
 
 class APointLight;
+class AStaticMeshActor;
 class UBoxComponent;
 class UInstancedStaticMeshComponent;
 class UNavModifierComponent;
@@ -93,7 +94,15 @@ protected:
 	void AddObservationGlassWallY(float WallX, float StartY, float EndY, float Thickness = 30.0f);
 
 	// Prop & wrecked-lab builders
-	void AddLabDesk(const FVector& CenterBottom, float YawDegrees);
+	void AddLabDesk(const FVector& CenterBottom, float YawDegrees, bool bIncludeLegacyMonitor = true);
+	AStaticMeshActor* SpawnLabPropMesh(
+		const TCHAR* MeshAssetPath,
+		const FVector& TargetBottomCenter,
+		const FRotator& Rotation,
+		const FVector& Scale3D,
+		const FString& Label,
+		bool bEnableCollision = true,
+		bool bAffectsNavigation = true);
 	void AddOverturnedLabTable(const FVector& CenterBottom, float YawDegrees);
 	void AddServerRack(const FVector& CenterBottom, float YawDegrees, bool bAmberLED = false);
 	void AddCollapsedServerRack(const FVector& CenterBottom, float YawDegrees, float TiltPitch = 28.0f, float TiltRoll = -52.0f);

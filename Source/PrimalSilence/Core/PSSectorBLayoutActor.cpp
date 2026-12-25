@@ -7,6 +7,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/PSAudioDirector.h"
 #include "Core/PSGameMode.h"
 #include "Core/PSMaterialHelper.h"
@@ -15,6 +16,7 @@
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Interactables/PSBreakerTerminal.h"
@@ -554,7 +556,7 @@ void APSSectorBWorldBuilder::AddObservationGlassWallY(float WallX, float StartY,
 	}
 }
 
-void APSSectorBWorldBuilder::AddLabDesk(const FVector& CenterBottom, float YawDegrees)
+void APSSectorBWorldBuilder::AddLabDesk(const FVector& CenterBottom, float YawDegrees, bool bIncludeLegacyMonitor)
 {
 	const bool bRotated = FMath::Abs(FMath::Fmod(YawDegrees, 180.0f)) > 45.0f;
 	const float HalfX = bRotated ? 55.0f : 115.0f;
@@ -574,15 +576,105 @@ void APSSectorBWorldBuilder::AddLabDesk(const FVector& CenterBottom, float YawDe
 	AddBoxInstance(TrimPillarInstances, FVector(CenterBottom.X - OffX - LegSize, CenterBottom.Y + OffY, 0.0f), FVector(CenterBottom.X - OffX, CenterBottom.Y + OffY + LegSize, TopMinZ));
 	AddBoxInstance(TrimPillarInstances, FVector(CenterBottom.X + OffX, CenterBottom.Y + OffY, 0.0f), FVector(CenterBottom.X + OffX + LegSize, CenterBottom.Y + OffY + LegSize, TopMinZ));
 
-	// Slightly askew broken lab monitor on top of the desk
-	AddRotatedBoxInstance(TrimPillarInstances,
-		FVector(CenterBottom.X + 12.0f, CenterBottom.Y, TopMaxZ + 19.0f),
-		FVector(46.0f, 22.0f, 36.0f),
-		FRotator(0.0f, YawDegrees + 14.0f, -6.0f));
-	AddRotatedBoxInstance(CyanScreenInstances,
-		FVector(CenterBottom.X + 12.0f, CenterBottom.Y, TopMaxZ + 20.0f),
-		FVector(40.0f, 25.0f, 28.0f),
-		FRotator(0.0f, YawDegrees + 14.0f, -6.0f));
+	if (bIncludeLegacyMonitor)
+	{
+		// Slightly askew broken lab monitor on top of the desk
+		AddRotatedBoxInstance(TrimPillarInstances,
+			FVector(CenterBottom.X + 12.0f, CenterBottom.Y, TopMaxZ + 19.0f),
+			FVector(46.0f, 22.0f, 36.0f),
+			FRotator(0.0f, YawDegrees + 14.0f, -6.0f));
+		AddRotatedBoxInstance(CyanScreenInstances,
+			FVector(CenterBottom.X + 12.0f, CenterBottom.Y, TopMaxZ + 20.0f),
+			FVector(40.0f, 25.0f, 28.0f),
+			FRotator(0.0f, YawDegrees + 14.0f, -6.0f));
+	}
+}
+
+AStaticMeshActor* APSSectorBWorldBuilder::SpawnLabPropMesh(
+	const TCHAR* MeshAssetPath,
+	const FVector& TargetBottomCenter,
+	const FRotator& Rotation,
+	const FVector& Scale3D,
+	const FString& Label,
+	bool bEnableCollision,
+	bool bAffectsNavigation)
+{
+	UWorld* World = GetWorld();
+	if (!World || !MeshAssetPath)
+	{
+		return nullptr;
+	}
+
+	UStaticMesh* LoadedMesh = LoadObject<UStaticMesh>(nullptr, MeshAssetPath);
+	if (!LoadedMesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("PSSectorBWorldBuilder: Failed to load lab prop mesh %s for %s"), MeshAssetPath, *Label);
+		return nullptr;
+	}
+
+	// Compute exact world-space bounds after scaling & rotating all 8 local bounding corners
+	// so every upright or tilted prop sits 100% flush on TargetBottomCenter.Z with centered XY.
+	const FBox LocalBounds = LoadedMesh->GetBoundingBox();
+	FVector MinCorner(FLT_MAX, FLT_MAX, FLT_MAX);
+	FVector MaxCorner(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+	const FQuat Quat = Rotation.Quaternion();
+
+	for (int32 CornerIdx = 0; CornerIdx < 8; ++CornerIdx)
+	{
+		const FVector LocalCorner(
+			(CornerIdx & 1) ? LocalBounds.Max.X : LocalBounds.Min.X,
+			(CornerIdx & 2) ? LocalBounds.Max.Y : LocalBounds.Min.Y,
+			(CornerIdx & 4) ? LocalBounds.Max.Z : LocalBounds.Min.Z);
+		const FVector Transformed = Quat.RotateVector(LocalCorner * Scale3D);
+		MinCorner.X = FMath::Min(MinCorner.X, Transformed.X);
+		MinCorner.Y = FMath::Min(MinCorner.Y, Transformed.Y);
+		MinCorner.Z = FMath::Min(MinCorner.Z, Transformed.Z);
+		MaxCorner.X = FMath::Max(MaxCorner.X, Transformed.X);
+		MaxCorner.Y = FMath::Max(MaxCorner.Y, Transformed.Y);
+		MaxCorner.Z = FMath::Max(MaxCorner.Z, Transformed.Z);
+	}
+
+	const FVector PivotToBottomCenter(
+		(MinCorner.X + MaxCorner.X) * 0.5f,
+		(MinCorner.Y + MaxCorner.Y) * 0.5f,
+		MinCorner.Z);
+	const FVector SpawnLocation = TargetBottomCenter - PivotToBottomCenter;
+	const FTransform SpawnTransform(Quat, SpawnLocation, Scale3D);
+
+	AStaticMeshActor* PropActor = World->SpawnActorDeferred<AStaticMeshActor>(
+		AStaticMeshActor::StaticClass(),
+		SpawnTransform,
+		nullptr,
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+
+	if (!PropActor)
+	{
+		return nullptr;
+	}
+
+	if (UStaticMeshComponent* MeshComp = PropActor->GetStaticMeshComponent())
+	{
+		MeshComp->SetMobility(EComponentMobility::Static);
+		MeshComp->SetStaticMesh(LoadedMesh);
+		if (bEnableCollision)
+		{
+			MeshComp->SetCollisionProfileName(TEXT("BlockAll"));
+			MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+		else
+		{
+			MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		MeshComp->SetCanEverAffectNavigation(bAffectsNavigation);
+	}
+
+	PropActor->FinishSpawning(SpawnTransform);
+#if WITH_EDITOR
+	PropActor->SetActorLabel(Label);
+#endif
+	SpawnedActors.Add(PropActor);
+	return PropActor;
 }
 
 void APSSectorBWorldBuilder::AddOverturnedLabTable(const FVector& CenterBottom, float YawDegrees)
@@ -654,21 +746,42 @@ void APSSectorBWorldBuilder::AddCollapsedServerRack(const FVector& CenterBottom,
 
 void APSSectorBWorldBuilder::AddSpecimenCylinder(const FVector& CenterBottom, bool bBreached)
 {
-	// Heavy metallic base pedestal (Z = 0..55, radius 85cm)
-	AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 27.5f), 85.0f, 55.0f);
-	AddBoxInstance(HazardAccentInstances,
-		CenterBottom + FVector(-88.0f, -88.0f, 44.0f),
-		CenterBottom + FVector(88.0f, 88.0f, 54.0f));
-
 	if (!bBreached)
 	{
-		// Intact tall illuminated glass containment vat (Z = 55..335, radius 68cm)
+		// Replace intact placeholder cylinder with imported SM_LabTube containment pod (Scale 46 -> ~175cm dia x 303cm tall)
+		const float TubeYaw = (CenterBottom.Y > 3700.0f) ? 180.0f : 0.0f;
+		const FString TubeLabel = (CenterBottom.Y > 3700.0f) ? TEXT("PS_LabProp_CryoTube_SE") : TEXT("PS_LabProp_CryoTube_NW");
+		if (SpawnLabPropMesh(
+			TEXT("/Game/Environment/LabAssets/LabTube/SM_LabTube.SM_LabTube"),
+			CenterBottom,
+			FRotator(0.0f, TubeYaw, 0.0f),
+			FVector(46.0f),
+			TubeLabel,
+			true,
+			true))
+		{
+			// Anchor top cryo conduit cleanly from pod cap (Z=300) up to CeilingZ (480)
+			AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 390.0f), 28.0f, 180.0f);
+			return;
+		}
+
+		// Fallback primitive intact vat if SM_LabTube is unavailable
+		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 27.5f), 85.0f, 55.0f);
+		AddBoxInstance(HazardAccentInstances,
+			CenterBottom + FVector(-88.0f, -88.0f, 44.0f),
+			CenterBottom + FVector(88.0f, 88.0f, 54.0f));
 		AddCylinderInstance(SpecimenGlassInstances, CenterBottom + FVector(0.0f, 0.0f, 195.0f), 68.0f, 280.0f);
 		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 360.0f), 86.0f, 50.0f);
 		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 430.0f), 32.0f, 100.0f);
 	}
 	else
 	{
+		// Heavy metallic base pedestal (Z = 0..55, radius 85cm)
+		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 27.5f), 85.0f, 55.0f);
+		AddBoxInstance(HazardAccentInstances,
+			CenterBottom + FVector(-88.0f, -88.0f, 44.0f),
+			CenterBottom + FVector(88.0f, 88.0f, 54.0f));
+
 		// Breached & tilted specimen cylinder: cracked leaning glass stub, torn ceiling conduit, fallen cap & jagged floor shards!
 		AddCylinderInstance(SpecimenGlassInstances, CenterBottom + FVector(6.0f, -4.0f, 92.0f), 68.0f, 82.0f, FRotator(11.0f, 24.0f, -9.0f));
 		AddCylinderInstance(PipeCylinderInstances, CenterBottom + FVector(0.0f, 0.0f, 445.0f), 30.0f, 75.0f, FRotator(14.0f, -20.0f, 8.0f));
@@ -1250,10 +1363,33 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 {
 	using namespace SectorBConsts;
 
+	// Verified Track 1 UE StaticMesh paths (all grounded via 8-corner rotated bounds in SpawnLabPropMesh)
+	static const TCHAR* MeshDNALabMachine    = TEXT("/Game/Environment/LabAssets/DNALabMachine/SM_DNALabMachine.SM_DNALabMachine");
+	static const TCHAR* MeshFT93Terminal     = TEXT("/Game/Environment/LabAssets/FT93Terminal/SM_FT93Terminal.SM_FT93Terminal");
+	static const TCHAR* MeshGenerator        = TEXT("/Game/Environment/LabAssets/Generator/SM_Generator.SM_Generator");
+	static const TCHAR* MeshPortableGen      = TEXT("/Game/Environment/LabAssets/PortableGenerator/SM_PortableGenerator.SM_PortableGenerator");
+	static const TCHAR* MeshLabShelf         = TEXT("/Game/Environment/LabAssets/LabShelf/SM_LabShelf.SM_LabShelf");
+	static const TCHAR* MeshUtilityCart      = TEXT("/Game/Environment/LabAssets/UtilityCart/SM_UtilityCart.SM_UtilityCart");
+	static const TCHAR* MeshLabTube          = TEXT("/Game/Environment/LabAssets/LabTube/SM_LabTube.SM_LabTube");
+	static const TCHAR* MeshBeaker           = TEXT("/Game/Environment/LabAssets/LabApparatus/Untitled/StaticMeshes/Beaker.Beaker");
+	static const TCHAR* MeshFlask            = TEXT("/Game/Environment/LabAssets/LabApparatus/Untitled/StaticMeshes/Flasj.Flasj");
+	static const TCHAR* MeshGradCylinder     = TEXT("/Game/Environment/LabAssets/LabApparatus/Untitled/StaticMeshes/Grad.Grad");
+	constexpr float DeskTopZ = 124.0f;
+	constexpr float CartTopZ = 99.0f;
+
 	// =========================================================================
-	// ZONE 1 PROPS: Security Desk, Broken Monitors, Hanging Pipes, Floor Cables
+	// ZONE 1 PROPS: Security Desk + FT-93 Terminal, Emergency Portable Generator
+	//               with Grounded Cable to Intake Shutter, Shelf, Tipped Cart
 	// =========================================================================
-	AddLabDesk(FVector(880.0f, 2600.0f, 0.0f), 0.0f);
+	AddLabDesk(FVector(880.0f, 2600.0f, 0.0f), 0.0f, false);
+	SpawnLabPropMesh(MeshFT93Terminal, FVector(855.0f, 2600.0f, DeskTopZ), FRotator(0.0f, 15.0f, 0.0f), FVector(1.9f), TEXT("PS_LabProp_Z1_SecurityFT93"), false, false);
+	SpawnLabPropMesh(MeshBeaker, FVector(945.0f, 2580.0f, DeskTopZ), FRotator(0.0f, 20.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z1_DeskBeaker"), false, false);
+
+	// Portable emergency generator tucked in NW power corner + grounded cable run straight to Intake Shutter power box
+	SpawnLabPropMesh(MeshPortableGen, FVector(320.0f, 2450.0f, 0.0f), FRotator(0.0f, 25.0f, 0.0f), FVector(1.05f), TEXT("PS_LabProp_Z1_PortableGenerator"), true, true);
+	AddFloorCableRun(FVector(365.0f, 2450.0f, 0.0f), FVector(1480.0f, 2450.0f, 0.0f), 5.0f);
+	AddFloorCableRun(FVector(1480.0f, 2450.0f, 0.0f), FVector(1555.0f, 3560.0f, 0.0f), 5.0f);
+
 	// Wall-mounted security monitor bank on North wall of Zone 1 (Y=2218) — one dark/broken, one amber fault
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -1266,31 +1402,65 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 			AddRotatedBoxInstance(ScreenComp, FVector(MonX, 2224.0f, 200.0f), FVector(112.0f, 8.0f, 72.0f), FRotator(0.0f, 0.0f, TiltRoll));
 		}
 	}
-	// South wall equipment locker + overturned trolley + rubble off main lane
+	// South wall equipment locker + lab shelf + tipped utility cart + rubble off main lane
 	AddBoxInstance(TrimPillarInstances, FVector(460.0f, 5070.0f, 0.0f), FVector(920.0f, 5190.0f, 230.0f));
-	AddOverturnedCart(FVector(1180.0f, 4760.0f, 0.0f), -24.0f);
+	SpawnLabPropMesh(MeshLabShelf, FVector(1120.0f, 5155.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z1_SouthShelf"), true, true);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(1180.0f, 4760.0f, 0.0f), FRotator(0.0f, -24.0f, 82.0f), FVector(1.0f), TEXT("PS_LabProp_Z1_TippedCart"), true, true);
 	AddRubblePile(FVector(1420.0f, 2360.0f, 0.0f), 0.9f, 18.0f);
 	AddBrokenHangingPipe(FVector(1220.0f, 2950.0f, CeilingZ), 100.0f, 18.0f, 35.0f, 13.0f);
-	AddFloorCableRun(FVector(220.0f, 2320.0f, 0.0f), FVector(1520.0f, 2380.0f, 0.0f));
 	AddFloorHazardStripeX(3700.0f, 300.0f, 1560.0f, 28.0f);
 	AddOverheadPipeX(2750.0f, 435.0f, 40.0f, 1580.0f, 16.0f);
 	AddOverheadPipeX(4650.0f, 435.0f, 40.0f, 1580.0f, 16.0f);
 
 	// =========================================================================
-	// ZONE 2 PROPS: 4 Cryo-Specimen Cylinders (2 BREACHED/TILTED!), Side Lab Wreckage,
-	//               4 Under-Desk Hiding Spots, Overturned Tables & Carts, Pipes, Rubble
+	// ZONE 2 PROPS: 2 Intact SM_LabTube Cryo Pods + 2 Breached Vats,
+	//               Side Lab Shelves, Utility Carts, FT-93 & Glassware on Desks
 	// =========================================================================
-	// 4 Illuminated Specimen Containment Cylinders inside Observation Room (2 intact, 2 breached/tilted!)
-	AddSpecimenCylinder(FVector(2900.0f, 2950.0f, 0.0f), false); // NW intact
+	// 4 Illuminated Specimen Containment Cylinders inside Observation Room (NW & SE intact SM_LabTube; NE & SW breached!)
+	AddSpecimenCylinder(FVector(2900.0f, 2950.0f, 0.0f), false); // NW intact SM_LabTube
 	AddSpecimenCylinder(FVector(3900.0f, 2950.0f, 0.0f), true);  // NE BREACHED & TILTED
 	AddSpecimenCylinder(FVector(2900.0f, 4450.0f, 0.0f), true);  // SW BREACHED & TILTED
-	AddSpecimenCylinder(FVector(3900.0f, 4450.0f, 0.0f), false); // SE intact
+	AddSpecimenCylinder(FVector(3900.0f, 4450.0f, 0.0f), false); // SE intact SM_LabTube
 
-	// 4 Under-Desk Hiding Desks in Zone 2 (matched 1:1 with APSHidingSpot actors)
-	AddLabDesk(FVector(2750.0f, 520.0f, 0.0f), 0.0f);   // North Side Lab West
-	AddLabDesk(FVector(4050.0f, 520.0f, 0.0f), 0.0f);   // North Side Lab East
-	AddLabDesk(FVector(2750.0f, 6980.0f, 0.0f), 0.0f);  // South Side Lab West
-	AddLabDesk(FVector(3400.0f, 2680.0f, 0.0f), 0.0f);  // Inside Specimen Observation Hub
+	// 4 Under-Desk Hiding Desks in Zone 2 (matched 1:1 with APSHidingSpot actors; tabletop clutter is NoCollision + NoNav)
+	AddLabDesk(FVector(2750.0f, 520.0f, 0.0f), 0.0f, false);   // North Side Lab West
+	SpawnLabPropMesh(MeshBeaker, FVector(2695.0f, 515.0f, DeskTopZ), FRotator(0.0f, 12.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_NorthLabW_Beaker"), false, false);
+	SpawnLabPropMesh(MeshFlask, FVector(2760.0f, 530.0f, DeskTopZ), FRotator(0.0f, -25.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_NorthLabW_Flask"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(2815.0f, 510.0f, DeskTopZ), FRotator(0.0f, 40.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_NorthLabW_Grad"), false, false);
+
+	AddLabDesk(FVector(4050.0f, 520.0f, 0.0f), 0.0f, false);   // North Side Lab East
+	SpawnLabPropMesh(MeshFlask, FVector(4000.0f, 515.0f, DeskTopZ), FRotator(0.0f, 30.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_NorthLabE_Flask"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(4055.0f, 530.0f, DeskTopZ), FRotator(0.0f, -15.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_NorthLabE_Grad"), false, false);
+	SpawnLabPropMesh(MeshLabTube, FVector(4110.0f, 515.0f, DeskTopZ), FRotator(0.0f, 0.0f, 0.0f), FVector(4.0f), TEXT("PS_LabProp_Z2_NorthLabE_SampleTube"), false, false);
+
+	AddLabDesk(FVector(2750.0f, 6980.0f, 0.0f), 0.0f, false);  // South Side Lab West
+	SpawnLabPropMesh(MeshBeaker, FVector(2700.0f, 6975.0f, DeskTopZ), FRotator(0.0f, -18.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_SouthLabW_Beaker"), false, false);
+	SpawnLabPropMesh(MeshFlask, FVector(2775.0f, 6990.0f, DeskTopZ), FRotator(0.0f, 22.0f, 0.0f), FVector(0.095f), TEXT("PS_LabProp_Z2_SouthLabW_Flask"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(2825.0f, 6970.0f, DeskTopZ), FRotator(0.0f, 55.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_SouthLabW_Grad"), false, false);
+
+	AddLabDesk(FVector(3400.0f, 2680.0f, 0.0f), 0.0f, false);  // Inside Specimen Observation Hub
+	SpawnLabPropMesh(MeshFT93Terminal, FVector(3365.0f, 2680.0f, DeskTopZ), FRotator(0.0f, 8.0f, 0.0f), FVector(1.9f), TEXT("PS_LabProp_Z2_ObsHub_FT93"), false, false);
+	SpawnLabPropMesh(MeshBeaker, FVector(3455.0f, 2665.0f, DeskTopZ), FRotator(0.0f, -12.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z2_ObsHub_Beaker"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(3488.0f, 2695.0f, DeskTopZ), FRotator(0.0f, 34.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_ObsHub_Grad"), false, false);
+
+	// Observation Hub upright utility cart with glassware tucked cleanly against South glass wall (Y=4900)
+	SpawnLabPropMesh(MeshUtilityCart, FVector(3400.0f, 4760.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_ObsHub_Cart"), true, true);
+	SpawnLabPropMesh(MeshBeaker, FVector(3380.0f, 4755.0f, CartTopZ), FRotator(0.0f, 15.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_ObsHub_CartBeaker"), false, false);
+	SpawnLabPropMesh(MeshFlask, FVector(3422.0f, 4765.0f, CartTopZ), FRotator(0.0f, -20.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_ObsHub_CartFlask"), false, false);
+
+	// North & South Side Lab wall-lined Lab Shelves + shelf glassware (centerlines Y=800 & Y=6650 stay >= 400cm clear!)
+	SpawnLabPropMesh(MeshLabShelf, FVector(2280.0f, 338.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_NorthLab_Shelf1"), true, true);
+	SpawnLabPropMesh(MeshLabShelf, FVector(2410.0f, 338.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_NorthLab_Shelf2"), true, true);
+	SpawnLabPropMesh(MeshLabShelf, FVector(4520.0f, 338.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_NorthLab_Shelf3"), true, true);
+	SpawnLabPropMesh(MeshLabShelf, FVector(4650.0f, 338.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_NorthLab_Shelf4"), true, true);
+	SpawnLabPropMesh(MeshBeaker, FVector(2265.0f, 338.0f, 102.0f), FRotator(0.0f, 10.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_NorthShelf_Beaker"), false, false);
+	SpawnLabPropMesh(MeshFlask, FVector(2415.0f, 338.0f, 152.0f), FRotator(0.0f, -20.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z2_NorthShelf_Flask"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(4525.0f, 338.0f, 102.0f), FRotator(0.0f, 25.0f, 0.0f), FVector(0.085f), TEXT("PS_LabProp_Z2_NorthShelf_Grad"), false, false);
+
+	SpawnLabPropMesh(MeshLabShelf, FVector(2280.0f, 7162.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_SouthLab_Shelf1"), true, true);
+	SpawnLabPropMesh(MeshLabShelf, FVector(2410.0f, 7162.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_SouthLab_Shelf2"), true, true);
+	SpawnLabPropMesh(MeshLabShelf, FVector(4420.0f, 7162.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_SouthLab_Shelf3"), true, true);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(3380.0f, 7090.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_SouthLab_Cart"), true, true);
 
 	// Wrecked props in North & South Side Labs (kept clear of centerlines Y=800 & Y=6650)
 	AddOverturnedLabTable(FVector(3400.0f, 480.0f, 0.0f), 16.0f);
@@ -1299,9 +1469,9 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddServerRack(FVector(4960.0f, 440.0f, 0.0f), 0.0f, false);
 	AddCollapsedServerRack(FVector(4940.0f, 7020.0f, 0.0f), -18.0f, 22.0f, 46.0f);
 
-	// Overturned Supply Carts & Rubble hugging corridor walls (centerlines 100% open!)
-	AddOverturnedCart(FVector(2680.0f, 2260.0f, 0.0f), 28.0f);
-	AddOverturnedCart(FVector(4120.0f, 5140.0f, 0.0f), -35.0f);
+	// Utility Carts (1 upright, 1 tipped) & Rubble hugging corridor glass walls (centerlines 100% open!)
+	SpawnLabPropMesh(MeshUtilityCart, FVector(2680.0f, 2380.0f, 0.0f), FRotator(0.0f, 82.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_NorthCorr_Cart"), true, true);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(4120.0f, 5040.0f, 0.0f), FRotator(0.0f, -35.0f, 82.0f), FVector(1.0f), TEXT("PS_LabProp_Z2_SouthCorr_TippedCart"), true, true);
 	AddRubblePile(FVector(1720.0f, 1520.0f, 0.0f), 1.1f, 12.0f);
 	AddRubblePile(FVector(5040.0f, 4720.0f, 0.0f), 1.0f, -44.0f);
 	AddBrokenHangingPipe(FVector(2050.0f, 2550.0f, CeilingZ), 105.0f, -15.0f, 60.0f, 14.0f);
@@ -1320,9 +1490,18 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddFloorHazardStripeY(4750.0f, 1900.0f, 5500.0f, 22.0f);
 
 	// =========================================================================
-	// ZONE 3 PROPS: Expanded Server Wing (with Collapsed/Tilted Racks!),
-	//               Genetics Lab Benches, Overturned Tables, Broken Pipes, Rubble
+	// ZONE 3 PROPS: Maintenance Power Generators Wired to Breakers #1 & #2,
+	//               Hero DNA Lab Machine in Genetics Core, Server Wing FT-93,
+	//               Shelves, Utility Carts & Glassware
 	// =========================================================================
+	// Heavy Stationary Generator #1 in Maintenance Alcove beside Breaker #1 (5750, 370) + grounded power cable
+	SpawnLabPropMesh(MeshGenerator, FVector(5460.0f, 405.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), FVector(140.0f), TEXT("PS_LabProp_Z3_Generator_Breaker1"), true, true);
+	AddFloorCableRun(FVector(5502.0f, 405.0f, 0.0f), FVector(5725.0f, 385.0f, 0.0f), 5.5f);
+
+	// Heavy Stationary Generator #2 in NE Maintenance Alcove beside Breaker #2 (9120, 1200) + grounded power cable
+	SpawnLabPropMesh(MeshGenerator, FVector(9115.0f, 860.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(140.0f), TEXT("PS_LabProp_Z3_Generator_Breaker2"), true, true);
+	AddFloorCableRun(FVector(9115.0f, 905.0f, 0.0f), FVector(9120.0f, 1175.0f, 0.0f), 5.5f);
+
 	// Server Rack Row A (Y=920) & Row B (Y=1600) — wide navigation lanes along Y=1260 and Y=1950!
 	AddServerRack(FVector(5650.0f, 920.0f, 0.0f), 0.0f, false);
 	AddServerRack(FVector(5870.0f, 920.0f, 0.0f), 0.0f, true);
@@ -1337,18 +1516,37 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddServerRack(FVector(7760.0f, 1600.0f, 0.0f), 0.0f, false);
 
 	// 2 More Under-Desk Hiding Spots in Zone 3 (total 6 under-desk hides + 3 crawlspace hides!)
-	AddLabDesk(FVector(7450.0f, 520.0f, 0.0f), 0.0f);   // Server Wing North Alcove
-	AddLabDesk(FVector(6350.0f, 2520.0f, 0.0f), 0.0f);  // Inside Genetics Lab Core
+	AddLabDesk(FVector(7450.0f, 520.0f, 0.0f), 0.0f, false);   // Server Wing North Alcove
+	SpawnLabPropMesh(MeshFT93Terminal, FVector(7435.0f, 520.0f, DeskTopZ), FRotator(0.0f, -12.0f, 0.0f), FVector(1.9f), TEXT("PS_LabProp_Z3_ServerWing_FT93"), false, false);
+	SpawnLabPropMesh(MeshBeaker, FVector(7515.0f, 515.0f, DeskTopZ), FRotator(0.0f, 28.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z3_ServerWing_Beaker"), false, false);
 
-	// Genetics Core wrecked benches & overturned table
+	AddLabDesk(FVector(6350.0f, 2520.0f, 0.0f), 0.0f, false);  // Inside Genetics Lab Core
+	SpawnLabPropMesh(MeshBeaker, FVector(6295.0f, 2515.0f, DeskTopZ), FRotator(0.0f, 16.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z3_Genetics_Beaker"), false, false);
+	SpawnLabPropMesh(MeshFlask, FVector(6355.0f, 2530.0f, DeskTopZ), FRotator(0.0f, -22.0f, 0.0f), FVector(0.10f), TEXT("PS_LabProp_Z3_Genetics_Flask"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(6405.0f, 2510.0f, DeskTopZ), FRotator(0.0f, 45.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z3_Genetics_Grad"), false, false);
+	SpawnLabPropMesh(MeshLabTube, FVector(6440.0f, 2525.0f, DeskTopZ), FRotator(0.0f, 0.0f, 0.0f), FVector(4.2f), TEXT("PS_LabProp_Z3_Genetics_SampleTube"), false, false);
+
+	// Hero DNA Lab Machine inside Genetics Lab Core + grounded floor cable to Central Console Pillar (6900, 3025)
+	SpawnLabPropMesh(MeshDNALabMachine, FVector(7560.0f, 2560.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.15f), TEXT("PS_LabProp_Z3_Genetics_DNALabMachine"), true, true);
+	AddFloorCableRun(FVector(7480.0f, 2600.0f, 0.0f), FVector(6980.0f, 2980.0f, 0.0f), 5.0f);
+
+	// Genetics Core wall shelves, glassware & utility cart (all doorways & patrol lanes >= 280cm clear!)
+	SpawnLabPropMesh(MeshLabShelf, FVector(6300.0f, 3698.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z3_Genetics_Shelf1"), true, true);
+	SpawnLabPropMesh(MeshLabShelf, FVector(6430.0f, 3698.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z3_Genetics_Shelf2"), true, true);
+	SpawnLabPropMesh(MeshFlask, FVector(6295.0f, 3698.0f, 102.0f), FRotator(0.0f, 18.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z3_GeneticsShelf_Flask"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(6435.0f, 3698.0f, 152.0f), FRotator(0.0f, -30.0f, 0.0f), FVector(0.085f), TEXT("PS_LabProp_Z3_GeneticsShelf_Grad"), false, false);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(6010.0f, 3550.0f, 0.0f), FRotator(0.0f, 0.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z3_Genetics_Cart"), true, true);
+	SpawnLabPropMesh(MeshBeaker, FVector(6010.0f, 3530.0f, CartTopZ), FRotator(0.0f, 24.0f, 0.0f), FVector(0.09f), TEXT("PS_LabProp_Z3_GeneticsCart_Beaker"), false, false);
+	SpawnLabPropMesh(MeshGradCylinder, FVector(6010.0f, 3570.0f, CartTopZ), FRotator(0.0f, -15.0f, 0.0f), FVector(0.085f), TEXT("PS_LabProp_Z3_GeneticsCart_Grad"), false, false);
+
+	// Genetics Core wrecked bench & Zone 3 South Maintenance utility cart
 	AddOverturnedLabTable(FVector(7460.0f, 3520.0f, 0.0f), 32.0f);
-	AddOverturnedCart(FVector(5520.0f, 4380.0f, 0.0f), 18.0f);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(5520.0f, 4380.0f, 0.0f), FRotator(0.0f, 18.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z3_SouthMaint_Cart"), true, true);
 	AddRubblePile(FVector(5340.0f, 1180.0f, 0.0f), 1.0f, 25.0f);
 	AddRubblePile(FVector(7980.0f, 3660.0f, 0.0f), 1.1f, -18.0f);
 	AddRubblePile(FVector(8980.0f, 4680.0f, 0.0f), 1.2f, 40.0f);
 	AddBrokenHangingPipe(FVector(6280.0f, 1260.0f, CeilingZ), 100.0f, 20.0f, -30.0f, 15.0f);
 	AddBrokenHangingPipe(FVector(8260.0f, 3600.0f, CeilingZ), 105.0f, -16.0f, 15.0f, 14.0f);
-	AddFloorCableRun(FVector(5280.0f, 420.0f, 0.0f), FVector(7100.0f, 420.0f, 0.0f));
 	AddFloorCableRun(FVector(5960.0f, 4120.0f, 0.0f), FVector(7880.0f, 4120.0f, 0.0f));
 
 	// Overhead Pipework in Zone 3
@@ -1357,8 +1555,8 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 	AddOverheadPipeY(8260.0f, 448.0f, 340.0f, 4980.0f, 16.0f);
 
 	// =========================================================================
-	// ZONE 4 PROPS: Reinforced Bulkhead Ribs, Cargo Crates & Overturned Trolleys
-	//               (wide >= 320cm kiting lanes all around!)
+	// ZONE 4 PROPS: Reinforced Bulkhead Ribs, Extraction Power Generator + Cable,
+	//               Cargo Crates & Utility Carts (wide >= 340cm kiting lanes!)
 	// =========================================================================
 	for (float RibX = 6400.0f; RibX <= 8800.0f; RibX += 600.0f)
 	{
@@ -1371,13 +1569,17 @@ void APSSectorBWorldBuilder::BuildPropsAndDetails()
 		AddBoxInstance(TrimPillarInstances, FVector(RibX - 24.0f, 7140.0f, 0.0f), FVector(RibX + 24.0f, 7200.0f, CeilingZ - 42.0f));
 	}
 
+	// Heavy Stationary Generator flanking Extraction Bulkhead (North flank) + grounded floor cable to hydraulic console!
+	SpawnLabPropMesh(MeshGenerator, FVector(9060.0f, 5660.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(140.0f), TEXT("PS_LabProp_Z4_ExtractionGenerator"), true, true);
+	AddFloorCableRun(FVector(9060.0f, 5705.0f, 0.0f), FVector(9130.0f, 5945.0f, 0.0f), 5.5f);
+
 	AddCargoCrate(FVector(6720.0f, 5620.0f, 0.0f), FVector(165.0f, 130.0f, 135.0f), 8.0f);
 	AddCargoCrate(FVector(6890.0f, 5710.0f, 0.0f), FVector(120.0f, 110.0f, 95.0f), -14.0f);
 	AddCargoCrate(FVector(6740.0f, 6680.0f, 0.0f), FVector(175.0f, 130.0f, 145.0f), -10.0f);
 	AddCargoCrate(FVector(8120.0f, 6100.0f, 0.0f), FVector(150.0f, 180.0f, 130.0f), 4.0f);
 	AddCargoCrate(FVector(8120.0f, 6100.0f, 130.0f), FVector(95.0f, 105.0f, 85.0f), 18.0f);
-	AddOverturnedCart(FVector(8420.0f, 5420.0f, 0.0f), -26.0f);
-	AddOverturnedCart(FVector(8420.0f, 6760.0f, 0.0f), 34.0f);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(8420.0f, 5240.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), TEXT("PS_LabProp_Z4_NorthCart"), true, true);
+	SpawnLabPropMesh(MeshUtilityCart, FVector(8420.0f, 6960.0f, 0.0f), FRotator(0.0f, 34.0f, 82.0f), FVector(1.0f), TEXT("PS_LabProp_Z4_SouthTippedCart"), true, true);
 	AddRubblePile(FVector(6160.0f, 5200.0f, 0.0f), 1.0f, 14.0f);
 	AddRubblePile(FVector(8980.0f, 6960.0f, 0.0f), 1.1f, -32.0f);
 

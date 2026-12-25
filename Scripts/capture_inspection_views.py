@@ -1,5 +1,5 @@
 """
-Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 10).
+Automated Visual Inspection Screenshot Capture for Primal Silence (Milestone 11).
 
 Captures inspection views of /Game/Maps/L_SectorB_Greybox and /Game/Maps/L_DinoGym_Showcase into docs/screenshots/:
   1. 01_Map_TopDown.png             - High overview of full 95m x 75m Sector B (ceiling hidden in-memory only)
@@ -14,6 +14,7 @@ Captures inspection views of /Game/Maps/L_SectorB_Greybox and /Game/Maps/L_DinoG
  10. 10_DinoGym_Overview.png        - L_DinoGym_Showcase showing +30% Indoraptor beside 1m/2m/3m/4m scale wall & glass-door test corner
  11. 11_DinoGym_Quadruped_Stalk.png - L_DinoGym_Showcase ApplyPreviewQuadrupedPose(0.25) 4-legged bent-down stalker with upward-looking head
  12. 12_SectorB_ElevatedVent.png    - Sector B Crawlspace #3 elevated jump-and-crawl vent at Z=155cm with climbable stepped crates
+ 13. 13_LabAssets_Showcase.png      - Close-up showcase of newly imported lab props (SM_LabTube, SM_FT93Terminal, Beaker/Grad, SM_LabShelf) grounded flush on wet concrete
 
 IMPORTANT: This script NEVER saves L_SectorB_Greybox.umap or L_DinoGym_Showcase.umap. All temporary visibility
 toggles (CeilingMesh, fog), temporary fill lights, and preview poses exist strictly in memory.
@@ -646,6 +647,39 @@ def main():
             )
         finally:
             vent_fill.destroy_actor()
+
+        # -----------------------------------------------------------------
+        # 13. 13_LabAssets_Showcase.png
+        #     Zone 2 Observation Hub close-up framing intact SM_LabTube NW pod,
+        #     Observation Desk with SM_FT93Terminal + Beaker/Grad glassware,
+        #     and North Side Lab SM_LabShelf through glass on wet concrete.
+        # -----------------------------------------------------------------
+        lab_showcase_loc = unreal.Vector(3580.0, 3420.0, 168.0)
+        lab_showcase_target = unreal.Vector(3140.0, 2820.0, 118.0)
+        lab_showcase_fill = spawn_temp_point_light(
+            world,
+            unreal.Vector(3460.0, 3220.0, 225.0),
+            intensity=1.5,
+            radius=1100.0,
+            color=(0.92, 0.95, 1.0),
+            cast_shadows=False,
+        )
+        try:
+            capture_view(
+                world,
+                capture_actor,
+                render_target,
+                "13_LabAssets_Showcase.png",
+                lab_showcase_loc,
+                look_at_rotator(lab_showcase_loc, lab_showcase_target),
+                fov=78.0,
+                exposure_bias=2.6,
+                min_brightness=0.35,
+                max_brightness=0.35,
+                warmup_frames=5,
+            )
+        finally:
+            lab_showcase_fill.destroy_actor()
 
     finally:
         for actor in temp_actors:

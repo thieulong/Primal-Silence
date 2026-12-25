@@ -73,6 +73,16 @@ APSExtractionBulkhead::APSExtractionBulkhead()
 	ConsoleScreenMesh->SetRelativeScale3D(FVector(0.06f, 0.44f, 0.34f));
 	ConsoleScreenMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	SwitchPropMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SwitchPropMesh"));
+	SwitchPropMesh->SetupAttachment(SceneRoot);
+	// SM_IndustrialSwitch bounds: Min=(-22.13, -28.47, 59.52), Size=(44.83, 32.71, 66.07), back at +Y=4.24, front at -Y=-28.47.
+	// Yaw=-90 deg faces front toward -X (OverrideConsoleMesh front face at X=-117.5); Scale=0.48 -> ~21.5x15.7x31.7 cm, centered at Z=92 below ConsoleScreenMesh.
+	SwitchPropMesh->SetRelativeLocation(FVector(-119.0f, -155.0f, 47.6f));
+	SwitchPropMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+	SwitchPropMesh->SetRelativeScale3D(FVector(0.48f));
+	SwitchPropMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SwitchPropMesh->SetCanEverAffectNavigation(false);
+
 	OverheadBeaconMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("OverheadBeaconMesh"));
 	OverheadBeaconMesh->SetupAttachment(SceneRoot);
 	OverheadBeaconMesh->SetRelativeLocation(FVector(-40.0f, 0.0f, 295.0f));
@@ -126,6 +136,8 @@ void APSExtractionBulkhead::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
+	EnsureSwitchPropMeshLoaded();
+
 	if (UMaterialInterface* HazardMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::HazardStripe))
 	{
 		if (FrameTopMesh)
@@ -167,6 +179,8 @@ void APSExtractionBulkhead::OnConstruction(const FTransform& Transform)
 void APSExtractionBulkhead::BeginPlay()
 {
 	Super::BeginPlay();
+
+	EnsureSwitchPropMeshLoaded();
 
 	if (FrameTopMesh)
 	{
@@ -415,6 +429,17 @@ FText APSExtractionBulkhead::GetInteractPrompt() const
 	}
 
 	return FText::FromString(TEXT("[E] Pull Hydraulic Extraction Override (15s LOUD)"));
+}
+
+void APSExtractionBulkhead::EnsureSwitchPropMeshLoaded()
+{
+	if (SwitchPropMesh && !SwitchPropMesh->GetStaticMesh())
+	{
+		if (UStaticMesh* SwitchAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Environment/LabAssets/IndustrialSwitch/SM_IndustrialSwitch.SM_IndustrialSwitch")))
+		{
+			SwitchPropMesh->SetStaticMesh(SwitchAsset);
+		}
+	}
 }
 
 void APSExtractionBulkhead::CompleteBulkheadOpen()

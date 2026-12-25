@@ -74,6 +74,7 @@ protected:
 		bool bFromSweep,
 		const FHitResult& SweepResult);
 
+	void EnsureSwitchPropMeshLoaded();
 	void CompleteBulkheadOpen();
 	void UpdateVisuals();
 
@@ -106,6 +107,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> ConsoleScreenMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> SwitchPropMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> OverheadBeaconMesh;
