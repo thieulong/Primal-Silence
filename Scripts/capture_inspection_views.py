@@ -751,12 +751,12 @@ def main():
                 )
 
                 # 11. 11_DinoGym_Quadruped_Stalk.png
-                #     4-legged patrol front/3-4: tucked elbows under ribcage + flat palms on floor
+                #     4-legged patrol side-profile: angled forearms + slight elbow bend + flat palms on floor
                 if gym_raptor:
                     gym_raptor.call_method("ApplyPreviewQuadrupedPose", (0.25,))
                     unreal.log("[Screenshots] Applied in-memory ApplyPreviewQuadrupedPose(0.25) on Gym Indoraptor.")
-                quad_loc = unreal.Vector(-490.0, -240.0, 115.0)
-                quad_target = unreal.Vector(-50.0, 0.0, 88.0)
+                quad_loc = unreal.Vector(-95.0, -520.0, 110.0)
+                quad_target = unreal.Vector(-55.0, 0.0, 92.0)
                 capture_view(
                     gym_world,
                     gym_capture,
@@ -764,7 +764,25 @@ def main():
                     "11_DinoGym_Quadruped_Stalk.png",
                     quad_loc,
                     look_at_rotator(quad_loc, quad_target),
-                    fov=62.0,
+                    fov=58.0,
+                    exposure_bias=3.6,
+                    min_brightness=0.35,
+                    max_brightness=0.35,
+                    warmup_frames=5,
+                )
+
+                # 17. 17_DinoGym_Quadruped_Front.png
+                #     4-legged patrol front-on: parallel shoulder-width elbows/hands, zero crossing or frog splay
+                quad_front_loc = unreal.Vector(-520.0, 0.0, 105.0)
+                quad_front_target = unreal.Vector(-40.0, 0.0, 88.0)
+                capture_view(
+                    gym_world,
+                    gym_capture,
+                    gym_rt,
+                    "17_DinoGym_Quadruped_Front.png",
+                    quad_front_loc,
+                    look_at_rotator(quad_front_loc, quad_front_target),
+                    fov=58.0,
                     exposure_bias=3.6,
                     min_brightness=0.35,
                     max_brightness=0.35,
