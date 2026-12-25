@@ -503,3 +503,18 @@ void UPSAudioHelper::PlayRandomGlassBreakSound(
 	const float Pitch = FMath::FRandRange(0.94f, 1.06f);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
 }
+
+void UPSAudioHelper::PlaySurfaceTapClang(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Shutter_LatchStart)
+		? PSAudioPaths::Lab_Shutter_LatchStart
+		: (LoadSound(PSAudioPaths::Lab_Metal_Door) ? PSAudioPaths::Lab_Metal_Door : PSAudioPaths::SFX_SlamDoor_Bang);
+
+	const float ClampedVolume = FMath::Clamp(VolumeMultiplier, 0.65f, 1.0f);
+	const float CrispPitch = (PitchMultiplier > 0.0f) ? PitchMultiplier : FMath::FRandRange(1.22f, 1.34f);
+	PlaySpatialSound(WorldContext, Path, Location, ClampedVolume, CrispPitch);
+}

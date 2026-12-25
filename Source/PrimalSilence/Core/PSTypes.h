@@ -13,6 +13,7 @@ namespace PSNoiseTags
 	inline const FName DoorSlam(TEXT("DoorSlam"));
 	inline const FName BreakerReset(TEXT("BreakerReset"));
 	inline const FName ExtractionGrind(TEXT("ExtractionGrind"));
+	inline const FName SurfaceTap(TEXT("SurfaceTap"));
 }
 
 UENUM(BlueprintType)

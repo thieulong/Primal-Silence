@@ -13,6 +13,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -27,6 +28,7 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
 #include "Perception/AISense_Hearing.h"
 #include "Perception/AISense_Sight.h"
@@ -71,6 +73,62 @@ APSPlayerCharacter::APSPlayerCharacter()
 	HeldFlareLight->SetIntensity(3600.0f);
 	HeldFlareLight->SetAttenuationRadius(1000.0f);
 	HeldFlareLight->SetVisibility(false);
+
+	// Procedural metallic Crowbar tap tool (hidden/lowered when idle, swings forward on [T])
+	CrowbarPivot = CreateDefaultSubobject<USceneComponent>(TEXT("CrowbarPivot"));
+	CrowbarPivot->SetupAttachment(FirstPersonCamera);
+	CrowbarPivot->SetRelativeLocation(FVector(28.0f, 22.0f, -34.0f));
+	CrowbarPivot->SetRelativeRotation(FRotator(-35.0f, -15.0f, 12.0f));
+	CrowbarPivot->SetVisibility(false, true);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RustedMetalMatFinder(TEXT("/Game/Materials/M_PS_RustedMetal.M_PS_RustedMetal"));
+
+	CrowbarShaftMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrowbarShaftMesh"));
+	CrowbarShaftMesh->SetupAttachment(CrowbarPivot);
+	CrowbarShaftMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
+	CrowbarShaftMesh->SetRelativeRotation(FRotator(18.0f, 0.0f, 0.0f));
+	CrowbarShaftMesh->SetRelativeScale3D(FVector(0.022f, 0.022f, 0.36f));
+	CrowbarShaftMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CrowbarShaftMesh->SetCastShadow(false);
+	CrowbarShaftMesh->SetVisibility(false);
+	if (CylinderMeshFinder.Succeeded())
+	{
+		CrowbarShaftMesh->SetStaticMesh(CylinderMeshFinder.Object);
+	}
+
+	CrowbarHookMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrowbarHookMesh"));
+	CrowbarHookMesh->SetupAttachment(CrowbarPivot);
+	CrowbarHookMesh->SetRelativeLocation(FVector(9.0f, 0.0f, 16.5f));
+	CrowbarHookMesh->SetRelativeRotation(FRotator(-34.0f, 0.0f, 0.0f));
+	CrowbarHookMesh->SetRelativeScale3D(FVector(0.095f, 0.026f, 0.018f));
+	CrowbarHookMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CrowbarHookMesh->SetCastShadow(false);
+	CrowbarHookMesh->SetVisibility(false);
+	if (CubeMeshFinder.Succeeded())
+	{
+		CrowbarHookMesh->SetStaticMesh(CubeMeshFinder.Object);
+	}
+
+	CrowbarClawMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrowbarClawMesh"));
+	CrowbarClawMesh->SetupAttachment(CrowbarPivot);
+	CrowbarClawMesh->SetRelativeLocation(FVector(13.5f, 0.0f, 13.0f));
+	CrowbarClawMesh->SetRelativeRotation(FRotator(-74.0f, 0.0f, 0.0f));
+	CrowbarClawMesh->SetRelativeScale3D(FVector(0.055f, 0.028f, 0.014f));
+	CrowbarClawMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CrowbarClawMesh->SetCastShadow(false);
+	CrowbarClawMesh->SetVisibility(false);
+	if (CubeMeshFinder.Succeeded())
+	{
+		CrowbarClawMesh->SetStaticMesh(CubeMeshFinder.Object);
+	}
+
+	if (RustedMetalMatFinder.Succeeded())
+	{
+		CrowbarShaftMesh->SetMaterial(0, RustedMetalMatFinder.Object);
+		CrowbarHookMesh->SetMaterial(0, RustedMetalMatFinder.Object);
+		CrowbarClawMesh->SetMaterial(0, RustedMetalMatFinder.Object);
+	}
 
 	StimuliSource = CreateDefaultSubobject<UAIPerceptionStimuliSourceComponent>(TEXT("StimuliSource"));
 	StimuliSource->bAutoRegister = true;
@@ -273,6 +331,7 @@ void APSPlayerCharacter::Tick(float DeltaTime)
 	UpdateMovementAndStamina(DeltaTime);
 	UpdateFootstepNoise(DeltaTime);
 	UpdateFlareState(DeltaTime);
+	UpdateCrowbarTapState(DeltaTime);
 	UpdateInteractFocus();
 	UpdateCameraFeedback(DeltaTime);
 	UpdateHeartbeatAudio(DeltaTime);
@@ -515,6 +574,130 @@ void APSPlayerCharacter::HandleToggleTracker()
 	}
 }
 
+void APSPlayerCharacter::HandleTapSurface()
+{
+	if (bCaptureJumpScareActive || !FirstPersonCamera)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const FVector TraceStart = FirstPersonCamera->GetComponentLocation();
+	const FVector TraceEnd = TraceStart + FirstPersonCamera->GetForwardVector() * CrowbarTapTraceRange;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(PSSurfaceTapTrace), false, this);
+	FHitResult Hit;
+	if (!World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params))
+	{
+		return;
+	}
+
+	// Escalate tap-chain count (resets to 0 after 4.5s without tapping)
+	++TapChainCount;
+	TapChainResetTimer = TapChainResetDuration;
+
+	// Dynamic noise radius: 10m, 12m, 14m, ... capped at 26m (2600 cm)
+	const float NoiseRadius = FMath::Min(2600.0f, 1000.0f + static_cast<float>(TapChainCount - 1) * 200.0f);
+	// Dynamic loudness: 0.45, 0.60, 0.75, 0.90, 1.00
+	const float Loudness = FMath::Clamp(0.45f + static_cast<float>(TapChainCount - 1) * 0.15f, 0.45f, 1.0f);
+
+	// Crisp metallic clang sound (pitched 1.22-1.34x, volume scaled 0.65-1.0)
+	const float TapVolume = FMath::Clamp(0.65f + static_cast<float>(TapChainCount - 1) * 0.08f, 0.65f, 1.0f);
+	const float TapPitch = FMath::FRandRange(1.22f, 1.34f);
+	UPSAudioHelper::PlaySurfaceTapClang(World, Hit.ImpactPoint, TapVolume, TapPitch);
+
+	// Trigger crowbar strike swing (~0.32s) + subtle micro camera bump
+	CrowbarSwingTimeRemaining = CrowbarSwingDuration;
+	if (CrowbarPivot)
+	{
+		CrowbarPivot->SetVisibility(true, true);
+	}
+	TriggerCameraShake(0.28f, 0.14f);
+
+	// Alert Raptor AI hearing at impact point & record debug ping
+	UAISense_Hearing::ReportNoiseEvent(World, Hit.ImpactPoint, Loudness, this, NoiseRadius, PSNoiseTags::SurfaceTap);
+	RecordNoiseDebugPing(Hit.ImpactPoint, PSNoiseTags::SurfaceTap, Loudness);
+
+	// Crisp temporary HUD cue (visible for 2.0s even when [Tab] debug overlay is off)
+	const int32 RadiusMeters = FMath::RoundToInt(NoiseRadius / 100.0f);
+	TapCueText = FString::Printf(TEXT("TAP x%d - %dm"), TapChainCount, RadiusMeters);
+	TapCueTimeRemaining = TapCueDisplayDuration;
+}
+
+void APSPlayerCharacter::UpdateCrowbarTapState(float DeltaTime)
+{
+	if (TapChainResetTimer > 0.0f)
+	{
+		TapChainResetTimer = FMath::Max(0.0f, TapChainResetTimer - DeltaTime);
+		if (TapChainResetTimer <= 0.0f)
+		{
+			TapChainCount = 0;
+		}
+	}
+
+	if (TapCueTimeRemaining > 0.0f)
+	{
+		TapCueTimeRemaining = FMath::Max(0.0f, TapCueTimeRemaining - DeltaTime);
+		if (TapCueTimeRemaining <= 0.0f)
+		{
+			TapCueText.Empty();
+		}
+	}
+
+	if (!CrowbarPivot)
+	{
+		return;
+	}
+
+	static const FVector IdleLoc(28.0f, 22.0f, -34.0f);
+	static const FRotator IdleRot(-35.0f, -15.0f, 12.0f);
+	static const FVector StrikeLoc(46.0f, 13.0f, -8.0f);
+	static const FRotator StrikeRot(-62.0f, -24.0f, 22.0f);
+	static const FVector RecoilLoc(40.0f, 16.0f, -13.0f);
+	static const FRotator RecoilRot(-46.0f, -19.0f, 15.0f);
+
+	if (CrowbarSwingTimeRemaining > 0.0f && CrowbarSwingDuration > KINDA_SMALL_NUMBER)
+	{
+		CrowbarSwingTimeRemaining = FMath::Max(0.0f, CrowbarSwingTimeRemaining - DeltaTime);
+		const float Progress = FMath::Clamp(1.0f - (CrowbarSwingTimeRemaining / CrowbarSwingDuration), 0.0f, 1.0f);
+
+		FVector TargetLoc = IdleLoc;
+		FRotator TargetRot = IdleRot;
+
+		if (Progress < 0.35f)
+		{
+			const float T = FMath::InterpEaseOut(0.0f, 1.0f, Progress / 0.35f, 2.2f);
+			TargetLoc = FMath::Lerp(IdleLoc, StrikeLoc, T);
+			TargetRot = FMath::Lerp(IdleRot, StrikeRot, T);
+		}
+		else if (Progress < 0.55f)
+		{
+			const float T = (Progress - 0.35f) / 0.20f;
+			TargetLoc = FMath::Lerp(StrikeLoc, RecoilLoc, T);
+			TargetRot = FMath::Lerp(StrikeRot, RecoilRot, T);
+		}
+		else
+		{
+			const float T = FMath::SmoothStep(0.0f, 1.0f, (Progress - 0.55f) / 0.45f);
+			TargetLoc = FMath::Lerp(RecoilLoc, IdleLoc, T);
+			TargetRot = FMath::Lerp(RecoilRot, IdleRot, T);
+		}
+
+		CrowbarPivot->SetRelativeLocation(TargetLoc);
+		CrowbarPivot->SetRelativeRotation(TargetRot);
+
+		if (CrowbarSwingTimeRemaining <= 0.0f)
+		{
+			CrowbarPivot->SetVisibility(false, true);
+		}
+	}
+}
+
 void APSPlayerCharacter::UpdateMovementAndStamina(float DeltaTime)
 {
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
@@ -681,6 +864,14 @@ bool APSPlayerCharacter::IsInWetFloorZone() const
 
 bool APSPlayerCharacter::IsInWideHallZone() const
 {
+	if (const UWorld* World = GetWorld())
+	{
+		if (World->GetMapName().Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+
 	const FVector PlayerLoc = GetActorLocation();
 
 	// Zone 2 Central Cryo-Specimen Observation Hub (X=[2500..4300], Y=[2500..4900])
@@ -707,8 +898,11 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	constexpr float PlayerMovementVolumeScale = 0.80f;
 	const float ScaledVolume = Volume * PlayerMovementVolumeScale;
 
-	// Metal crawlspace ducts (#1, #2, #3) always play metallic vent crawling/movement audio
-	if (IsInMetalCrawlspaceZone())
+	const UWorld* World = GetWorld();
+	const bool bIsSciFiFacilityMap = World && World->GetMapName().Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase);
+
+	// Metal crawlspace ducts (#1, #2, #3) always play metallic vent crawling/movement audio (Sector B)
+	if (!bIsSciFiFacilityMap && IsInMetalCrawlspaceZone())
 	{
 		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, ScaledVolume, Pitch);
 		return;
@@ -716,6 +910,13 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 
 	if (bSprintStep)
 	{
+		if (bIsSciFiFacilityMap)
+		{
+			// Sci-Fi Facility corridors & halls: punchier, slightly faster-pitched hallway footsteps when sprinting
+			UPSAudioHelper::PlayRandomPlayerWalkHall(this, FeetLoc, ScaledVolume * 1.15f, Pitch * 1.10f);
+			return;
+		}
+
 		if (IsInWetFloorZone())
 		{
 			UPSAudioHelper::PlayRandomPlayerRunWater(this, FeetLoc, ScaledVolume, Pitch);
@@ -738,7 +939,7 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 		return;
 	}
 
-	if (IsInWetFloorZone())
+	if (!bIsSciFiFacilityMap && IsInWetFloorZone())
 	{
 		UPSAudioHelper::PlayRandomPlayerWalkWater(this, FeetLoc, ScaledVolume, Pitch);
 		return;

@@ -103,10 +103,11 @@ void APSRaptorCharacter::SetupIndoraptorMesh()
 
 		// Imported GLB SkeletalMesh local axes: +Z = snout forward, -Y = up (height 122.22cm), +X = left, -X = right.
 		// FRotator(0, -90, 90) maps local +Z -> Actor +X, local -Y -> Actor +Z, local +X -> Actor -Y (det = +1).
+		// Map Actor-space IndoraptorMeshScale3D (X=length 2.86, Y=lateral bulk 3.22, Z=height 2.83) into mesh-local (X=width, Y=height, Z=length).
 		IndoraptorPoseableMesh->SetSkinnedAssetAndUpdate(BodyMeshFinder.Object, true);
 		IndoraptorPoseableMesh->SetRelativeLocation(FVector::ZeroVector);
 		IndoraptorPoseableMesh->SetRelativeRotation(FRotator(0.f, -90.f, 90.f));
-		IndoraptorPoseableMesh->SetRelativeScale3D(FVector(IndoraptorMeshScale));
+		IndoraptorPoseableMesh->SetRelativeScale3D(FVector(IndoraptorMeshScale3D.Y, IndoraptorMeshScale3D.Z, IndoraptorMeshScale3D.X));
 		IndoraptorPoseableMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 		IndoraptorEyesMesh->SetupAttachment(IndoraptorPoseableMesh);
@@ -418,10 +419,21 @@ void APSRaptorCharacter::Tick(float DeltaTime)
 	if (GlassSlamTimer > 0.f)
 	{
 		GlassSlamTimer = FMath::Max(0.f, GlassSlamTimer - DeltaTime);
-		if (GlassSlamTimer <= 0.f && bGlassSlamShakeQueued)
+		const float SlamElapsed = GlassSlamDuration - GlassSlamTimer;
+		// Auto-fire impact in Showcase mode (or if AI controller didn't trigger it early on contact)
+		if (!bGlassSlamImpactPlayed && SlamElapsed >= 0.80f)
+		{
+			TriggerGlassSlamImpact();
+		}
+		if (bGlassSlamShakeQueued && SlamElapsed >= 0.95f)
 		{
 			bGlassSlamShakeQueued = false;
 			TriggerDisappointedHeadShake();
+		}
+		if (GlassSlamTimer <= 0.f)
+		{
+			bGlassSlamImpactPlayed = false;
+			bGlassSlamShakeQueued = false;
 		}
 	}
 
@@ -463,6 +475,11 @@ void APSRaptorCharacter::SetQuadrupedStance(bool bEnableQuadruped)
 
 void APSRaptorCharacter::PlaySpotVocal(float Distance)
 {
+	// Silent Chase: never play spot vocals during Chase (footsteps only)
+	if (!bShowcaseMode && GetCurrentState() == EPSRaptorState::Chase)
+	{
+		return;
+	}
 	UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), Distance, 1.05f);
 	VocalJawPulseTimer = 0.85f;
 }
@@ -481,12 +498,49 @@ void APSRaptorCharacter::TriggerDisappointedHeadShake()
 
 void APSRaptorCharacter::TriggerGlassDoorSlam()
 {
-	GlassSlamDuration = 0.55f;
+	GlassSlamDuration = 1.80f;
 	GlassSlamTimer = GlassSlamDuration;
+	bGlassSlamImpactPlayed = false;
 	bGlassSlamShakeQueued = true;
 	DisappointedShakeTimer = 0.f;
-	PlayDoorRamFeedback();
-	TriggerJawRoarBurst(0.55f);
+}
+
+void APSRaptorCharacter::TriggerGlassSlamImpact()
+{
+	if (bGlassSlamImpactPlayed)
+	{
+		return;
+	}
+	bGlassSlamImpactPlayed = true;
+	DoorRamPulseTimer = 0.28f;
+
+	if (DoorRamSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, DoorRamSound, GetActorLocation());
+	}
+	else
+	{
+		UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Raptor_DoorRam, GetActorLocation(), 1.25f, FMath::FRandRange(0.88f, 1.02f));
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0)))
+		{
+			const float DistToPlayer = FVector::Dist(GetActorLocation(), PlayerChar->GetActorLocation());
+			if (DistToPlayer <= GlassSlamShakeRadius)
+			{
+				const float DistAlpha = FMath::Clamp(1.f - (DistToPlayer / GlassSlamShakeRadius), 0.f, 1.f);
+				const float ShakeIntensity = 1.35f * FMath::Pow(DistAlpha, 1.15f);
+				if (ShakeIntensity > 0.04f)
+				{
+					PlayerChar->TriggerCameraShake(ShakeIntensity, 0.40f);
+				}
+			}
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Raptor] *CHARGE-SLAM IMPACT* on glass/obstacle!"));
 }
 
 void APSRaptorCharacter::TriggerAmbientRoar()
@@ -567,6 +621,7 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 	DisappointedShakeTimer = 0.f;
 	RoarPoseTimer = 0.f;
 	GlassSlamTimer = 0.f;
+	bGlassSlamImpactPlayed = false;
 	bGlassSlamShakeQueued = false;
 	JawRoarBurstTimer = 0.f;
 
@@ -822,23 +877,60 @@ float APSRaptorCharacter::ComputeForwardWallPullback() const
 		return 0.f;
 	}
 
-	const FVector Start = GetActorLocation();
+	const FVector ActorLoc = GetActorLocation();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = GetActorRightVector().GetSafeNormal2D();
 	if (Forward.IsNearlyZero())
 	{
 		return 0.f;
 	}
 
-	const FVector End = Start + Forward * 160.f;
-	FHitResult Hit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(RaptorWallClipSweep), false, this);
-	if (World->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeSphere(40.f), Params))
+	// 6-ray fan: center + left/right +/-35 cm shoulder offsets at BOTH eye height (Z + 110) and chest height (Z + 65)
+	static constexpr float Heights[2] = { 110.f, 65.f };
+	static constexpr float LateralOffsets[3] = { 0.f, -35.f, 35.f };
+	static constexpr float SweepDistance = 195.f;
+	static constexpr float MaxPullbackCm = 115.f;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RaptorWallClipFan), false, this);
+	FCollisionObjectQueryParams ObjParams;
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(24.f);
+
+	float MinHitDistance = SweepDistance;
+	bool bAnyHit = false;
+
+	for (int32 h = 0; h < 2; ++h)
 	{
-		const float PenetrationAlpha = FMath::Clamp(1.f - (Hit.Distance / 160.f), 0.f, 1.f);
-		return -85.f * PenetrationAlpha;
+		for (int32 l = 0; l < 3; ++l)
+		{
+			const FVector Start = ActorLoc + Right * LateralOffsets[l] + FVector(0.f, 0.f, Heights[h]);
+			const FVector End = Start + Forward * SweepDistance;
+			FHitResult Hit;
+			if (World->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, ObjParams, SphereShape, Params))
+			{
+				if (Hit.GetActor() && Hit.GetActor()->IsA<APawn>())
+				{
+					continue;
+				}
+				// Ignore walkable horizontal floors/ramps so floors never trigger wall pullback
+				if (Hit.ImpactNormal.Z > 0.65f)
+				{
+					continue;
+				}
+				bAnyHit = true;
+				MinHitDistance = FMath::Min(MinHitDistance, Hit.Distance);
+			}
+		}
 	}
 
-	return 0.f;
+	if (!bAnyHit)
+	{
+		return 0.f;
+	}
+
+	const float PenetrationAlpha = FMath::Clamp(1.f - (MinHitDistance / SweepDistance), 0.f, 1.f);
+	return FMath::Clamp(-MaxPullbackCm * PenetrationAlpha, -MaxPullbackCm, 0.f);
 }
 
 void APSRaptorCharacter::ResetFootTargets(float GroundZ)
@@ -846,7 +938,7 @@ void APSRaptorCharacter::ResetFootTargets(float GroundZ)
 	const FVector ActorLoc = GetActorLocation();
 	const FVector Forward2D = GetActorForwardVector().GetSafeNormal2D();
 	const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
-	const float FootLateralOffset = 11.2f * IndoraptorMeshScale;
+	const float FootLateralOffset = 11.2f * IndoraptorMeshScale3D.Y;
 	const float NeutralForward = -1.5f * IndoraptorMeshScale;
 
 	const FVector BaseFloor(ActorLoc.X, ActorLoc.Y, GroundZ);
@@ -864,7 +956,7 @@ FVector APSRaptorCharacter::GetHeadAudioLocation() const
 	if (bHasIndoraptorMesh && IndoraptorPivot)
 	{
 		return IndoraptorPivot->GetComponentTransform().TransformPosition(
-			FVector(79.f * IndoraptorMeshScale, 0.f, 114.6f * IndoraptorMeshScale));
+			FVector(79.f * IndoraptorMeshScale3D.X, 0.f, 114.6f * IndoraptorMeshScale3D.Z));
 	}
 	return HeadPivot ? HeadPivot->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 70.f));
 }
@@ -951,16 +1043,9 @@ void APSRaptorCharacter::UpdateAmbientVocalizations(float DeltaTime, EPSRaptorSt
 		}
 	}
 
-	// Intermittent chase screams/screeches every 4.5-7.5s while actively pursuing (triggers wide jaw-roar burst)
+	// Silent Chase: suppress ALL chase vocals/growls/shrieks during Chase (heavy footsteps only!)
 	if (State == EPSRaptorState::Chase)
 	{
-		ChaseVocalTimer -= DeltaTime;
-		if (ChaseVocalTimer <= 0.f)
-		{
-			ChaseVocalTimer = FMath::FRandRange(4.5f, 7.5f);
-			UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.15f);
-			TriggerJawRoarBurst(FMath::FRandRange(1.05f, 1.40f));
-		}
 		return;
 	}
 
@@ -998,7 +1083,7 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 	}
 
 	float TargetVolume = 0.f;
-	if (!bShowcaseMode && bMatchPlaying && !bCaptureTriggered && !IsFlinching() && State != EPSRaptorState::SneakAttack && World)
+	if (!bShowcaseMode && bMatchPlaying && !bCaptureTriggered && !IsFlinching() && State != EPSRaptorState::SneakAttack && State != EPSRaptorState::Chase && World)
 	{
 		if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
 		{
@@ -1006,8 +1091,7 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 			if (DistToPlayer <= 1000.f)
 			{
 				const float ProximityAlpha = FMath::Clamp(1.f - (DistToPlayer / 1000.f), 0.f, 1.f);
-				const float StateScale = (State == EPSRaptorState::Chase) ? 0.75f : 1.0f;
-				TargetVolume = FMath::Lerp(0.45f, 0.95f, ProximityAlpha) * StateScale;
+				TargetVolume = FMath::Lerp(0.45f, 0.95f, ProximityAlpha);
 			}
 			else if (DistToPlayer <= 1200.f && BreathAudioComp && BreathAudioComp->IsPlaying())
 			{
@@ -1712,7 +1796,7 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 	const FVector ActorLoc = GetActorLocation();
 	const FVector Forward2D = GetActorForwardVector().GetSafeNormal2D();
 	const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
-	const float FootLateralOffset = 11.2f * IndoraptorMeshScale;
+	const float FootLateralOffset = 11.2f * IndoraptorMeshScale3D.Y;
 	const FVector FloorCenter(ActorLoc.X, ActorLoc.Y, GroundZ);
 
 	// Right leg planted solidly on GroundZ (stance, zero toe clipping/floating); Left leg lifted cleanly in mid-swing
@@ -1773,7 +1857,7 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	const FVector ActorLoc = GetActorLocation();
 	const FVector Forward2D = GetActorForwardVector().GetSafeNormal2D();
 	const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
-	const float FootLateralOffset = 11.2f * IndoraptorMeshScale;
+	const float FootLateralOffset = 11.2f * IndoraptorMeshScale3D.Y;
 	const FVector FloorCenter(ActorLoc.X, ActorLoc.Y, GroundZ);
 
 	// Grounded 4-legged stalk stance: both hind feet firmly planted (zero toe clipping!)
@@ -1833,7 +1917,7 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	const FVector ActorLoc = GetActorLocation();
 	const FVector Forward2D = GetActorForwardVector().GetSafeNormal2D();
 	const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
-	const float FootLateralOffset = 11.2f * IndoraptorMeshScale;
+	const float FootLateralOffset = 11.2f * IndoraptorMeshScale3D.Y;
 	const FVector FloorCenter(ActorLoc.X, ActorLoc.Y, GroundZ);
 
 	FPSRaptorBonePoseParams Pose;
@@ -1889,7 +1973,7 @@ void APSRaptorCharacter::ApplyPreviewRoarRecoveryPose()
 	const FVector ActorLoc = GetActorLocation();
 	const FVector Forward2D = GetActorForwardVector().GetSafeNormal2D();
 	const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
-	const float FootLateralOffset = 11.2f * IndoraptorMeshScale;
+	const float FootLateralOffset = 11.2f * IndoraptorMeshScale3D.Y;
 	const FVector FloorCenter(ActorLoc.X, ActorLoc.Y, GroundZ);
 
 	FPSRaptorBonePoseParams Pose;
@@ -2544,40 +2628,57 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			}
 		}
 
-		// Decisive forward body/head slam into glass (works in both Sector B & Showcase case 11; followed by 2-shake head shake)
+		// 3-phase Charge-Slam animation (0.00-0.45s Wind-Up Coil -> 0.45-0.85s Charge & Impact -> 0.85-1.80s Recoil & Disappointed Shake)
 		if (GlassSlamTimer > 0.f && GlassSlamDuration > KINDA_SMALL_NUMBER)
 		{
 			bFastHeadResponse = true;
 			const float SlamElapsed = GlassSlamDuration - GlassSlamTimer;
-			if (SlamElapsed < 0.14f)
+			if (SlamElapsed < 0.45f)
 			{
-				const float CoilAlpha = FMath::SmoothStep(0.f, 0.14f, SlamElapsed);
-				DesiredLungeX = FMath::Lerp(0.f, -8.f, CoilAlpha);
-				DesiredPitch = FMath::Lerp(0.f, 5.f, CoilAlpha);
-				DesiredSpinePitch = FMath::Lerp(0.f, 6.f, CoilAlpha);
-				DesiredJawOpen = FMath::Lerp(8.f, 30.f, CoilAlpha);
-			}
-			else if (SlamElapsed < 0.30f)
-			{
-				const float ImpactAlpha = FMath::SmoothStep(0.14f, 0.26f, SlamElapsed);
-				DesiredLungeX = FMath::Lerp(-8.f, 34.f, ImpactAlpha);
-				DesiredPitch = FMath::Lerp(5.f, -15.f, ImpactAlpha);
-				DesiredSpinePitch = FMath::Lerp(6.f, -18.f, ImpactAlpha);
-				DesiredNeckPitch = FMath::Lerp(0.f, -12.f, ImpactAlpha);
-				DesiredHeadLevelCompPitch = FMath::Lerp(0.f, 10.f, ImpactAlpha);
+				// Phase 1: Wind-Up Step Back (0.00-0.45s) — coil low while backing away from the glass
+				const float CoilAlpha = FMath::SmoothStep(0.f, 0.45f, SlamElapsed);
+				DesiredCrouch = FMath::Lerp(DesiredCrouch, -24.f, CoilAlpha);
+				DesiredLungeX = FMath::Lerp(0.f, -12.f, CoilAlpha);
+				DesiredPitch = FMath::Lerp(0.f, -10.f, CoilAlpha);
+				DesiredSpinePitch = FMath::Lerp(0.f, -16.f, CoilAlpha);
+				DesiredNeckPitch = FMath::Lerp(0.f, 14.f, CoilAlpha);
+				DesiredHeadLevelCompPitch = FMath::Lerp(0.f, 12.f, CoilAlpha);
 				DesiredHeadRoll = 0.f;
-				DesiredJawOpen = 34.f;
+				DesiredJawOpen = FMath::Lerp(6.f, 16.f, CoilAlpha);
+				DesiredArmSprintPumpAlpha = 0.65f * CoilAlpha;
+				DesiredTailPitchBias = -8.f;
+			}
+			else if (SlamElapsed < 0.85f)
+			{
+				// Phase 2: Charge & Impact (0.45-0.85s) — aggressive forward lunge strictly guarded by ComputeForwardWallPullback
+				const float ChargeAlpha = FMath::SmoothStep(0.45f, 0.78f, SlamElapsed);
+				const float ShockAlpha = (SlamElapsed >= 0.78f) ? FMath::SmoothStep(0.78f, 0.85f, SlamElapsed) : 0.f;
+				DesiredCrouch = FMath::Lerp(-24.f, -14.f, ChargeAlpha);
+				DesiredLungeX = FMath::Lerp(-12.f, 18.f, ChargeAlpha) - 6.f * ShockAlpha;
+				DesiredPitch = FMath::Lerp(-10.f, -14.f, ChargeAlpha) + 6.f * ShockAlpha;
+				DesiredSpinePitch = FMath::Lerp(-16.f, -22.f, ChargeAlpha) + 8.f * ShockAlpha;
+				DesiredNeckPitch = FMath::Lerp(14.f, -12.f, ChargeAlpha) + 6.f * ShockAlpha;
+				DesiredHeadLevelCompPitch = FMath::Lerp(12.f, 14.f, ChargeAlpha);
+				DesiredHeadRoll = 0.f;
+				DesiredJawOpen = FMath::Lerp(16.f, 22.f, ChargeAlpha);
+				DesiredArmSprintPumpAlpha = FMath::Lerp(0.65f, 1.0f, ChargeAlpha);
+				DesiredTailPitchBias = -10.f;
 			}
 			else
 			{
-				const float RecoilAlpha = FMath::SmoothStep(0.30f, GlassSlamDuration, SlamElapsed);
-				DesiredLungeX = FMath::Lerp(34.f, -6.f, RecoilAlpha);
-				DesiredPitch = FMath::Lerp(-15.f, 3.f, RecoilAlpha);
-				DesiredSpinePitch = FMath::Lerp(-18.f, 2.f, RecoilAlpha);
-				DesiredNeckPitch = FMath::Lerp(-12.f, 0.f, RecoilAlpha);
-				DesiredHeadLevelCompPitch = FMath::Lerp(10.f, 0.f, RecoilAlpha);
+				// Phase 3: Recoil & Disappointed Shake (0.85-1.80s) — step back ~90 cm, settle upright, 2-shake head shake
+				const float RecoilAlpha = FMath::SmoothStep(0.85f, 1.15f, SlamElapsed);
+				const float SettleAlpha = FMath::SmoothStep(1.15f, GlassSlamDuration, SlamElapsed);
+				DesiredCrouch = FMath::Lerp(-14.f, 0.f, RecoilAlpha);
+				DesiredLungeX = FMath::Lerp(12.f, -10.f, RecoilAlpha) * (1.f - SettleAlpha);
+				DesiredPitch = FMath::Lerp(-8.f, 2.f, RecoilAlpha) * (1.f - SettleAlpha);
+				DesiredSpinePitch = FMath::Lerp(-14.f, 2.f, RecoilAlpha) * (1.f - SettleAlpha);
+				DesiredNeckPitch = FMath::Lerp(-6.f, 0.f, RecoilAlpha);
+				DesiredHeadLevelCompPitch = FMath::Lerp(14.f, 0.f, RecoilAlpha);
 				DesiredHeadRoll = 0.f;
-				DesiredJawOpen = FMath::Lerp(34.f, 6.f, RecoilAlpha);
+				DesiredJawOpen = FMath::Lerp(22.f, 5.f, RecoilAlpha);
+				DesiredArmSprintPumpAlpha = FMath::Lerp(1.0f, 0.f, RecoilAlpha);
+				DesiredTailPitchBias = FMath::Lerp(-10.f, 1.f, RecoilAlpha);
 			}
 		}
 
@@ -2703,7 +2804,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		// Compute World-Space Stance Foot-Pinning & Swing Arc targets (scaled proportionally for +30% Indoraptor!)
 		const FVector Forward2D = GetActorForwardVector().GetSafeNormal2D();
 		const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
-		const float FootLateralOffset = 11.2f * IndoraptorMeshScale;
+		const float FootLateralOffset = 11.2f * IndoraptorMeshScale3D.Y;
 		const float NeutralForward = -1.5f * IndoraptorMeshScale;
 		const float StepLead = FMath::Lerp(42.f, 66.f, SprintAlpha) * ScaleRatio * (1.f - 0.25f * CurrentCrouchStalkAlpha);
 		const float LiftHeight = FMath::Lerp(30.f, 46.f, SprintAlpha) * ScaleRatio * (1.f - 0.35f * CurrentCrouchStalkAlpha);
@@ -3166,28 +3267,21 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 	}
 	else if (NewState == EPSRaptorState::Chase)
 	{
-		ChaseVocalTimer = FMath::FRandRange(4.5f, 7.5f);
+		// Silent Chase: suppress ALL growls, shrieks, chase vocals, and breathing loops on Chase entry (footsteps only!)
+		VocalJawPulseTimer = 0.f;
+		JawRoarBurstTimer = 0.f;
+		if (BreathAudioComp && BreathAudioComp->IsPlaying())
+		{
+			BreathAudioComp->FadeOut(0.15f, 0.f);
+			LastAppliedBreathVolume = 0.f;
+		}
 
 		if (EyeMat)
 		{
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 		}
-		const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
-		if (OldState != NewState && (Now - LastChaseShriekTime >= ChaseShriekCooldown))
-		{
-			LastChaseShriekTime = Now;
-			TriggerJawRoarBurst(1.30f);
-			if (ScreechSound)
-			{
-				UGameplayStatics::PlaySoundAtLocation(this, ScreechSound, GetHeadAudioLocation());
-			}
-			else
-			{
-				UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.15f);
-			}
-		}
-		UE_LOG(LogTemp, Log, TEXT("[Raptor] *CHASE SCREAM/SCREECH* -> Chase!"));
+		UE_LOG(LogTemp, Log, TEXT("[Raptor] Entering silent Chase (footsteps only)!"));
 	}
 	else if (NewState == EPSRaptorState::Search)
 	{

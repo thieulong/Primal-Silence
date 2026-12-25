@@ -56,9 +56,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void TriggerDisappointedHeadShake();
 
-	/** Triggers a decisive forward body/head slam into glass followed immediately by a fast 2-shake disappointed head shake. */
+	/** Triggers a 3-phase charge-slam sequence (wind-up step-back -> charge & impact -> recoil & 2-shake disappointed head shake). */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void TriggerGlassDoorSlam();
+
+	/** Plays the heavy impact thud + distance-scaled camera shake (within 1400 cm) at the exact moment of charge-slam impact. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void TriggerGlassSlamImpact();
 
 	/** Triggers a full 1.85s ambient roar (rise 0-0.25s, hold 0.25-1.25s, smooth return to neutral 1.25-1.85s). */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
@@ -199,9 +203,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float FootstepShakeRadius = 1200.f;
 
-	/** Uniform scale applied to the imported Indoraptor skeletal mesh (2.83 -> ~3.55-3.60m tall heavy presence). */
+	/** Maximum distance (cm) at which a glass/obstacle charge-slam triggers player camera shake. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
+	float GlassSlamShakeRadius = 1400.f;
+
+	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (2.83 -> ~3.61m tall heavy presence). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
 	float IndoraptorMeshScale = 2.83f;
+
+	/** Non-uniform actor-space scale for a broader, more muscular silhouette (X=length 2.86, Y=lateral bulk 3.22, Z=height 2.83). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
+	FVector IndoraptorMeshScale3D = FVector(2.86f, 3.22f, 2.83f);
 
 protected:
 	struct FPSRaptorBonePoseParams
@@ -418,9 +430,10 @@ protected:
 	float RoarPoseDuration = 1.85f;
 	static float EvaluateRoarEnvelope(float ElapsedSeconds);
 
-	// Glass-door slam impact + queued 2-shake disappointed head shake
+	// 3-phase charge-slam sequence (0.45s wind-up + 0.40s charge/impact + 0.95s recoil/disappointed shake = 1.80s)
 	float GlassSlamTimer = 0.f;
-	float GlassSlamDuration = 0.55f;
+	float GlassSlamDuration = 1.80f;
+	bool bGlassSlamImpactPlayed = false;
 	bool bGlassSlamShakeQueued = false;
 
 	// Capture top-down bite elapsed timer
@@ -440,7 +453,7 @@ protected:
 	float DisappointedShakeTimer = 0.f;
 	float DisappointedShakeDuration = 0.8f;
 
-	// Forward wall-clip pullback (up to -85 cm so snout/neck/torso never clip walls or closed doors)
+	// Forward wall-clip pullback (6-ray fan up to -115 cm so snout/head/arms never clip walls or glass doors)
 	float CurrentWallPullbackX = 0.f;
 
 	// Showcase Gym mode state

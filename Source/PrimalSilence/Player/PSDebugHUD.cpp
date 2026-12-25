@@ -130,6 +130,23 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 		const float Y = CenterY + 62.0f;
 		DrawText(IgniteStr, FLinearColor(1.0f, 0.35f, 0.25f, 0.9f), X, Y, Font, 1.0f);
 	}
+
+	// Crisp temporary Crowbar surface-tap feedback (visible even when [Tab] debug overlay is off)
+	const FString TapCue = PlayerChar->GetActiveTapCueText();
+	if (!TapCue.IsEmpty())
+	{
+		const float Alpha = PlayerChar->GetTapCueAlpha();
+		float TextW = 0.0f;
+		float TextH = 0.0f;
+		GetTextSize(TapCue, TextW, TextH, Font, 1.05f);
+
+		const float X = CenterX - TextW * 0.5f;
+		const float Y = PlayerChar->IsIgnitingFlare() ? (CenterY + 94.0f) : (CenterY + 64.0f);
+
+		DrawRect(FLinearColor(0.05f, 0.06f, 0.08f, 0.62f * Alpha), X - 12.0f, Y - 5.0f, TextW + 24.0f, TextH + 10.0f);
+		DrawRect(FLinearColor(0.95f, 0.68f, 0.22f, 0.92f * Alpha), X - 12.0f, Y - 5.0f, 3.0f, TextH + 10.0f);
+		DrawText(TapCue, FLinearColor(0.98f, 0.86f, 0.58f, Alpha), X, Y, Font, 1.05f);
+	}
 }
 
 void APSDebugHUD::DrawMatchStateBanner(EPSMatchState MatchState)
@@ -247,10 +264,11 @@ void APSDebugHUD::DrawDebugOverlay()
 			FlareStatus = FString::Printf(TEXT("IGNITING %.0f%%"), PlayerChar->GetFlareIgniteProgress() * 100.0f);
 		}
 
-		Lines.Add(FString::Printf(TEXT("Flares: %d / %d (%s)"),
+		Lines.Add(FString::Printf(TEXT("Flares: %d / %d (%s) | Crowbar Tap Chain [T]: x%d"),
 			PlayerChar->GetFlareCount(),
 			PlayerChar->GetMaxFlares(),
-			*FlareStatus));
+			*FlareStatus,
+			PlayerChar->GetTapChainCount()));
 
 		if (const UPSSignalTrackerComponent* Tracker = PlayerChar->GetSignalTrackerComponent())
 		{

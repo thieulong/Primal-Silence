@@ -63,10 +63,14 @@ void APSPlayerController::BuildControllerInputMappings()
 	RestartRunAction = NewObject<UInputAction>(this, TEXT("IA_PSRestartRun"));
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
+	TapSurfaceAction = NewObject<UInputAction>(this, TEXT("IA_PSTapSurface"));
+	TapSurfaceAction->ValueType = EInputActionValueType::Boolean;
+
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::Tab);
 	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::I);
 	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::B);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
+	ControllerMappingContext->MapKey(TapSurfaceAction, EKeys::T);
 }
 
 void APSPlayerController::SetupInputComponent()
@@ -81,6 +85,7 @@ void APSPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(ToggleGhostModeAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleGhostMode);
 		EnhancedInput->BindAction(CycleBrightnessAction, ETriggerEvent::Started, this, &APSPlayerController::HandleCycleBrightnessPreset);
 		EnhancedInput->BindAction(RestartRunAction, ETriggerEvent::Started, this, &APSPlayerController::HandleRestartRun);
+		EnhancedInput->BindAction(TapSurfaceAction, ETriggerEvent::Started, this, &APSPlayerController::HandleTapSurface);
 	}
 }
 
@@ -192,5 +197,13 @@ void APSPlayerController::HandleRestartRun()
 		{
 			GameMode->RestartRun();
 		}
+	}
+}
+
+void APSPlayerController::HandleTapSurface()
+{
+	if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetPawn()))
+	{
+		PlayerChar->HandleTapSurface();
 	}
 }

@@ -228,9 +228,13 @@ protected:
 	TWeakObjectPtr<AActor> GlassBarrierActor;
 	FVector GlassApproachPoint = FVector::ZeroVector;
 	FVector GlassImpactPoint = FVector::ZeroVector;
+	FVector GlassWindUpPoint = FVector::ZeroVector;
+	FVector GlassImpactStopPoint = FVector::ZeroVector;
+	FVector GlassRecoilPoint = FVector::ZeroVector;
 	FVector RememberedFlankLocation = FVector::ZeroVector;
 	float GlassTestTimer = 0.f;
-	float GlassTestDuration = 1.45f;
+	float GlassTestDuration = 1.80f;
+	bool bGlassChargeImpactPlayed = false;
 	bool bGlassDisappointedShakeTriggered = false;
 	float GlassRerouteElapsed = 0.f;
 	float GlassRerouteRepathTimer = 0.f;
@@ -312,7 +316,10 @@ protected:
 	float Zone1MaxX = 1800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float HearingMaxRange = 2000.f;
+	float HearingMaxRange = 2600.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SurfaceTapHearingRange = 2600.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float NearbyDoorHearingRange = 2000.f;

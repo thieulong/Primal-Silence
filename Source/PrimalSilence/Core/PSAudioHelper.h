@@ -311,4 +311,10 @@ public:
 		UObject* WorldContext,
 		const FVector& Location,
 		float VolumeMultiplier = 1.0f);
+
+	static void PlaySurfaceTapClang(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 0.75f,
+		float PitchMultiplier = 0.0f);
 };

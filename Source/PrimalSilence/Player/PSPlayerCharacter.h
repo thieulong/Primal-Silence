@@ -85,6 +85,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	bool IsSprinting() const { return bIsSprinting; }
 
+	UFUNCTION(BlueprintCallable, Category = "Tools")
+	void HandleTapSurface();
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	FString GetActiveTapCueText() const { return (TapCueTimeRemaining > 0.0f) ? TapCueText : FString(); }
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	float GetTapCueAlpha() const { return FMath::Clamp(TapCueTimeRemaining / 0.45f, 0.0f, 1.0f); }
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	int32 GetTapChainCount() const { return TapChainCount; }
+
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	FText GetCurrentInteractPrompt() const { return CurrentInteractPrompt; }
 
@@ -134,6 +146,7 @@ protected:
 	bool IsInWideHallZone() const;
 	void PlaySurfaceAwareFootstep(const FVector& FeetLoc, bool bSprintStep, bool bCrouchStep, float Volume, float Pitch);
 	void UpdateFlareState(float DeltaTime);
+	void UpdateCrowbarTapState(float DeltaTime);
 	void UpdateInteractFocus();
 	void UpdateCameraFeedback(float DeltaTime);
 	void UpdateHeartbeatAudio(float DeltaTime);
@@ -154,6 +167,18 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> HeldFlareLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> CrowbarPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> CrowbarShaftMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> CrowbarHookMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> CrowbarClawMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UAIPerceptionStimuliSourceComponent> StimuliSource;
@@ -226,7 +251,7 @@ protected:
 	int32 MaxFlares = 3;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flares")
-	int32 FlareCount = 2;
+	int32 FlareCount = 3;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flares")
 	float FlareIgniteDuration = 1.5f;
@@ -283,6 +308,25 @@ protected:
 	bool bCaptureJumpScareActive = false;
 	float CaptureJumpScareTimer = 0.0f;
 	TWeakObjectPtr<AActor> CaptureTargetActor;
+
+	// Crowbar tap-chain runtime state
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
+	float CrowbarTapTraceRange = 180.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
+	float CrowbarSwingDuration = 0.32f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
+	float TapChainResetDuration = 4.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
+	float TapCueDisplayDuration = 2.0f;
+
+	float CrowbarSwingTimeRemaining = 0.0f;
+	int32 TapChainCount = 0;
+	float TapChainResetTimer = 0.0f;
+	float TapCueTimeRemaining = 0.0f;
+	FString TapCueText;
 
 	TArray<FPSNoiseDebugPing> RecentNoisePings;
 };
