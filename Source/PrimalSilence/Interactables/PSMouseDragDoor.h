@@ -5,6 +5,7 @@
 #include "Interactables/PSInteractableInterface.h"
 #include "PSMouseDragDoor.generated.h"
 
+class UAudioComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -14,6 +15,8 @@ class PRIMALSILENCE_API APSMouseDragDoor : public AActor, public IPSInteractable
 
 public:
 	APSMouseDragDoor();
+
+	virtual void Tick(float DeltaTime) override;
 
 	virtual void OnInteract(AActor* Interactor) override;
 	virtual void OnInteractRelease(AActor* Interactor) override;
@@ -69,6 +72,8 @@ protected:
 
 	void UpdateDoorVisuals();
 	void EmitLatchClickNoise(AActor* Interactor);
+	void UpdateDragLoopAudio(int32 Direction, float DragSpeed, float Now);
+	void StopDragLoopAudio(float FadeOutSec = 0.08f);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -82,9 +87,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> JamBarMesh;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> DragLoopAudioComp;
+
 private:
 	float LastNoiseEmitTime = -10.0f;
 	float LastCreakAudioTime = -10.0f;
-	float LastScreechAudioTime = -10.0f;
+	float LastDragMoveTime = -10.0f;
+	int32 CurrentDragLoopDir = 0; // +1 = Up, -1 = Down, 0 = None
 	bool bIsBeingDragged = false;
 };

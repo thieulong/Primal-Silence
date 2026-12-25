@@ -3,15 +3,18 @@
 #include "Core/PSMaterialHelper.h"
 #include "Core/PSTypes.h"
 #include "Player/PSPlayerCharacter.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Perception/AISense_Hearing.h"
+#include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 
 APSMouseDragDoor::APSMouseDragDoor()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -117,11 +120,95 @@ void APSMouseDragDoor::EmitLatchClickNoise(AActor* Interactor)
 			PlayerChar->RecordNoiseDebugPing(GetActorLocation(), PSNoiseTags::DoorDrag, LatchLoudness);
 		}
 
-		UPSAudioHelper::PlayMetalDoorAudio(
+		UPSAudioHelper::PlayShutterLatchAudio(
 			World,
 			GetActorLocation(),
-			0.40f,
-			FMath::RandRange(0.96f, 1.04f));
+			0.65f,
+			FMath::RandRange(0.95f, 1.05f));
+	}
+}
+
+void APSMouseDragDoor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	UWorld* World = GetWorld();
+	const float Now = World ? World->GetTimeSeconds() : 0.0f;
+
+	if (DragLoopAudioComp && DragLoopAudioComp->IsPlaying())
+	{
+		if (!bIsBeingDragged || (Now - LastDragMoveTime) > 0.08f)
+		{
+			StopDragLoopAudio(0.08f);
+		}
+	}
+
+	if (!bIsBeingDragged && (!DragLoopAudioComp || !DragLoopAudioComp->IsPlaying()))
+	{
+		SetActorTickEnabled(false);
+	}
+}
+
+void APSMouseDragDoor::UpdateDragLoopAudio(int32 Direction, float DragSpeed, float Now)
+{
+	LastDragMoveTime = Now;
+
+	const TCHAR* DesiredPath = (Direction > 0)
+		? PSAudioPaths::Lab_Shutter_PullUp_Loop
+		: PSAudioPaths::Lab_Shutter_PullDown_Loop;
+
+	const float Alpha = FMath::Clamp(DragSpeed / FMath::Max(0.1f, LoudDeltaThreshold), 0.0f, 1.0f);
+	const float TargetPitch = FMath::Lerp(0.78f, 1.32f, Alpha);
+	const float TargetVolume = FMath::Lerp(0.28f, 1.0f, Alpha);
+
+	if (!DragLoopAudioComp)
+	{
+		DragLoopAudioComp = UPSAudioHelper::SpawnAttachedLoop(
+			DoorPanelMesh ? static_cast<USceneComponent*>(DoorPanelMesh.Get()) : SceneRoot.Get(),
+			DesiredPath,
+			true,
+			TargetVolume);
+		CurrentDragLoopDir = Direction;
+		if (DragLoopAudioComp)
+		{
+			DragLoopAudioComp->SetPitchMultiplier(TargetPitch);
+			DragLoopAudioComp->SetVolumeMultiplier(TargetVolume);
+			DragLoopAudioComp->Play();
+		}
+		return;
+	}
+
+	if (CurrentDragLoopDir != Direction)
+	{
+		if (USoundWave* NewSound = UPSAudioHelper::LoadSound(DesiredPath))
+		{
+			DragLoopAudioComp->Stop();
+			DragLoopAudioComp->SetSound(NewSound);
+			CurrentDragLoopDir = Direction;
+		}
+	}
+
+	DragLoopAudioComp->SetPitchMultiplier(TargetPitch);
+	DragLoopAudioComp->SetVolumeMultiplier(TargetVolume);
+
+	if (!DragLoopAudioComp->IsPlaying())
+	{
+		DragLoopAudioComp->Play();
+	}
+}
+
+void APSMouseDragDoor::StopDragLoopAudio(float FadeOutSec)
+{
+	if (DragLoopAudioComp && DragLoopAudioComp->IsPlaying())
+	{
+		if (FadeOutSec > KINDA_SMALL_NUMBER)
+		{
+			DragLoopAudioComp->FadeOut(FadeOutSec, 0.0f);
+		}
+		else
+		{
+			DragLoopAudioComp->Stop();
+		}
 	}
 }
 
@@ -150,7 +237,7 @@ void APSMouseDragDoor::OnInteract(AActor* Interactor)
 				if (Now - LastCreakAudioTime >= CreakAudioCooldown)
 				{
 					LastCreakAudioTime = Now;
-					UPSAudioHelper::PlayMetalDoorAudio(World, GetActorLocation(), 0.50f, 0.80f);
+					UPSAudioHelper::PlayShutterLatchAudio(World, GetActorLocation(), 0.55f, 0.82f);
 				}
 			}
 		}
@@ -158,6 +245,7 @@ void APSMouseDragDoor::OnInteract(AActor* Interactor)
 	}
 
 	bIsBeingDragged = true;
+	SetActorTickEnabled(true);
 	EmitLatchClickNoise(Interactor);
 }
 
@@ -165,6 +253,7 @@ void APSMouseDragDoor::OnInteractRelease(AActor* Interactor)
 {
 	const bool bWasDragging = bIsBeingDragged;
 	bIsBeingDragged = false;
+	StopDragLoopAudio(0.08f);
 
 	if (!bIsJammed && bWasDragging)
 	{
@@ -191,6 +280,8 @@ void APSMouseDragDoor::OnMouseDragDelta(AActor* Interactor, float DeltaX, float 
 
 	if (FMath::IsNearlyEqual(OpenProgress, PrevProgress))
 	{
+		// Shutter hit top or bottom travel limit -> stop continuous drag loop immediately
+		StopDragLoopAudio(0.08f);
 		return;
 	}
 
@@ -200,31 +291,10 @@ void APSMouseDragDoor::OnMouseDragDelta(AActor* Interactor, float DeltaX, float 
 	{
 		const float Now = World->GetTimeSeconds();
 		const float DragSpeed = FMath::Abs(CombinedDelta);
+		const int32 DragDir = (CombinedDelta > 0.0f) ? 1 : -1;
 
-		// Spatialized 3D drag audio with separate slow creak and loud screech cooldowns.
-		if (DragSpeed >= LoudDeltaThreshold)
-		{
-			if (Now - LastScreechAudioTime >= ScreechAudioCooldown)
-			{
-				LastScreechAudioTime = Now;
-				UPSAudioHelper::PlayMetalDoorAudio(
-					World,
-					GetActorLocation(),
-					1.0f,
-					FMath::RandRange(0.95f, 1.06f));
-			}
-		}
-		else if (Now - LastCreakAudioTime >= CreakAudioCooldown && Now - LastScreechAudioTime >= 0.35f)
-		{
-			LastCreakAudioTime = Now;
-			const float Alpha = FMath::Clamp(DragSpeed / FMath::Max(0.1f, LoudDeltaThreshold), 0.0f, 1.0f);
-			const float Volume = FMath::Lerp(0.38f, 0.85f, Alpha);
-			UPSAudioHelper::PlayMetalDoorAudio(
-				World,
-				GetActorLocation(),
-				Volume,
-				FMath::RandRange(0.92f, 1.04f));
-		}
+		SetActorTickEnabled(true);
+		UpdateDragLoopAudio(DragDir, DragSpeed, Now);
 
 		if (Now - LastNoiseEmitTime >= NoiseEmitCooldown)
 		{

@@ -789,6 +789,25 @@ def main():
                     warmup_frames=5,
                 )
 
+                # 18. 18_DinoGym_Quadruped_MidWalk.png
+                #     4-legged mid-walk side-profile: stance palm flush on floor plane while swing hand lifts cleanly
+                if gym_raptor:
+                    gym_raptor.call_method("ApplyPreviewQuadrupedPose", (0.75,))
+                    unreal.log("[Screenshots] Applied in-memory ApplyPreviewQuadrupedPose(0.75) mid-walk on Gym Indoraptor.")
+                capture_view(
+                    gym_world,
+                    gym_capture,
+                    gym_rt,
+                    "18_DinoGym_Quadruped_MidWalk.png",
+                    quad_loc,
+                    look_at_rotator(quad_loc, quad_target),
+                    fov=58.0,
+                    exposure_bias=3.6,
+                    min_brightness=0.35,
+                    max_brightness=0.35,
+                    warmup_frames=5,
+                )
+
                 # 8. 08_Indoraptor_MidStride.png
                 #    Bipedal run front/3-4 in L_DinoGym_Showcase: inward arms/palms + reduced lean
                 if gym_raptor:

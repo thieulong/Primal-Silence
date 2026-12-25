@@ -419,11 +419,7 @@ void APSRaptorAIController::StartPatrolLookAroundPause()
 	PatrolHeadTiltDeg = (FMath::FRand() < 0.55f) ? FMath::FRandRange(-20.f, 20.f) : 0.f;
 	PatrolIdleRetryTimer = 0.f;
 	PatrolStuckTimer = 0.f;
-
-	if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
-	{
-		Raptor->SetCrouchStalking(false);
-	}
+	// Do NOT force bipedal here — PSRaptorCharacter stays in 4-legged mode and only briefly stands on 2 legs when stationary (< 30 cm/s).
 }
 
 void APSRaptorAIController::AdvancePatrolWaypoint()
@@ -438,10 +434,11 @@ void APSRaptorAIController::AdvancePatrolWaypoint()
 		RelocateToRandomSafeSpawn();
 	}
 
-	bPatrolCrouchStalking = (FMath::FRand() < PatrolCrouchStalkChance);
+	// Patrol walking ALWAYS stays in 4-legged quadruped mode (1:1 with Gym); never force bipedal walking!
+	bPatrolCrouchStalking = false;
 	if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
 	{
-		Raptor->SetCrouchStalking(bPatrolCrouchStalking);
+		Raptor->SetQuadrupedStance(true);
 	}
 
 	ApplyOrganicPatrolSpeed(false);
@@ -972,7 +969,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		TrackedPlayer = Player;
 	}
 
-	// During Chase, don't break pursuit for noise unless we've lost sight of the player
+	// During Chase, SneakAttack, or StalkAmbush, NEVER let unrelated noises pull the raptor into Investigate!
 	if (CurrentState == EPSRaptorState::Chase)
 	{
 		if (!bCurrentlySeesPlayer)
@@ -982,35 +979,22 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// During SneakAttack, keep stalking silently unless a major loud noise triggers an immediate chase
 	if (CurrentState == EPSRaptorState::SneakAttack)
 	{
-		LastKnownPlayerLocation = Stimulus.StimulusLocation;
-		if (Tag == PSNoiseTags::DoorSlam || Tag == PSNoiseTags::FlareStrike)
+		if (!bCurrentlySeesPlayer)
 		{
-			if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
-			{
-				Raptor->PlaySpotVocal(DistToNoise);
-			}
-			TransitionToState(EPSRaptorState::Chase);
+			LastKnownPlayerLocation = Stimulus.StimulusLocation;
 		}
 		return;
 	}
 
-	// During Bent-Down Silent Camp (StalkAmbush), hold still if watching player unless a loud slam/flare forces reaction
-	if (CurrentState == EPSRaptorState::StalkAmbush && bIsBentDownCamping)
+	if (CurrentState == EPSRaptorState::StalkAmbush)
 	{
-		if (Tag == PSNoiseTags::DoorSlam || Tag == PSNoiseTags::FlareStrike || Tag == PSNoiseTags::FlareBoxBreak)
+		if (bIsBentDownCamping && bCurrentlySeesPlayer &&
+		    (Tag == PSNoiseTags::DoorSlam || Tag == PSNoiseTags::FlareStrike || Tag == PSNoiseTags::FlareBoxBreak))
 		{
-			if (bCurrentlySeesPlayer)
-			{
-				bSkipNextChaseTelegraph = true;
-				TransitionToState(EPSRaptorState::Chase);
-			}
-			else
-			{
-				TransitionToState(EPSRaptorState::Investigate);
-			}
+			bSkipNextChaseTelegraph = true;
+			TransitionToState(EPSRaptorState::Chase);
 		}
 		return;
 	}
@@ -1808,12 +1792,13 @@ void APSRaptorAIController::TickSneakAttack(float DeltaTime)
 		return;
 	}
 
-	// If player spots us from farther away (> 550 cm), abandon sneak and commit to full 2-legged Chase!
-	if (bPlayerLooking && bCurrentlySeesPlayer)
+	// If the player turns onto us (within 62 deg screen cone), snap IMMEDIATELY into full-speed 2-legged Chase!
+	if (bPlayerLooking)
 	{
 		Raptor->PlaySpotVocal(Dist);
 		Raptor->SetQuadrupedStance(false);
 		Raptor->SetCrouchStalking(false);
+		bSkipNextChaseTelegraph = true;
 		TransitionToState(EPSRaptorState::Chase);
 		return;
 	}
@@ -1893,7 +1878,7 @@ void APSRaptorAIController::OnPlayerSpotted(
 
 	const bool bPlayerLooking = IsPlayerLookingAtRaptor(Player, PlayerViewHalfConeDeg);
 
-	// 1. Immediate 2-legged Chase: player sees raptor OR close range (Dist < 700 cm)
+	// 1. Decisive immediate 2-legged Chase: player sees raptor (<= 62 deg) at ANY sight distance OR within 14 m (ImmediateChaseRange)
 	if (bPlayerLooking || Dist < ImmediateChaseRange)
 	{
 		Raptor->PlaySpotVocal(Dist);
@@ -1906,39 +1891,22 @@ void APSRaptorAIController::OnPlayerSpotted(
 		return;
 	}
 
-	// 2. Predator spotted player first from distance (700–2400 cm) while player is NOT looking at it:
-	if (CurrentState != EPSRaptorState::SuspiciousLockOn &&
-	    !BlockingGlassActor &&
-	    Dist >= ImmediateChaseRange &&
-	    Dist <= AmbushMaxRange)
+	// 2. Suspicious Lock-On: strictly when player is frozen still (< 25 cm/s) in deep shadow (< 0.25) AND > 10 m away
+	if (ShouldEnterSuspiciousLockOn(Snapshot, Dist))
+	{
+		if (CurrentState != EPSRaptorState::SuspiciousLockOn)
+		{
+			TransitionToState(EPSRaptorState::SuspiciousLockOn);
+		}
+		return;
+	}
+
+	// 3. Silent 4-legged SneakAttack: strictly when player's back is genuinely turned (Dot < -0.25) AND Dist >= 10 m
+	if (!BlockingGlassActor && Dist >= SneakAttackMinRange && Dist <= SneakAttackMaxRange)
 	{
 		const FVector RaptorLoc = Raptor->GetActorLocation();
 		const FVector PlayerLoc = Player->GetActorLocation();
 		const FVector ToRaptor2D = (RaptorLoc - PlayerLoc).GetSafeNormal2D();
-		const FVector PlayerVel2D(Player->GetVelocity().X, Player->GetVelocity().Y, 0.f);
-
-		if (PlayerVel2D.Size() > StillnessMaxMoveSpeed)
-		{
-			const float MoveDot = FVector::DotProduct(PlayerVel2D.GetSafeNormal(), ToRaptor2D);
-			if (MoveDot >= -0.25f)
-			{
-				// Player walking toward/across raptor's view -> Bent-Down Silent Camp (StalkAmbush)
-				bPendingBentDownCamp = true;
-				TransitionToState(EPSRaptorState::StalkAmbush);
-				return;
-			}
-
-			// Player walking away / out of sight -> Silent 4-legged SneakAttack
-			TransitionToState(EPSRaptorState::SneakAttack);
-			return;
-		}
-
-		// Player stationary: deep shadow -> SuspiciousLockOn; back turned -> SneakAttack; otherwise -> Bent-Down Silent Camp
-		if (ShouldEnterSuspiciousLockOn(Snapshot, Dist))
-		{
-			TransitionToState(EPSRaptorState::SuspiciousLockOn);
-			return;
-		}
 
 		FVector PlayerFwd2D = Player->GetActorForwardVector().GetSafeNormal2D();
 		if (const APawn* PlayerPawn = Cast<APawn>(Player))
@@ -1953,26 +1921,11 @@ void APSRaptorAIController::OnPlayerSpotted(
 		if (FVector::DotProduct(PlayerFwd2D, ToRaptor2D) < -0.25f)
 		{
 			TransitionToState(EPSRaptorState::SneakAttack);
+			return;
 		}
-		else
-		{
-			bPendingBentDownCamp = true;
-			TransitionToState(EPSRaptorState::StalkAmbush);
-		}
-		return;
 	}
 
-	// 3. Suspicious Lock-On: only if player is frozen in deep shadow beyond ImmediateChaseRange
-	if (ShouldEnterSuspiciousLockOn(Snapshot, Dist))
-	{
-		if (CurrentState != EPSRaptorState::SuspiciousLockOn)
-		{
-			TransitionToState(EPSRaptorState::SuspiciousLockOn);
-		}
-		return;
-	}
-
-	// 4. Fallback decisive 2-legged Chase (e.g. > 2400 cm or behind closed glass)
+	// 4. Default decisive 2-legged Chase (never slow-walk when engaging!)
 	Raptor->PlaySpotVocal(Dist);
 	TransitionToState(EPSRaptorState::Chase);
 
@@ -2371,18 +2324,23 @@ bool APSRaptorAIController::EvaluateSightDetection(
 		return false;
 	}
 
-	// Dynamic 220 deg total FOV (110 deg half-angle) coupled to the animated head forward vector
-	// so left/right head scanning genuinely sweeps the room!
+	// 220 deg total FOV (110 deg half-angle):
+	// During Chase & SneakAttack, align strictly to actor body forward so oscillating head animations never create a 1-frame blind spot!
+	// During Patrol/Search/Investigate, couple to animated head forward so left/right head scanning genuinely sweeps the room.
 	if (OutDistance > 120.f)
 	{
-		FVector HeadForward2D = Raptor->GetAnimatedHeadForwardVector().GetSafeNormal2D();
-		if (HeadForward2D.IsNearlyZero())
+		FVector SightForward2D = Raptor->GetActorForwardVector().GetSafeNormal2D();
+		if (CurrentState != EPSRaptorState::Chase && CurrentState != EPSRaptorState::SneakAttack)
 		{
-			HeadForward2D = Raptor->GetActorForwardVector().GetSafeNormal2D();
+			const FVector HeadFwd = Raptor->GetAnimatedHeadForwardVector().GetSafeNormal2D();
+			if (!HeadFwd.IsNearlyZero())
+			{
+				SightForward2D = HeadFwd;
+			}
 		}
 		const FVector DirToPlayer2D = (PlayerLoc - RaptorLoc).GetSafeNormal2D();
 		const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(SightHalfAngleDeg));
-		if (FVector::DotProduct(HeadForward2D, DirToPlayer2D) < CosHalfFov)
+		if (FVector::DotProduct(SightForward2D, DirToPlayer2D) < CosHalfFov)
 		{
 			return false;
 		}

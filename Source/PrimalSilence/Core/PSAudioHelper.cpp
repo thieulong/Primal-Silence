@@ -170,14 +170,14 @@ void UPSAudioHelper::PlayRandomRaptorFootstep(
 	static int32 LastWalkIndex = INDEX_NONE;
 	static int32 LastRunIndex = INDEX_NONE;
 
+	// Swapped: running plays heavy punchy Raptor_Footstep_01..03 (1.00-1.08), walking plays Raptor_Running_01..03 (0.94-1.02)
 	const TCHAR* Path = bIsRunning
-		? PickNonRepeatingPath(PSAudioPaths::Raptor_Running, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Running), LastRunIndex)
-		: PickNonRepeatingPath(PSAudioPaths::Raptor_Footsteps, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Footsteps), LastWalkIndex);
+		? PickNonRepeatingPath(PSAudioPaths::Raptor_Footsteps, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Footsteps), LastRunIndex)
+		: PickNonRepeatingPath(PSAudioPaths::Raptor_Running, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Running), LastWalkIndex);
 
-	// Running footsteps pitch up cleanly (1.18-1.28) to match fast sprinting cadence
 	const float Pitch = bIsRunning
-		? FMath::FRandRange(1.18f, 1.28f)
-		: FMath::FRandRange(0.92f, 1.05f);
+		? FMath::FRandRange(1.00f, 1.08f)
+		: FMath::FRandRange(0.94f, 1.02f);
 
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
 }
@@ -271,7 +271,7 @@ void UPSAudioHelper::PlayRaptorAudioCueByIndex(
 		PlayRandomRaptorFootstep(WorldContext, Location, false, 1.5f);
 		break;
 	case 1:
-		OutCueName = TEXT("Raptor Footstep (Run 1.18-1.28x Pitch)");
+		OutCueName = TEXT("Raptor Footstep (Run 1.00-1.08x Pitch)");
 		PlayRandomRaptorFootstep(WorldContext, Location, true, 1.5f);
 		break;
 	case 2:
@@ -459,6 +459,18 @@ void UPSAudioHelper::PlayMetalDoorAudio(
 	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Metal_Door)
 		? PSAudioPaths::Lab_Metal_Door
 		: PSAudioPaths::SFX_SlamDoor_Bang;
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayShutterLatchAudio(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Shutter_LatchStart)
+		? PSAudioPaths::Lab_Shutter_LatchStart
+		: (LoadSound(PSAudioPaths::Lab_Metal_Door) ? PSAudioPaths::Lab_Metal_Door : PSAudioPaths::SFX_Shutter_CreakSlow);
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
 }
 

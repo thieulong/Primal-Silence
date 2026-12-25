@@ -136,6 +136,9 @@ namespace PSAudioPaths
 	// Real User-Recorded Audio: Lab Doors & Glass (/Game/Audio/SFX/Lab/)
 	inline constexpr const TCHAR* Lab_Glass_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Door.Lab_Glass_Door");
 	inline constexpr const TCHAR* Lab_Metal_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Metal_Door.Lab_Metal_Door");
+	inline constexpr const TCHAR* Lab_Shutter_LatchStart = TEXT("/Game/Audio/SFX/Lab/Lab_Shutter_LatchStart.Lab_Shutter_LatchStart");
+	inline constexpr const TCHAR* Lab_Shutter_PullUp_Loop = TEXT("/Game/Audio/SFX/Lab/Lab_Shutter_PullUp_Loop.Lab_Shutter_PullUp_Loop");
+	inline constexpr const TCHAR* Lab_Shutter_PullDown_Loop = TEXT("/Game/Audio/SFX/Lab/Lab_Shutter_PullDown_Loop.Lab_Shutter_PullDown_Loop");
 	inline constexpr const TCHAR* Lab_Plastic_Wood_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Plastic_Wood_Door.Lab_Plastic_Wood_Door");
 	inline constexpr const TCHAR* Lab_Glass_Breaking = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Breaking.Lab_Glass_Breaking");
 	inline constexpr const TCHAR* Lab_Glass_Shattered = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Shattered.Lab_Glass_Shattered");
@@ -290,6 +293,12 @@ public:
 		UObject* WorldContext,
 		const FVector& Location,
 		float VolumeMultiplier = 0.95f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayShutterLatchAudio(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 0.65f,
 		float PitchMultiplier = 1.0f);
 
 	static void PlayLabDoorAudio(

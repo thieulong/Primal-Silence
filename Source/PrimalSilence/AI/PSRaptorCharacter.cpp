@@ -1505,7 +1505,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 			const float HandPhase = bIsRight ? (GaitRad + PI) : GaitRad;
 			const float HandSin = FMath::Sin(HandPhase);
 			const float HandCos = FMath::Cos(HandPhase);
-			const float HandLift = FMath::Max(0.f, -HandSin) * (7.5f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
+			const float HandLift = FMath::Max(0.f, -HandSin) * (4.2f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
 			// Subtle occasional alternating weight-shift paw lift when stationary in quadruped mode (idle / pause / Curious):
 			// roughly once every 5.0-7.5s, lift ONE front hand ~6.5-9.0 cm for ~0.92-1.20s with smooth ease-in/out while the opposite stays planted.
 			float IdlePawLift = 0.f;
@@ -1529,10 +1529,10 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				}
 			}
 			const float TotalHandLift = HandLift + IdlePawLift;
-			const float HandFwdOffset = (5.5f * IndoraptorMeshScale) + HandCos * (10.f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
+			const float HandFwdOffset = (2.5f * IndoraptorMeshScale) + HandCos * (5.2f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
 			// Natural shoulder-width hand placement (neither pinched under chest nor frog-splayed)
 			const float HandLatOut = (bIsRight ? 1.f : -1.f) * (1.8f * IndoraptorMeshScale);
-			const float WristHeightAboveFloor = 3.2f * IndoraptorMeshScale; // ~9.05 cm at 2.83 scale so dorsiflexed palm & claws sit flush on GroundZ
+			const float WristHeightAboveFloor = 2.2f * IndoraptorMeshScale; // ~6.2 cm at 2.83 scale so dorsiflexed palm & claws sit flush on GroundZ
 
 			const float MaxWristZ = FMath::Max(Pose.GroundZ + 14.f, ShWorld.Z - 28.f);
 			const FVector BaseWristTargetWorld = FVector(
@@ -1611,7 +1611,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				}
 			}
 
-			const float MinAllowedHandZ = Pose.GroundZ + 1.0f;
+			const float MinAllowedHandZ = Pose.GroundZ + 0.8f;
 			if (MinHandWorldZ < MinAllowedHandZ)
 			{
 				const float LiftZ = FMath::Clamp(MinAllowedHandZ - MinHandWorldZ, 0.f, 26.f);
@@ -1622,11 +1622,11 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				RecomputeSubtree(Arm.Shoulder2);
 				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, ClampedZ));
 			}
-			else if (TotalHandLift < 1.0f && MinHandWorldZ > Pose.GroundZ + 2.0f && MinHandWorldZ < Pose.GroundZ + 50.f)
+			else if (TotalHandLift < 2.0f && MinHandWorldZ > Pose.GroundZ + 1.5f && MinHandWorldZ < Pose.GroundZ + 55.f)
 			{
 				// Seat planted palm flush onto GroundZ (same floor plane as hind feet) with zero hovering or clipping
-				const float DropZ = FMath::Clamp(MinAllowedHandZ - MinHandWorldZ, -34.f, 0.f);
-				const float ClampedZ = FMath::Max(BaseWristTargetWorld.Z + DropZ, Pose.GroundZ + 2.0f);
+				const float DropZ = FMath::Clamp(MinAllowedHandZ - MinHandWorldZ, -40.f, 0.f);
+				const float ClampedZ = FMath::Max(BaseWristTargetWorld.Z + DropZ, Pose.GroundZ + 1.5f);
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Wrist] = RefPose[Arm.Wrist];
@@ -1737,9 +1737,9 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	if (IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 148.f;
-		// Comfortable 4-legged shoulder reach so forelimbs plant flush on GroundZ with natural elbow bend
-		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - 42.f));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-18.f, 0.f, 0.f));
+		// 1:1 Gym & gameplay 4-legged shoulder reach so stance palms seat flush on GroundZ even mid-stride
+		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - 48.f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-21.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -1756,16 +1756,17 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 
 	FPSRaptorBonePoseParams Pose;
 	Pose.GaitPhaseRad = PhaseRad;
-	Pose.StrideWeight = 0.0f;                 // Both front hands firmly planted on GroundZ (no mid-air lift in preview)
+	// GaitPhase <= 0.50: stationary stance preview (both palms flush on GroundZ); > 0.50: mid-walk stride preview
+	Pose.StrideWeight = (GaitPhase > 0.5f) ? 0.85f : 0.0f;
 	Pose.TurnBankDeg = 0.f;
 	Pose.TailAmpDeg = 2.6f;                   // Calm, sleek horizontal tail
 	Pose.TailWavePhaseRad = PhaseRad;
 	Pose.TailPitchBiasDeg = 10.f;             // Counteract forward body pitch so tail stays level behind the stalker
 	Pose.TailTipWiggleWeight = 0.f;
-	Pose.SpinePitchDeg = -24.f;               // Natural quadrupedal back pitch bringing shoulders within comfortable floor reach
+	Pose.SpinePitchDeg = -26.f;               // Natural quadrupedal back pitch bringing shoulders within comfortable floor reach
 	Pose.SpineYawDeg = 2.f;
-	Pose.NeckPitchDeg = 28.f;                 // Head lowered forward, angled UPWARD looking menacingly ahead!
-	Pose.HeadLevelCompPitchDeg = 24.f;
+	Pose.NeckPitchDeg = 30.f;                 // Head lowered forward, angled UPWARD looking menacingly ahead!
+	Pose.HeadLevelCompPitchDeg = 26.f;
 	Pose.NeckYawDeg = 4.f;
 	Pose.HeadRollDeg = -6.f;
 	Pose.JawOpenDeg = 12.f;
@@ -1797,8 +1798,8 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	if (IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 148.f;
-		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - 42.f));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-18.f, 0.f, 0.f));
+		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - 48.f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-21.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -1817,10 +1818,10 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	Pose.TailWavePhaseRad = 0.f;
 	Pose.TailPitchBiasDeg = -14.f;            // Point tail alertly upward
 	Pose.TailTipWiggleWeight = 0.f;
-	Pose.SpinePitchDeg = -24.f;
+	Pose.SpinePitchDeg = -26.f;
 	Pose.SpineYawDeg = 0.f;
-	Pose.NeckPitchDeg = 28.f;
-	Pose.HeadLevelCompPitchDeg = 24.f;
+	Pose.NeckPitchDeg = 30.f;
+	Pose.HeadLevelCompPitchDeg = 26.f;
 	Pose.NeckYawDeg = 6.f;
 	Pose.HeadRollDeg = 32.f;                  // Strong 32 deg Curious head tilt to verify 100% jaw alignment
 	Pose.JawOpenDeg = 20.f;
@@ -2566,9 +2567,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		// while head is lowered forward and angled UPWARD looking menacingly ahead!
 		if (CurrentCrouchStalkAlpha > 0.01f)
 		{
-			DesiredCrouch = FMath::Lerp(DesiredCrouch, -42.f, CurrentCrouchStalkAlpha);
-			DesiredPitch = FMath::Lerp(DesiredPitch, -18.f, CurrentCrouchStalkAlpha);
-			DesiredSpinePitch = FMath::Lerp(DesiredSpinePitch, -24.f, CurrentCrouchStalkAlpha);
+			DesiredCrouch = FMath::Lerp(DesiredCrouch, -48.f, CurrentCrouchStalkAlpha);
+			DesiredPitch = FMath::Lerp(DesiredPitch, -21.f, CurrentCrouchStalkAlpha);
+			DesiredSpinePitch = FMath::Lerp(DesiredSpinePitch, -26.f, CurrentCrouchStalkAlpha);
 			// Preserve alert upward tail during Curious/SuspiciousLockOn!
 			if (!bCuriousTailMode)
 			{
@@ -2577,9 +2578,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			if (!bOverrideQuadHeadLook)
 			{
 				const float QuadNeckPitch = (State == EPSRaptorState::Search || (bShowcaseMode && ActiveShowcaseAction == 5))
-					? (26.f + FMath::Sin((bShowcaseMode ? ShowcaseActionElapsed : IdleBreathTime * 0.62f) + 0.7f) * 16.f)
-					: 28.f;
-				const float QuadHeadComp = 24.f;
+					? (28.f + FMath::Sin((bShowcaseMode ? ShowcaseActionElapsed : IdleBreathTime * 0.62f) + 0.7f) * 16.f)
+					: 30.f;
+				const float QuadHeadComp = 26.f;
 				DesiredNeckPitch = FMath::Lerp(DesiredNeckPitch, QuadNeckPitch, CurrentCrouchStalkAlpha);
 				DesiredHeadLevelCompPitch = FMath::Lerp(DesiredHeadLevelCompPitch, QuadHeadComp, CurrentCrouchStalkAlpha);
 			}

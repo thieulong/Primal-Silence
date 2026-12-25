@@ -254,13 +254,13 @@ protected:
 	float CrouchSilentLoudnessThreshold = 0.22f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float ImmediateChaseRange = 700.f;
+	float ImmediateChaseRange = 1400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float AmbushMaxRange = 2400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SneakAttackMinRange = 700.f;
+	float SneakAttackMinRange = 1000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float SneakAttackMaxRange = 2400.f;
@@ -275,7 +275,7 @@ protected:
 	float SneakCaughtLookingRange = 550.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PlayerViewHalfConeDeg = 42.f;
+	float PlayerViewHalfConeDeg = 62.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float DoorPushCheckRadius = 240.f;
@@ -305,7 +305,7 @@ protected:
 	float DeepShadowIlluminationThreshold = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LockOnMinDistance = 650.f;
+	float LockOnMinDistance = 1000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float LockOnDuration = 4.5f;
