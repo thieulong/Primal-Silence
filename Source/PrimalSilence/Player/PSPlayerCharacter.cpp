@@ -16,6 +16,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
@@ -34,6 +35,16 @@
 #include "Perception/AISense_Sight.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+	const FVector HeldFlareIdleLoc(34.0f, 15.0f, -15.0f);
+	const FRotator HeldFlareIdleRot(8.0f, -8.0f, 6.0f);
+	const FVector HeldFlareTapLoc(50.0f, 8.0f, -5.0f);
+	const FRotator HeldFlareTapRot(-32.0f, -14.0f, 16.0f);
+	const FVector HeldFlareRecoilLoc(43.0f, 11.0f, -9.0f);
+	const FRotator HeldFlareRecoilRot(-14.0f, -10.0f, 10.0f);
+}
+
 APSPlayerCharacter::APSPlayerCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -50,85 +61,87 @@ APSPlayerCharacter::APSPlayerCharacter()
 	SignalTrackerComponent = CreateDefaultSubobject<UPSSignalTrackerComponent>(TEXT("SignalTrackerComponent"));
 	SignalTrackerComponent->SetupAttachment(FirstPersonCamera);
 
-	// Held flare visual in left hand
+	// Held flare viewmodel pivot (right-hand tactical hold; supports smooth tap-swing animation)
+	HeldFlarePivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeldFlarePivot"));
+	HeldFlarePivot->SetupAttachment(FirstPersonCamera);
+	HeldFlarePivot->SetRelativeLocation(HeldFlareIdleLoc);
+	HeldFlarePivot->SetRelativeRotation(HeldFlareIdleRot);
+
+	// SM_PS_Flare measured local bounds: Size=(1.96, 17.51, 1.96), Tip at local Y=-8.84
+	// Roll=+90 stands tip (-Y) upright along +Z; Scale=1.26 -> ~22.1 cm realistic road flare
 	HeldFlareMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlareMesh"));
-	HeldFlareMesh->SetupAttachment(FirstPersonCamera);
-	HeldFlareMesh->SetRelativeLocation(FVector(36.0f, -18.0f, -16.0f));
-	HeldFlareMesh->SetRelativeRotation(FRotator(15.0f, 0.0f, -10.0f));
-	HeldFlareMesh->SetRelativeScale3D(FVector(0.035f, 0.035f, 0.22f));
+	HeldFlareMesh->SetupAttachment(HeldFlarePivot);
+	HeldFlareMesh->SetRelativeLocation(FVector::ZeroVector);
+	HeldFlareMesh->SetRelativeRotation(FRotator(12.0f, 0.0f, 90.0f));
+	HeldFlareMesh->SetRelativeScale3D(FVector(1.26f, 1.26f, 1.26f));
 	HeldFlareMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HeldFlareMesh->SetCastShadow(false);
 	HeldFlareMesh->SetVisibility(false);
 
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> FlareMeshFinder(TEXT("/Game/Assets/Tools/Flare/SM_PS_Flare.SM_PS_Flare"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMeshFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (CylinderMeshFinder.Succeeded())
+	if (FlareMeshFinder.Succeeded())
+	{
+		HeldFlareMesh->SetStaticMesh(FlareMeshFinder.Object);
+	}
+	else if (CylinderMeshFinder.Succeeded())
 	{
 		HeldFlareMesh->SetStaticMesh(CylinderMeshFinder.Object);
+		HeldFlareMesh->SetRelativeRotation(FRotator(15.0f, 0.0f, -10.0f));
+		HeldFlareMesh->SetRelativeScale3D(FVector(0.03f, 0.03f, 0.22f));
+	}
+
+	// Exact tip anchor at local Y = -9.1 on SM_PS_Flare
+	HeldFlareTipAnchor = CreateDefaultSubobject<USceneComponent>(TEXT("HeldFlareTipAnchor"));
+	HeldFlareTipAnchor->SetupAttachment(HeldFlareMesh);
+	HeldFlareTipAnchor->SetRelativeLocation(FVector(0.0f, -9.1f, 0.0f));
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMeshFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
+
+	HeldFlameCoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameCoreMesh"));
+	HeldFlameCoreMesh->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlameCoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldFlameCoreMesh->SetCastShadow(false);
+	HeldFlameCoreMesh->SetRelativeScale3D(FVector(0.032f, 0.048f, 0.032f));
+	HeldFlameCoreMesh->SetVisibility(false);
+	if (SphereMeshFinder.Succeeded())
+	{
+		HeldFlameCoreMesh->SetStaticMesh(SphereMeshFinder.Object);
+	}
+
+	HeldFlameConeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameConeMesh"));
+	HeldFlameConeMesh->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlameConeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldFlameConeMesh->SetCastShadow(false);
+	HeldFlameConeMesh->SetRelativeLocation(FVector(0.0f, -1.8f, 0.0f));
+	HeldFlameConeMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, -90.0f));
+	HeldFlameConeMesh->SetRelativeScale3D(FVector(0.042f, 0.042f, 0.088f));
+	HeldFlameConeMesh->SetVisibility(false);
+	if (ConeMeshFinder.Succeeded())
+	{
+		HeldFlameConeMesh->SetStaticMesh(ConeMeshFinder.Object);
+	}
+
+	HeldFlameHaloMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameHaloMesh"));
+	HeldFlameHaloMesh->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlameHaloMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldFlameHaloMesh->SetCastShadow(false);
+	HeldFlameHaloMesh->SetRelativeScale3D(FVector(0.095f, 0.095f, 0.095f));
+	HeldFlameHaloMesh->SetVisibility(false);
+	if (SphereMeshFinder.Succeeded())
+	{
+		HeldFlameHaloMesh->SetStaticMesh(SphereMeshFinder.Object);
 	}
 
 	HeldFlareLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("HeldFlareLight"));
-	HeldFlareLight->SetupAttachment(HeldFlareMesh);
-	HeldFlareLight->SetRelativeLocation(FVector(0.0f, 0.0f, 55.0f));
-	HeldFlareLight->SetLightColor(FLinearColor(1.0f, 0.14f, 0.06f));
-	HeldFlareLight->SetIntensity(3600.0f);
-	HeldFlareLight->SetAttenuationRadius(1000.0f);
+	HeldFlareLight->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlareLight->SetRelativeLocation(FVector(0.0f, -2.0f, 0.0f));
+	HeldFlareLight->SetLightColor(FLinearColor(1.0f, 0.10f, 0.04f));
+	HeldFlareLight->SetIntensity(3800.0f);
+	HeldFlareLight->SetAttenuationRadius(1100.0f);
+	HeldFlareLight->SetCastShadows(false);
 	HeldFlareLight->SetVisibility(false);
-
-	// Procedural metallic Crowbar tap tool (hidden/lowered when idle, swings forward on [T])
-	CrowbarPivot = CreateDefaultSubobject<USceneComponent>(TEXT("CrowbarPivot"));
-	CrowbarPivot->SetupAttachment(FirstPersonCamera);
-	CrowbarPivot->SetRelativeLocation(FVector(28.0f, 22.0f, -34.0f));
-	CrowbarPivot->SetRelativeRotation(FRotator(-35.0f, -15.0f, 12.0f));
-	CrowbarPivot->SetVisibility(false, true);
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RustedMetalMatFinder(TEXT("/Game/Materials/M_PS_RustedMetal.M_PS_RustedMetal"));
-
-	CrowbarShaftMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrowbarShaftMesh"));
-	CrowbarShaftMesh->SetupAttachment(CrowbarPivot);
-	CrowbarShaftMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
-	CrowbarShaftMesh->SetRelativeRotation(FRotator(18.0f, 0.0f, 0.0f));
-	CrowbarShaftMesh->SetRelativeScale3D(FVector(0.022f, 0.022f, 0.36f));
-	CrowbarShaftMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CrowbarShaftMesh->SetCastShadow(false);
-	CrowbarShaftMesh->SetVisibility(false);
-	if (CylinderMeshFinder.Succeeded())
-	{
-		CrowbarShaftMesh->SetStaticMesh(CylinderMeshFinder.Object);
-	}
-
-	CrowbarHookMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrowbarHookMesh"));
-	CrowbarHookMesh->SetupAttachment(CrowbarPivot);
-	CrowbarHookMesh->SetRelativeLocation(FVector(9.0f, 0.0f, 16.5f));
-	CrowbarHookMesh->SetRelativeRotation(FRotator(-34.0f, 0.0f, 0.0f));
-	CrowbarHookMesh->SetRelativeScale3D(FVector(0.095f, 0.026f, 0.018f));
-	CrowbarHookMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CrowbarHookMesh->SetCastShadow(false);
-	CrowbarHookMesh->SetVisibility(false);
-	if (CubeMeshFinder.Succeeded())
-	{
-		CrowbarHookMesh->SetStaticMesh(CubeMeshFinder.Object);
-	}
-
-	CrowbarClawMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrowbarClawMesh"));
-	CrowbarClawMesh->SetupAttachment(CrowbarPivot);
-	CrowbarClawMesh->SetRelativeLocation(FVector(13.5f, 0.0f, 13.0f));
-	CrowbarClawMesh->SetRelativeRotation(FRotator(-74.0f, 0.0f, 0.0f));
-	CrowbarClawMesh->SetRelativeScale3D(FVector(0.055f, 0.028f, 0.014f));
-	CrowbarClawMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CrowbarClawMesh->SetCastShadow(false);
-	CrowbarClawMesh->SetVisibility(false);
-	if (CubeMeshFinder.Succeeded())
-	{
-		CrowbarClawMesh->SetStaticMesh(CubeMeshFinder.Object);
-	}
-
-	if (RustedMetalMatFinder.Succeeded())
-	{
-		CrowbarShaftMesh->SetMaterial(0, RustedMetalMatFinder.Object);
-		CrowbarHookMesh->SetMaterial(0, RustedMetalMatFinder.Object);
-		CrowbarClawMesh->SetMaterial(0, RustedMetalMatFinder.Object);
-	}
 
 	StimuliSource = CreateDefaultSubobject<UAIPerceptionStimuliSourceComponent>(TEXT("StimuliSource"));
 	StimuliSource->bAutoRegister = true;
@@ -158,14 +171,8 @@ void APSPlayerCharacter::BeginPlay()
 	CurrentStamina = MaxStamina;
 	CurrentCameraEyeZ = StandingCameraHeight;
 
-	if (HeldFlareMesh && HeldFlareMesh->GetStaticMesh())
-	{
-		if (UMaterialInstanceDynamic* DynMat = HeldFlareMesh->CreateAndSetMaterialInstanceDynamic(0))
-		{
-			DynMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.85f, 0.12f, 0.08f, 1.0f));
-			DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.12f, 0.08f, 1.0f));
-		}
-	}
+	SetupHeldFlareVFX();
+	UpdateHeldFlareVisibility();
 
 	if (FirstPersonCamera)
 	{
@@ -179,6 +186,90 @@ void APSPlayerCharacter::BeginPlay()
 
 	BuildInputMappings();
 	RegisterInputMappingContext();
+}
+
+void APSPlayerCharacter::SetupHeldFlareVFX()
+{
+	UMaterialInterface* FlameMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareFlame.M_PS_FlareFlame"));
+	UMaterialInterface* SmokeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareSmoke.M_PS_FlareSmoke"));
+	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+
+	if (HeldFlareMesh && HeldFlareMesh->GetNumMaterials() > 1)
+	{
+		HeldFlareTipMaterial = HeldFlareMesh->CreateAndSetMaterialInstanceDynamic(1);
+		if (HeldFlareTipMaterial)
+		{
+			HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 0.0f);
+		}
+	}
+
+	if (FlameMat)
+	{
+		if (HeldFlameCoreMesh)
+		{
+			HeldFlameCoreMesh->SetMaterial(0, FlameMat);
+			if (UMaterialInstanceDynamic* CoreMat = HeldFlameCoreMesh->CreateAndSetMaterialInstanceDynamic(0))
+			{
+				CoreMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.68f, 0.38f, 1.0f));
+				CoreMat->SetScalarParameterValue(TEXT("Intensity"), 22.0f);
+			}
+		}
+		if (HeldFlameConeMesh)
+		{
+			HeldFlameConeMesh->SetMaterial(0, FlameMat);
+			if (UMaterialInstanceDynamic* ConeMat = HeldFlameConeMesh->CreateAndSetMaterialInstanceDynamic(0))
+			{
+				ConeMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.14f, 0.03f, 1.0f));
+				ConeMat->SetScalarParameterValue(TEXT("Intensity"), 15.0f);
+			}
+		}
+		if (HeldFlameHaloMesh)
+		{
+			HeldFlameHaloMesh->SetMaterial(0, FlameMat);
+			if (UMaterialInstanceDynamic* HaloMat = HeldFlameHaloMesh->CreateAndSetMaterialInstanceDynamic(0))
+			{
+				HaloMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.04f, 0.02f, 1.0f));
+				HaloMat->SetScalarParameterValue(TEXT("Intensity"), 6.5f);
+			}
+		}
+	}
+
+	// Rising translucent crimson-lit smoke puffs for held lit flare
+	HeldSmokePuffMeshes.Reserve(NumHeldSmokePuffs);
+	HeldSmokePuffMaterials.Reserve(NumHeldSmokePuffs);
+	HeldSmokePuffPhases.Reserve(NumHeldSmokePuffs);
+	HeldSmokePuffDriftDirs.Reserve(NumHeldSmokePuffs);
+
+	for (int32 i = 0; i < NumHeldSmokePuffs; ++i)
+	{
+		const FName PuffName = *FString::Printf(TEXT("HeldFlareSmokePuff_%d"), i);
+		UStaticMeshComponent* PuffComp = NewObject<UStaticMeshComponent>(this, PuffName);
+		PuffComp->SetupAttachment(RootComponent);
+		PuffComp->SetUsingAbsoluteLocation(true);
+		PuffComp->SetUsingAbsoluteRotation(true);
+		PuffComp->SetUsingAbsoluteScale(true);
+		PuffComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PuffComp->SetCastShadow(false);
+		PuffComp->SetVisibility(false);
+		if (SphereMesh)
+		{
+			PuffComp->SetStaticMesh(SphereMesh);
+		}
+		PuffComp->RegisterComponent();
+
+		UMaterialInstanceDynamic* PuffMat = nullptr;
+		if (SmokeMat)
+		{
+			PuffComp->SetMaterial(0, SmokeMat);
+			PuffMat = PuffComp->CreateAndSetMaterialInstanceDynamic(0);
+		}
+
+		HeldSmokePuffMeshes.Add(PuffComp);
+		HeldSmokePuffMaterials.Add(PuffMat);
+		HeldSmokePuffPhases.Add(static_cast<float>(i) / static_cast<float>(NumHeldSmokePuffs));
+		const float Angle = static_cast<float>(i) * 1.25f + FMath::FRandRange(-0.2f, 0.2f);
+		HeldSmokePuffDriftDirs.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)));
+	}
 }
 
 void APSPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -221,14 +312,23 @@ void APSPlayerCharacter::BuildInputMappings()
 	InteractAction = NewObject<UInputAction>(this, TEXT("IA_PSInteract"));
 	InteractAction->ValueType = EInputActionValueType::Boolean;
 
-	StrikeFlareAction = NewObject<UInputAction>(this, TEXT("IA_PSStrikeFlare"));
-	StrikeFlareAction->ValueType = EInputActionValueType::Boolean;
+	EquipFlareAction = NewObject<UInputAction>(this, TEXT("IA_PSEquipFlare"));
+	EquipFlareAction->ValueType = EInputActionValueType::Boolean;
+
+	EquipTabletAction = NewObject<UInputAction>(this, TEXT("IA_PSEquipTablet"));
+	EquipTabletAction->ValueType = EInputActionValueType::Boolean;
+
+	IgniteFlareAction = NewObject<UInputAction>(this, TEXT("IA_PSIgniteFlare"));
+	IgniteFlareAction->ValueType = EInputActionValueType::Boolean;
+
+	PrimaryAction = NewObject<UInputAction>(this, TEXT("IA_PSPrimaryAction"));
+	PrimaryAction->ValueType = EInputActionValueType::Boolean;
 
 	ThrowFlareAction = NewObject<UInputAction>(this, TEXT("IA_PSThrowFlare"));
 	ThrowFlareAction->ValueType = EInputActionValueType::Boolean;
 
-	ToggleTrackerAction = NewObject<UInputAction>(this, TEXT("IA_PSToggleTracker"));
-	ToggleTrackerAction->ValueType = EInputActionValueType::Boolean;
+	PickupFlareAction = NewObject<UInputAction>(this, TEXT("IA_PSPickupFlare"));
+	PickupFlareAction->ValueType = EInputActionValueType::Boolean;
 
 	// WASD Move mappings (X = Right/Left, Y = Forward/Backward)
 	{
@@ -254,25 +354,25 @@ void APSPlayerCharacter::BuildInputMappings()
 	// Mouse Look
 	PlayerMappingContext->MapKey(LookAction, EKeys::Mouse2D);
 
-	// Sprint
+	// Movement
 	PlayerMappingContext->MapKey(SprintAction, EKeys::LeftShift);
-
-	// Crouch
 	PlayerMappingContext->MapKey(CrouchAction, EKeys::LeftControl);
 	PlayerMappingContext->MapKey(CrouchAction, EKeys::C);
-
-	// Jump
 	PlayerMappingContext->MapKey(JumpAction, EKeys::SpaceBar);
 
 	// Interact (binary tap interactables)
 	PlayerMappingContext->MapKey(InteractAction, EKeys::E);
 
-	// Flare & LMB drag controls
-	PlayerMappingContext->MapKey(StrikeFlareAction, EKeys::F);
-	PlayerMappingContext->MapKey(ThrowFlareAction, EKeys::LeftMouseButton);
-
-	// Handheld Signal Tracker
-	PlayerMappingContext->MapKey(ToggleTrackerAction, EKeys::Q);
+	// Clean 2-Item Loadout & Flare Controls:
+	// [1] Equip/holster Flare | [2] Equip/toggle Sci-Fi Signal Tablet
+	// [I] Ignite held unlit Flare | [LMB] Drag shutter OR Tap Flare on wall
+	// [T] Throw held Flare (lit or unlit) | [Q] Pick up nearby dropped Flare
+	PlayerMappingContext->MapKey(EquipFlareAction, EKeys::One);
+	PlayerMappingContext->MapKey(EquipTabletAction, EKeys::Two);
+	PlayerMappingContext->MapKey(IgniteFlareAction, EKeys::I);
+	PlayerMappingContext->MapKey(PrimaryAction, EKeys::LeftMouseButton);
+	PlayerMappingContext->MapKey(ThrowFlareAction, EKeys::T);
+	PlayerMappingContext->MapKey(PickupFlareAction, EKeys::Q);
 }
 
 void APSPlayerCharacter::RegisterInputMappingContext()
@@ -316,11 +416,16 @@ void APSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleInteractStart);
 
-		EnhancedInput->BindAction(StrikeFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleStrikeFlare);
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePrimaryActionStart);
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleInteractRelease);
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleInteractRelease);
-		EnhancedInput->BindAction(ToggleTrackerAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleToggleTracker);
+		EnhancedInput->BindAction(EquipFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleEquipFlare);
+		EnhancedInput->BindAction(EquipTabletAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleEquipTablet);
+		EnhancedInput->BindAction(IgniteFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleIgniteFlare);
+
+		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePrimaryActionStart);
+		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleInteractRelease);
+		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleInteractRelease);
+
+		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::ThrowHeldFlare);
+		EnhancedInput->BindAction(PickupFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePickupFlare);
 	}
 }
 
@@ -331,11 +436,74 @@ void APSPlayerCharacter::Tick(float DeltaTime)
 	UpdateMovementAndStamina(DeltaTime);
 	UpdateFootstepNoise(DeltaTime);
 	UpdateFlareState(DeltaTime);
-	UpdateCrowbarTapState(DeltaTime);
+	UpdateFlareTapState(DeltaTime);
 	UpdateInteractFocus();
+	UpdateDroppedFlareFocus();
 	UpdateCameraFeedback(DeltaTime);
 	UpdateHeartbeatAudio(DeltaTime);
 	PruneOldNoisePings();
+}
+
+void APSPlayerCharacter::SetFlareEquipped(bool bEquip)
+{
+	if (bEquip)
+	{
+		if (FlareCount <= 0 && !bIsHoldingLitFlare)
+		{
+			return;
+		}
+		if (SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
+		{
+			SignalTrackerComponent->SetTrackerRaised(false);
+		}
+		bIsFlareEquipped = true;
+	}
+	else
+	{
+		bIsFlareEquipped = false;
+		bIsIgnitingFlare = false;
+		FlareIgniteTimer = 0.0f;
+	}
+
+	UpdateHeldFlareVisibility();
+}
+
+void APSPlayerCharacter::UpdateHeldFlareVisibility()
+{
+	const bool bShowMesh = bIsFlareEquipped && (FlareCount > 0 || bIsHoldingLitFlare);
+	const bool bShowLitVFX = bShowMesh && bIsHoldingLitFlare;
+
+	if (HeldFlareMesh)
+	{
+		HeldFlareMesh->SetVisibility(bShowMesh);
+	}
+	if (HeldFlameCoreMesh)
+	{
+		HeldFlameCoreMesh->SetVisibility(bShowLitVFX);
+	}
+	if (HeldFlameConeMesh)
+	{
+		HeldFlameConeMesh->SetVisibility(bShowLitVFX);
+	}
+	if (HeldFlameHaloMesh)
+	{
+		HeldFlameHaloMesh->SetVisibility(bShowLitVFX);
+	}
+	if (HeldFlareLight)
+	{
+		HeldFlareLight->SetVisibility(bShowLitVFX);
+	}
+	if (HeldFlareTipMaterial)
+	{
+		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), bShowLitVFX ? 14.0f : 0.0f);
+	}
+	for (UStaticMeshComponent* Puff : HeldSmokePuffMeshes)
+	{
+		if (Puff)
+		{
+			Puff->SetVisibility(bShowLitVFX);
+		}
+	}
 }
 
 void APSPlayerCharacter::HandleMove(const FInputActionValue& Value)
@@ -481,21 +649,54 @@ void APSPlayerCharacter::HandleInteractRelease()
 	bIsDraggingInteractable = false;
 }
 
-void APSPlayerCharacter::HandleStrikeFlare()
+void APSPlayerCharacter::HandleEquipFlare()
 {
-	if (FlareCount <= 0 || bIsIgnitingFlare || bIsHoldingLitFlare)
+	if (bCaptureJumpScareActive)
 	{
 		return;
 	}
 
-	FlareCount = FMath::Max(0, FlareCount - 1);
+	if (bIsFlareEquipped)
+	{
+		SetFlareEquipped(false);
+	}
+	else if (FlareCount > 0 || bIsHoldingLitFlare)
+	{
+		SetFlareEquipped(true);
+	}
+}
+
+void APSPlayerCharacter::HandleEquipTablet()
+{
+	if (bCaptureJumpScareActive || !SignalTrackerComponent)
+	{
+		return;
+	}
+
+	const bool bWillRaise = !SignalTrackerComponent->IsTrackerRaised();
+	if (bWillRaise && bIsFlareEquipped)
+	{
+		SetFlareEquipped(false);
+	}
+	SignalTrackerComponent->SetTrackerRaised(bWillRaise);
+}
+
+void APSPlayerCharacter::HandleIgniteFlare()
+{
+	if (bCaptureJumpScareActive)
+	{
+		return;
+	}
+
+	// [I] ignites currently held unlit Flare
+	if (!bIsFlareEquipped || FlareCount <= 0 || bIsIgnitingFlare || bIsHoldingLitFlare)
+	{
+		return;
+	}
+
 	bIsIgnitingFlare = true;
 	FlareIgniteTimer = FlareIgniteDuration;
-
-	if (HeldFlareMesh)
-	{
-		HeldFlareMesh->SetVisibility(true);
-	}
+	UpdateHeldFlareVisibility();
 
 	const FVector StrikeLoc = HeldFlareMesh ? HeldFlareMesh->GetComponentLocation() : GetActorLocation();
 	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Flare_Strike, StrikeLoc, 0.85f, 1.0f);
@@ -508,7 +709,7 @@ void APSPlayerCharacter::HandlePrimaryActionStart()
 {
 	UpdateInteractFocus();
 
-	// Priority rule: if focused on a mouse-drag interactable, Hold LMB drags it and does NOT throw a held flare
+	// Priority 1: Hold LMB + Drag Metal Shutter (never interrupted by flare tap)
 	if (FocusedInteractableActor.IsValid())
 	{
 		AActor* TargetActor = FocusedInteractableActor.Get();
@@ -524,30 +725,37 @@ void APSPlayerCharacter::HandlePrimaryActionStart()
 		}
 	}
 
-	ThrowHeldFlare();
+	// Priority 2: When Flare is equipped (lit or unlit), LMB taps the Flare against a nearby wall/surface
+	if (bIsFlareEquipped)
+	{
+		HandleTapSurface();
+	}
 }
 
 void APSPlayerCharacter::ThrowHeldFlare()
 {
-	if (!bIsHoldingLitFlare || !FirstPersonCamera || !GetWorld())
+	if (bCaptureJumpScareActive || !bIsFlareEquipped || bIsIgnitingFlare || !FirstPersonCamera || !GetWorld())
 	{
 		return;
 	}
 
-	const float RemainingTimeToCarryOver = FMath::Max(0.1f, HeldFlareRemainingTime);
+	if (FlareCount <= 0 && !bIsHoldingLitFlare)
+	{
+		return;
+	}
 
+	const bool bWasLit = bIsHoldingLitFlare;
+	const float RemainingTimeToCarryOver = bWasLit
+		? FMath::Max(0.1f, HeldFlareRemainingTime)
+		: HeldFlareBurnDuration;
+
+	// Decrement inventory count and clear held state
+	FlareCount = FMath::Max(0, FlareCount - 1);
+	bIsFlareEquipped = false;
 	bIsHoldingLitFlare = false;
 	HeldFlareRemainingTime = 0.0f;
 	StopHeldFlareAudio();
-
-	if (HeldFlareMesh)
-	{
-		HeldFlareMesh->SetVisibility(false);
-	}
-	if (HeldFlareLight)
-	{
-		HeldFlareLight->SetVisibility(false);
-	}
+	UpdateHeldFlareVisibility();
 
 	const FVector CamLoc = FirstPersonCamera->GetComponentLocation();
 	const FVector CamFwd = FirstPersonCamera->GetForwardVector();
@@ -562,21 +770,68 @@ void APSPlayerCharacter::ThrowHeldFlare()
 	if (APSFlareActor* ThrownFlare = GetWorld()->SpawnActor<APSFlareActor>(APSFlareActor::StaticClass(), SpawnLoc, SpawnRot, SpawnParams))
 	{
 		const FVector ThrowImpulse = CamFwd * FlareThrowImpulse + FVector(0.0f, 0.0f, 200.0f);
-		ThrownFlare->LaunchFlare(ThrowImpulse, this, RemainingTimeToCarryOver);
+		ThrownFlare->LaunchFlare(ThrowImpulse, this, RemainingTimeToCarryOver, bWasLit);
 	}
 }
 
-void APSPlayerCharacter::HandleToggleTracker()
+void APSPlayerCharacter::HandlePickupFlare()
 {
-	if (SignalTrackerComponent)
+	if (bCaptureJumpScareActive)
 	{
-		SignalTrackerComponent->ToggleTracker();
+		return;
 	}
+
+	UpdateDroppedFlareFocus();
+	APSFlareActor* TargetFlare = FocusedDroppedFlare.Get();
+	if (!TargetFlare || !TargetFlare->CanBePickedUp())
+	{
+		return;
+	}
+
+	const bool bPickedLit = TargetFlare->IsLit();
+	const float PickedRemaining = TargetFlare->GetRemainingBurnTime();
+
+	// If already holding a lit flare: only pocket unlit flares if inventory has room
+	if (bIsHoldingLitFlare)
+	{
+		if (!bPickedLit && FlareCount < MaxFlares)
+		{
+			FlareCount = FMath::Min(MaxFlares, FlareCount + 1);
+			TargetFlare->Destroy();
+			FocusedDroppedFlare.Reset();
+		}
+		return;
+	}
+
+	// Restore picked-up flare directly into the player's hand with exact lit state & remaining burn time
+	FlareCount = FMath::Min(MaxFlares, FlareCount + 1);
+	if (SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
+	{
+		SignalTrackerComponent->SetTrackerRaised(false);
+	}
+
+	bIsFlareEquipped = true;
+	bIsIgnitingFlare = false;
+	FlareIgniteTimer = 0.0f;
+	bIsHoldingLitFlare = bPickedLit;
+	HeldFlareRemainingTime = bPickedLit ? FMath::Clamp(PickedRemaining, 0.1f, HeldFlareBurnDuration) : 0.0f;
+	HeldFlareNoiseTimer = 0.5f;
+
+	StopHeldFlareAudio();
+	if (bIsHoldingLitFlare)
+	{
+		USceneComponent* AttachTarget = HeldFlareMesh ? static_cast<USceneComponent*>(HeldFlareMesh) : static_cast<USceneComponent*>(FirstPersonCamera);
+		HeldFlareAudioComp = UPSAudioHelper::SpawnAttachedLoop(AttachTarget, PSAudioPaths::SFX_Flare_BurnLoop, true, 0.65f);
+	}
+
+	TargetFlare->Destroy();
+	FocusedDroppedFlare.Reset();
+	UpdateHeldFlareVisibility();
 }
 
 void APSPlayerCharacter::HandleTapSurface()
 {
-	if (bCaptureJumpScareActive || !FirstPersonCamera)
+	if (bCaptureJumpScareActive || !FirstPersonCamera || !bIsFlareEquipped)
 	{
 		return;
 	}
@@ -588,7 +843,7 @@ void APSPlayerCharacter::HandleTapSurface()
 	}
 
 	const FVector TraceStart = FirstPersonCamera->GetComponentLocation();
-	const FVector TraceEnd = TraceStart + FirstPersonCamera->GetForwardVector() * CrowbarTapTraceRange;
+	const FVector TraceEnd = TraceStart + FirstPersonCamera->GetForwardVector() * FlareTapTraceRange;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PSSurfaceTapTrace), false, this);
 	FHitResult Hit;
@@ -606,18 +861,14 @@ void APSPlayerCharacter::HandleTapSurface()
 	// Dynamic loudness: 0.45, 0.60, 0.75, 0.90, 1.00
 	const float Loudness = FMath::Clamp(0.45f + static_cast<float>(TapChainCount - 1) * 0.15f, 0.45f, 1.0f);
 
-	// Crisp metallic clang sound (pitched 1.22-1.34x, volume scaled 0.65-1.0)
+	// Crisp tap clang sound
 	const float TapVolume = FMath::Clamp(0.65f + static_cast<float>(TapChainCount - 1) * 0.08f, 0.65f, 1.0f);
 	const float TapPitch = FMath::FRandRange(1.22f, 1.34f);
 	UPSAudioHelper::PlaySurfaceTapClang(World, Hit.ImpactPoint, TapVolume, TapPitch);
 
-	// Trigger crowbar strike swing (~0.32s) + subtle micro camera bump
-	CrowbarSwingTimeRemaining = CrowbarSwingDuration;
-	if (CrowbarPivot)
-	{
-		CrowbarPivot->SetVisibility(true, true);
-	}
-	TriggerCameraShake(0.28f, 0.14f);
+	// Trigger crisp flare tap-swing animation + subtle micro camera bump
+	FlareTapSwingTimeRemaining = FlareTapSwingDuration;
+	TriggerCameraShake(0.24f, 0.12f);
 
 	// Alert Raptor AI hearing at impact point & record debug ping
 	UAISense_Hearing::ReportNoiseEvent(World, Hit.ImpactPoint, Loudness, this, NoiseRadius, PSNoiseTags::SurfaceTap);
@@ -629,7 +880,7 @@ void APSPlayerCharacter::HandleTapSurface()
 	TapCueTimeRemaining = TapCueDisplayDuration;
 }
 
-void APSPlayerCharacter::UpdateCrowbarTapState(float DeltaTime)
+void APSPlayerCharacter::UpdateFlareTapState(float DeltaTime)
 {
 	if (TapChainResetTimer > 0.0f)
 	{
@@ -649,52 +900,45 @@ void APSPlayerCharacter::UpdateCrowbarTapState(float DeltaTime)
 		}
 	}
 
-	if (!CrowbarPivot)
+	if (!HeldFlarePivot)
 	{
 		return;
 	}
 
-	static const FVector IdleLoc(28.0f, 22.0f, -34.0f);
-	static const FRotator IdleRot(-35.0f, -15.0f, 12.0f);
-	static const FVector StrikeLoc(46.0f, 13.0f, -8.0f);
-	static const FRotator StrikeRot(-62.0f, -24.0f, 22.0f);
-	static const FVector RecoilLoc(40.0f, 16.0f, -13.0f);
-	static const FRotator RecoilRot(-46.0f, -19.0f, 15.0f);
-
-	if (CrowbarSwingTimeRemaining > 0.0f && CrowbarSwingDuration > KINDA_SMALL_NUMBER)
+	if (FlareTapSwingTimeRemaining > 0.0f && FlareTapSwingDuration > KINDA_SMALL_NUMBER)
 	{
-		CrowbarSwingTimeRemaining = FMath::Max(0.0f, CrowbarSwingTimeRemaining - DeltaTime);
-		const float Progress = FMath::Clamp(1.0f - (CrowbarSwingTimeRemaining / CrowbarSwingDuration), 0.0f, 1.0f);
+		FlareTapSwingTimeRemaining = FMath::Max(0.0f, FlareTapSwingTimeRemaining - DeltaTime);
+		const float Progress = FMath::Clamp(1.0f - (FlareTapSwingTimeRemaining / FlareTapSwingDuration), 0.0f, 1.0f);
 
-		FVector TargetLoc = IdleLoc;
-		FRotator TargetRot = IdleRot;
+		FVector TargetLoc = HeldFlareIdleLoc;
+		FRotator TargetRot = HeldFlareIdleRot;
 
 		if (Progress < 0.35f)
 		{
 			const float T = FMath::InterpEaseOut(0.0f, 1.0f, Progress / 0.35f, 2.2f);
-			TargetLoc = FMath::Lerp(IdleLoc, StrikeLoc, T);
-			TargetRot = FMath::Lerp(IdleRot, StrikeRot, T);
+			TargetLoc = FMath::Lerp(HeldFlareIdleLoc, HeldFlareTapLoc, T);
+			TargetRot = FMath::Lerp(HeldFlareIdleRot, HeldFlareTapRot, T);
 		}
 		else if (Progress < 0.55f)
 		{
 			const float T = (Progress - 0.35f) / 0.20f;
-			TargetLoc = FMath::Lerp(StrikeLoc, RecoilLoc, T);
-			TargetRot = FMath::Lerp(StrikeRot, RecoilRot, T);
+			TargetLoc = FMath::Lerp(HeldFlareTapLoc, HeldFlareRecoilLoc, T);
+			TargetRot = FMath::Lerp(HeldFlareTapRot, HeldFlareRecoilRot, T);
 		}
 		else
 		{
 			const float T = FMath::SmoothStep(0.0f, 1.0f, (Progress - 0.55f) / 0.45f);
-			TargetLoc = FMath::Lerp(RecoilLoc, IdleLoc, T);
-			TargetRot = FMath::Lerp(RecoilRot, IdleRot, T);
+			TargetLoc = FMath::Lerp(HeldFlareRecoilLoc, HeldFlareIdleLoc, T);
+			TargetRot = FMath::Lerp(HeldFlareRecoilRot, HeldFlareIdleRot, T);
 		}
 
-		CrowbarPivot->SetRelativeLocation(TargetLoc);
-		CrowbarPivot->SetRelativeRotation(TargetRot);
-
-		if (CrowbarSwingTimeRemaining <= 0.0f)
-		{
-			CrowbarPivot->SetVisibility(false, true);
-		}
+		HeldFlarePivot->SetRelativeLocation(TargetLoc);
+		HeldFlarePivot->SetRelativeRotation(TargetRot);
+	}
+	else
+	{
+		HeldFlarePivot->SetRelativeLocation(HeldFlareIdleLoc);
+		HeldFlarePivot->SetRelativeRotation(HeldFlareIdleRot);
 	}
 }
 
@@ -912,7 +1156,6 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	{
 		if (bIsSciFiFacilityMap)
 		{
-			// Sci-Fi Facility corridors & halls: punchier, slightly faster-pitched hallway footsteps when sprinting
 			UPSAudioHelper::PlayRandomPlayerWalkHall(this, FeetLoc, ScaledVolume * 1.15f, Pitch * 1.10f);
 			return;
 		}
@@ -1009,10 +1252,7 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 			HeldFlareRemainingTime = HeldFlareBurnDuration;
 			HeldFlareNoiseTimer = 0.5f;
 
-			if (HeldFlareLight)
-			{
-				HeldFlareLight->SetVisibility(true);
-			}
+			UpdateHeldFlareVisibility();
 
 			StopHeldFlareAudio();
 			USceneComponent* AttachTarget = HeldFlareMesh ? static_cast<USceneComponent*>(HeldFlareMesh) : static_cast<USceneComponent*>(FirstPersonCamera);
@@ -1023,13 +1263,11 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 	if (bIsHoldingLitFlare)
 	{
 		HeldFlareRemainingTime -= DeltaTime;
-		HeldFlareFlickerPhase += DeltaTime * 22.0f;
+		HeldFlareFlickerPhase += DeltaTime * 24.0f;
 
-		if (HeldFlareLight)
+		if (bIsFlareEquipped)
 		{
-			const float Flicker = 1.0f + 0.18f * FMath::Sin(HeldFlareFlickerPhase) + 0.10f * FMath::Sin(HeldFlareFlickerPhase * 2.7f);
-			const float Fade = FMath::Clamp(HeldFlareRemainingTime / 5.0f, 0.0f, 1.0f);
-			HeldFlareLight->SetIntensity(3600.0f * Flicker * Fade);
+			UpdateHeldFlareVFX(DeltaTime);
 		}
 
 		HeldFlareNoiseTimer -= DeltaTime;
@@ -1043,15 +1281,81 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 		{
 			HeldFlareRemainingTime = 0.0f;
 			bIsHoldingLitFlare = false;
+			FlareCount = FMath::Max(0, FlareCount - 1);
+			bIsFlareEquipped = false;
 			StopHeldFlareAudio();
-			if (HeldFlareLight)
-			{
-				HeldFlareLight->SetVisibility(false);
-			}
-			if (HeldFlareMesh)
-			{
-				HeldFlareMesh->SetVisibility(false);
-			}
+			UpdateHeldFlareVisibility();
+		}
+	}
+}
+
+void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
+{
+	const float Fade = FMath::Clamp(HeldFlareRemainingTime / 5.0f, 0.0f, 1.0f);
+	const float Sputter = 1.0f
+		+ 0.20f * FMath::Sin(HeldFlareFlickerPhase)
+		+ 0.12f * FMath::Sin(HeldFlareFlickerPhase * 2.7f)
+		+ 0.07f * FMath::Sin(HeldFlareFlickerPhase * 6.1f);
+
+	if (HeldFlareLight)
+	{
+		HeldFlareLight->SetIntensity(3800.0f * Sputter * Fade);
+	}
+	if (HeldFlameCoreMesh)
+	{
+		const float CoreS = FMath::Clamp(0.85f + 0.20f * Sputter, 0.7f, 1.3f) * Fade;
+		HeldFlameCoreMesh->SetRelativeScale3D(FVector(0.032f, 0.048f, 0.032f) * CoreS);
+	}
+	if (HeldFlameConeMesh)
+	{
+		const float ConeH = FMath::Clamp(0.8f + 0.32f * Sputter, 0.65f, 1.4f) * Fade;
+		HeldFlameConeMesh->SetRelativeScale3D(FVector(0.042f * Fade, 0.042f * Fade, 0.088f * ConeH));
+		const float Sway = 5.0f * FMath::Sin(HeldFlareFlickerPhase * 1.3f);
+		HeldFlameConeMesh->SetRelativeRotation(FRotator(Sway, 0.0f, -90.0f + Sway * 0.5f));
+	}
+	if (HeldFlameHaloMesh)
+	{
+		const float HaloS = (0.09f + 0.022f * Sputter) * Fade;
+		HeldFlameHaloMesh->SetRelativeScale3D(FVector(HaloS));
+	}
+	if (HeldFlareTipMaterial)
+	{
+		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 14.0f * Sputter * Fade);
+	}
+
+	// Rising world-up smoke puffs from held flare tip
+	const FVector TipWorldLoc = HeldFlareTipAnchor ? HeldFlareTipAnchor->GetComponentLocation() : GetActorLocation();
+	for (int32 i = 0; i < HeldSmokePuffMeshes.Num(); ++i)
+	{
+		UStaticMeshComponent* Puff = HeldSmokePuffMeshes[i];
+		if (!Puff)
+		{
+			continue;
+		}
+
+		HeldSmokePuffPhases[i] = FMath::Fmod(HeldSmokePuffPhases[i] + DeltaTime * 0.75f, 1.0f);
+		const float T = HeldSmokePuffPhases[i];
+		const FVector2D Drift = HeldSmokePuffDriftDirs[i];
+		const float RiseZ = T * 54.0f;
+		const float Swirl = FMath::Sin(T * 5.2f + static_cast<float>(i) * 1.9f) * 4.5f * T;
+		Puff->SetWorldLocation(TipWorldLoc + FVector(
+			Drift.X * (10.0f * T) + Swirl,
+			Drift.Y * (10.0f * T) - Swirl * 0.5f,
+			2.0f + RiseZ));
+
+		const float ScaleCm = FMath::Lerp(0.032f, 0.16f, FMath::Pow(T, 0.75f));
+		Puff->SetWorldScale3D(FVector(ScaleCm, ScaleCm, ScaleCm * 1.15f));
+
+		if (UMaterialInstanceDynamic* PuffMat = HeldSmokePuffMaterials[i])
+		{
+			const float EnvAlpha = (T < 0.18f) ? (T / 0.18f) : FMath::Pow(1.0f - (T - 0.18f) / 0.82f, 1.35f);
+			PuffMat->SetScalarParameterValue(TEXT("Opacity"), 0.28f * EnvAlpha * Fade);
+
+			const FLinearColor SmokeTint = FLinearColor::LerpUsingHSV(
+				FLinearColor(0.85f, 0.13f, 0.07f, 1.0f),
+				FLinearColor(0.16f, 0.06f, 0.06f, 1.0f),
+				FMath::Clamp(T * 1.25f, 0.0f, 1.0f));
+			PuffMat->SetVectorParameterValue(TEXT("SmokeColor"), SmokeTint);
 		}
 	}
 }
@@ -1108,6 +1412,74 @@ void APSPlayerCharacter::UpdateInteractFocus()
 			}
 		}
 	}
+}
+
+void APSPlayerCharacter::UpdateDroppedFlareFocus()
+{
+	FocusedDroppedFlare.Reset();
+
+	UWorld* World = GetWorld();
+	if (!World || !FirstPersonCamera)
+	{
+		return;
+	}
+
+	const FVector CamLoc = FirstPersonCamera->GetComponentLocation();
+	const FVector CamFwd = FirstPersonCamera->GetForwardVector();
+	const float MaxRangeSq = FlarePickupRange * FlarePickupRange;
+
+	APSFlareActor* BestFlare = nullptr;
+	float BestScore = -1.0f;
+
+	for (TActorIterator<APSFlareActor> It(World); It; ++It)
+	{
+		APSFlareActor* Flare = *It;
+		if (!Flare || !Flare->CanBePickedUp())
+		{
+			continue;
+		}
+
+		// If player is already holding a lit flare, only highlight unlit flares when inventory has room
+		if (bIsHoldingLitFlare && (Flare->IsLit() || FlareCount >= MaxFlares))
+		{
+			continue;
+		}
+
+		const FVector ToFlare = Flare->GetActorLocation() - CamLoc;
+		const float DistSq = ToFlare.SizeSquared();
+		if (DistSq > MaxRangeSq || DistSq < 1.0f)
+		{
+			continue;
+		}
+
+		const float Dist = FMath::Sqrt(DistSq);
+		const float Dot = FVector::DotProduct(CamFwd, ToFlare / Dist);
+		// Loose view cone (~56 deg half-angle) so picking up flares on the floor feels effortless
+		if (Dot < 0.55f)
+		{
+			continue;
+		}
+
+		const float Score = Dot - (Dist / FlarePickupRange) * 0.35f;
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			BestFlare = Flare;
+		}
+	}
+
+	FocusedDroppedFlare = BestFlare;
+}
+
+FText APSPlayerCharacter::GetDroppedFlarePrompt() const
+{
+	if (const APSFlareActor* Flare = FocusedDroppedFlare.Get())
+	{
+		return Flare->IsLit()
+			? FText::FromString(TEXT("[Q] Pick Up Lit Flare"))
+			: FText::FromString(TEXT("[Q] Pick Up Flare"));
+	}
+	return FText::GetEmpty();
 }
 
 void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)

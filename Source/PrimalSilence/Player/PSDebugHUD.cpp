@@ -74,7 +74,7 @@ void APSDebugHUD::DrawGhostModeBanner()
 	}
 
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
-	const FString BannerText = TEXT("[I] GHOST MODE: INVISIBLE TO DINOSAUR");
+	const FString BannerText = TEXT("[G] GHOST MODE: INVISIBLE TO DINOSAUR");
 	float TextW = 0.0f;
 	float TextH = 0.0f;
 	GetTextSize(BannerText, TextW, TextH, Font, 1.05f);
@@ -102,8 +102,11 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
 
-	// Diegetic interact prompt when looking at an interactable
+	// Diegetic interact prompt when looking at an interactable (or nearby dropped flare pickup)
 	const FText Prompt = PlayerChar->GetCurrentInteractPrompt();
+	const FText FlarePickupPrompt = PlayerChar->GetDroppedFlarePrompt();
+	float NextPromptY = CenterY + 28.0f;
+
 	if (!Prompt.IsEmpty())
 	{
 		const FString PromptStr = Prompt.ToString();
@@ -112,26 +115,44 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 		GetTextSize(PromptStr, TextW, TextH, Font, 1.0f);
 
 		const float X = CenterX - TextW * 0.5f;
-		const float Y = CenterY + 28.0f;
+		const float Y = NextPromptY;
 
 		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), X - 10.0f, Y - 4.0f, TextW + 20.0f, TextH + 8.0f);
 		DrawText(PromptStr, FLinearColor(0.95f, 0.95f, 0.95f, 0.95f), X, Y, Font, 1.0f);
+		NextPromptY += TextH + 14.0f;
+	}
+
+	if (!FlarePickupPrompt.IsEmpty())
+	{
+		const FString PickupStr = FlarePickupPrompt.ToString();
+		float TextW = 0.0f;
+		float TextH = 0.0f;
+		GetTextSize(PickupStr, TextW, TextH, Font, 1.0f);
+
+		const float X = CenterX - TextW * 0.5f;
+		const float Y = NextPromptY;
+
+		DrawRect(FLinearColor(0.06f, 0.02f, 0.02f, 0.55f), X - 10.0f, Y - 4.0f, TextW + 20.0f, TextH + 8.0f);
+		DrawRect(FLinearColor(0.95f, 0.22f, 0.14f, 0.90f), X - 10.0f, Y - 4.0f, 3.0f, TextH + 8.0f);
+		DrawText(PickupStr, FLinearColor(1.0f, 0.78f, 0.72f, 0.98f), X, Y, Font, 1.0f);
+		NextPromptY += TextH + 14.0f;
 	}
 
 	// Subtle ignition feedback when striking a flare
 	if (PlayerChar->IsIgnitingFlare())
 	{
-		const FString IgniteStr = TEXT("Striking Flare...");
+		const FString IgniteStr = TEXT("Igniting Flare...");
 		float TextW = 0.0f;
 		float TextH = 0.0f;
 		GetTextSize(IgniteStr, TextW, TextH, Font, 1.0f);
 
 		const float X = CenterX - TextW * 0.5f;
-		const float Y = CenterY + 62.0f;
+		const float Y = FMath::Max(CenterY + 62.0f, NextPromptY);
 		DrawText(IgniteStr, FLinearColor(1.0f, 0.35f, 0.25f, 0.9f), X, Y, Font, 1.0f);
+		NextPromptY = Y + TextH + 10.0f;
 	}
 
-	// Crisp temporary Crowbar surface-tap feedback (visible even when [Tab] debug overlay is off)
+	// Crisp temporary Flare surface-tap feedback (visible even when [Tab] debug overlay is off)
 	const FString TapCue = PlayerChar->GetActiveTapCueText();
 	if (!TapCue.IsEmpty())
 	{
@@ -141,7 +162,7 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 		GetTextSize(TapCue, TextW, TextH, Font, 1.05f);
 
 		const float X = CenterX - TextW * 0.5f;
-		const float Y = PlayerChar->IsIgnitingFlare() ? (CenterY + 94.0f) : (CenterY + 64.0f);
+		const float Y = FMath::Max(CenterY + 64.0f, NextPromptY);
 
 		DrawRect(FLinearColor(0.05f, 0.06f, 0.08f, 0.62f * Alpha), X - 12.0f, Y - 5.0f, TextW + 24.0f, TextH + 10.0f);
 		DrawRect(FLinearColor(0.95f, 0.68f, 0.22f, 0.92f * Alpha), X - 12.0f, Y - 5.0f, 3.0f, TextH + 10.0f);
@@ -254,7 +275,7 @@ void APSDebugHUD::DrawDebugOverlay()
 				Snap.RecentMouseDelta));
 		}
 
-		FString FlareStatus = TEXT("Unlit");
+		FString FlareStatus = PlayerChar->IsFlareEquipped() ? TEXT("HELD UNLIT") : TEXT("Holstered");
 		if (PlayerChar->IsHoldingLitFlare())
 		{
 			FlareStatus = FString::Printf(TEXT("HELD LIT (%.1fs)"), PlayerChar->GetHeldFlareRemainingTime());
@@ -264,7 +285,7 @@ void APSDebugHUD::DrawDebugOverlay()
 			FlareStatus = FString::Printf(TEXT("IGNITING %.0f%%"), PlayerChar->GetFlareIgniteProgress() * 100.0f);
 		}
 
-		Lines.Add(FString::Printf(TEXT("Flares: %d / %d (%s) | Crowbar Tap Chain [T]: x%d"),
+		Lines.Add(FString::Printf(TEXT("Flares [1]: %d / %d (%s) | Tap Chain [LMB]: x%d"),
 			PlayerChar->GetFlareCount(),
 			PlayerChar->GetMaxFlares(),
 			*FlareStatus,
@@ -272,11 +293,13 @@ void APSDebugHUD::DrawDebugOverlay()
 
 		if (const UPSSignalTrackerComponent* Tracker = PlayerChar->GetSignalTrackerComponent())
 		{
-			Lines.Add(FString::Printf(TEXT("Tracker: %s | Target: %s (%.1fm)"),
-				Tracker->IsTrackerRaised() ? TEXT("RAISED") : TEXT("LOWERED"),
+			Lines.Add(FString::Printf(TEXT("Sci-Fi Tablet [2]: %s | Target: %s (%.1fm)%s"),
+				Tracker->IsTrackerRaised() ? TEXT("EQUIPPED") : TEXT("HOLSTERED"),
 				Tracker->HasTarget() ? (Tracker->IsTrackingExtraction() ? TEXT("EXTRACTION") : TEXT("BREAKER")) : TEXT("NONE"),
-				Tracker->GetTargetDistance() / 100.0f));
+				Tracker->GetTargetDistance() / 100.0f,
+				Tracker->IsInterferenceActive() ? TEXT(" [STATIC!]") : TEXT("")));
 		}
+		Lines.Add(TEXT("Keys: [1]Flare [2]Tablet [I]Ignite [LMB]Tap/Drag [T]Throw [Q]Pickup [E]Use [G]Ghost [B]Light"));
 	}
 
 	// Objectives & Extraction
@@ -383,7 +406,7 @@ void APSDebugHUD::DrawDebugOverlay()
 	const float PanelX = 16.0f;
 	const float PanelY = 16.0f;
 	const float LineHeight = 16.0f;
-	const float PanelW = 460.0f;
+	const float PanelW = 540.0f;
 	const float PanelH = 14.0f + Lines.Num() * LineHeight;
 
 	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.76f), PanelX, PanelY, PanelW, PanelH);

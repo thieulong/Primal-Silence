@@ -63,14 +63,10 @@ void APSPlayerController::BuildControllerInputMappings()
 	RestartRunAction = NewObject<UInputAction>(this, TEXT("IA_PSRestartRun"));
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
-	TapSurfaceAction = NewObject<UInputAction>(this, TEXT("IA_PSTapSurface"));
-	TapSurfaceAction->ValueType = EInputActionValueType::Boolean;
-
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::Tab);
-	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::I);
+	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::G);
 	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::B);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
-	ControllerMappingContext->MapKey(TapSurfaceAction, EKeys::T);
 }
 
 void APSPlayerController::SetupInputComponent()
@@ -85,7 +81,6 @@ void APSPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(ToggleGhostModeAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleGhostMode);
 		EnhancedInput->BindAction(CycleBrightnessAction, ETriggerEvent::Started, this, &APSPlayerController::HandleCycleBrightnessPreset);
 		EnhancedInput->BindAction(RestartRunAction, ETriggerEvent::Started, this, &APSPlayerController::HandleRestartRun);
-		EnhancedInput->BindAction(TapSurfaceAction, ETriggerEvent::Started, this, &APSPlayerController::HandleTapSurface);
 	}
 }
 
@@ -107,7 +102,7 @@ void APSPlayerController::HandleToggleGhostMode()
 
 	PlayerChar->ToggleGhostMode();
 	const bool bNowGhost = PlayerChar->IsGhostModeInvisible();
-	UE_LOG(LogTemp, Log, TEXT("[Player] [I] Ghost Mode: %s"), bNowGhost ? TEXT("ENABLED (Invisible to Dinosaur)") : TEXT("DISABLED"));
+	UE_LOG(LogTemp, Log, TEXT("[Player] [G] Ghost Mode: %s"), bNowGhost ? TEXT("ENABLED (Invisible to Dinosaur)") : TEXT("DISABLED"));
 
 	if (bNowGhost && GetWorld())
 	{
@@ -197,13 +192,5 @@ void APSPlayerController::HandleRestartRun()
 		{
 			GameMode->RestartRun();
 		}
-	}
-}
-
-void APSPlayerController::HandleTapSurface()
-{
-	if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetPawn()))
-	{
-		PlayerChar->HandleTapSurface();
 	}
 }

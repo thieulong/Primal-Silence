@@ -152,7 +152,6 @@ protected:
 	float PatrolTrotBurstRemaining = 0.f;
 	float PatrolNextBurstCheckTimer = 5.f;
 	float PatrolAmbientRoarTimer = 42.f;
-	float AmbientGlassBreakTimer = 32.f;
 	float DoorTraversalCheckTimer = 0.f;
 
 	TWeakObjectPtr<AActor> TrackedPlayer;

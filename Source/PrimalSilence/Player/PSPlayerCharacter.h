@@ -6,15 +6,18 @@
 #include "PSPlayerCharacter.generated.h"
 
 class UCameraComponent;
+class USceneComponent;
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UAudioComponent;
+class UMaterialInstanceDynamic;
 class UPSVisibilityComponent;
 class UPSSignalTrackerComponent;
 class UAIPerceptionStimuliSourceComponent;
 class UInputMappingContext;
 class UInputAction;
 class APSRaptorCharacter;
+class APSFlareActor;
 struct FInputActionValue;
 
 UCLASS()
@@ -59,6 +62,9 @@ public:
 	UPointLightComponent* GetHeldFlareLight() const { return HeldFlareLight; }
 
 	UFUNCTION(BlueprintPure, Category = "Flares")
+	bool IsFlareEquipped() const { return bIsFlareEquipped; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
 	bool IsHoldingLitFlare() const { return bIsHoldingLitFlare; }
 
 	UFUNCTION(BlueprintPure, Category = "Flares")
@@ -75,6 +81,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Flares")
 	int32 GetMaxFlares() const { return MaxFlares; }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	bool HasNearbyDroppedFlare() const { return FocusedDroppedFlare.IsValid(); }
+
+	UFUNCTION(BlueprintPure, Category = "Flares")
+	FText GetDroppedFlarePrompt() const;
 
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	float GetStamina() const { return CurrentStamina; }
@@ -108,7 +120,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	float MouseLookSensitivity = 0.45f;
 
-	/** Playtest Ghost Mode (toggled via F4): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
+	/** Playtest Ghost Mode (toggled via G): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bGhostModeInvisible = false;
 
@@ -121,6 +133,9 @@ public:
 protected:
 	void BuildInputMappings();
 	void RegisterInputMappingContext();
+	void SetupHeldFlareVFX();
+	void SetFlareEquipped(bool bEquip);
+	void UpdateHeldFlareVisibility();
 
 	// Input handlers
 	void HandleMove(const FInputActionValue& Value);
@@ -132,10 +147,12 @@ protected:
 	void HandleJumpStop();
 	void HandleInteractStart();
 	void HandleInteractRelease();
-	void HandleStrikeFlare();
+	void HandleEquipFlare();
+	void HandleEquipTablet();
+	void HandleIgniteFlare();
 	void HandlePrimaryActionStart();
 	void ThrowHeldFlare();
-	void HandleToggleTracker();
+	void HandlePickupFlare();
 
 	// Tick helpers
 	void UpdateMovementAndStamina(float DeltaTime);
@@ -146,8 +163,10 @@ protected:
 	bool IsInWideHallZone() const;
 	void PlaySurfaceAwareFootstep(const FVector& FeetLoc, bool bSprintStep, bool bCrouchStep, float Volume, float Pitch);
 	void UpdateFlareState(float DeltaTime);
-	void UpdateCrowbarTapState(float DeltaTime);
+	void UpdateHeldFlareVFX(float DeltaTime);
+	void UpdateFlareTapState(float DeltaTime);
 	void UpdateInteractFocus();
+	void UpdateDroppedFlareFocus();
 	void UpdateCameraFeedback(float DeltaTime);
 	void UpdateHeartbeatAudio(float DeltaTime);
 	void StopHeldFlareAudio();
@@ -163,25 +182,41 @@ protected:
 	TObjectPtr<UPSSignalTrackerComponent> SignalTrackerComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> HeldFlarePivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> HeldFlareMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> HeldFlareTipAnchor;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> HeldFlameCoreMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> HeldFlameConeMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> HeldFlameHaloMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> HeldFlareLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<USceneComponent> CrowbarPivot;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> CrowbarShaftMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> CrowbarHookMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> CrowbarClawMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UAIPerceptionStimuliSourceComponent> StimuliSource;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HeldFlareTipMaterial;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> HeldSmokePuffMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> HeldSmokePuffMaterials;
+
+	static constexpr int32 NumHeldSmokePuffs = 5;
+	TArray<float> HeldSmokePuffPhases;
+	TArray<FVector2D> HeldSmokePuffDriftDirs;
 
 	// Programmatically constructed Enhanced Input assets (zero .uasset required)
 	UPROPERTY(Transient)
@@ -206,13 +241,22 @@ protected:
 	TObjectPtr<UInputAction> InteractAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> StrikeFlareAction;
+	TObjectPtr<UInputAction> EquipFlareAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> EquipTabletAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> IgniteFlareAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> PrimaryAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ThrowFlareAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> ToggleTrackerAction;
+	TObjectPtr<UInputAction> PickupFlareAction;
 
 	// Movement tuning
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
@@ -246,6 +290,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Interaction")
 	float InteractRange = 250.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Flares")
+	float FlarePickupRange = 220.0f;
+
 	// Flare tuning
 	UPROPERTY(EditDefaultsOnly, Category = "Flares")
 	int32 MaxFlares = 3;
@@ -254,10 +301,10 @@ protected:
 	int32 FlareCount = 3;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flares")
-	float FlareIgniteDuration = 1.5f;
+	float FlareIgniteDuration = 0.9f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flares")
-	float HeldFlareBurnDuration = 45.0f;
+	float HeldFlareBurnDuration = 60.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flares")
 	float FlareThrowImpulse = 900.0f;
@@ -271,6 +318,7 @@ protected:
 
 	float FootstepTimer = 0.0f;
 
+	bool bIsFlareEquipped = false;
 	bool bIsIgnitingFlare = false;
 	bool bIsHoldingLitFlare = false;
 	float FlareIgniteTimer = 0.0f;
@@ -280,6 +328,7 @@ protected:
 
 	TWeakObjectPtr<AActor> FocusedInteractableActor;
 	TWeakObjectPtr<AActor> ActiveDragInteractableActor;
+	TWeakObjectPtr<APSFlareActor> FocusedDroppedFlare;
 	bool bIsDraggingInteractable = false;
 	FText CurrentInteractPrompt;
 
@@ -309,20 +358,20 @@ protected:
 	float CaptureJumpScareTimer = 0.0f;
 	TWeakObjectPtr<AActor> CaptureTargetActor;
 
-	// Crowbar tap-chain runtime state
-	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
-	float CrowbarTapTraceRange = 180.0f;
+	// Flare surface-tap runtime state
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|FlareTap")
+	float FlareTapTraceRange = 180.0f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
-	float CrowbarSwingDuration = 0.32f;
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|FlareTap")
+	float FlareTapSwingDuration = 0.28f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|FlareTap")
 	float TapChainResetDuration = 4.5f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Tools|Crowbar")
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|FlareTap")
 	float TapCueDisplayDuration = 2.0f;
 
-	float CrowbarSwingTimeRemaining = 0.0f;
+	float FlareTapSwingTimeRemaining = 0.0f;
 	int32 TapChainCount = 0;
 	float TapChainResetTimer = 0.0f;
 	float TapCueTimeRemaining = 0.0f;

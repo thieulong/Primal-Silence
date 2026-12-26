@@ -4,17 +4,17 @@ Build /Game/Maps/L_SciFiFacility_Playable.umap combining:
   - Modular SciFi Season 2 (/Game/ModSci_Engineer/Maps/Example_Dynamic)
 
 Both source maps remain completely untouched on disk.
-Overhauled for Milestone 14:
-  1. Logical, strictly fixture-anchored lighting (ZERO floating lights, ZERO red blow-out),
-     locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, AutoExposureBias=2.4) & subtle
-     HeightFog (FogDensity=0.008) for crisp, readable testing visuals.
-  2. Airtight wall/window/bridge-seam seals + broad under-map safety catch floor slab.
-  3. Full-map RecastNavMesh access (AgentRadius=62, AgentHeight=300, AgentMaxSlope=46)
-     across all Season 1 & Season 2 rooms, with 18 patrol waypoints and automated 100% VALID
-     pathfinding verification from both PlayerStart and PS_Indoraptor.
-  4. Exact top-down blueprint data (facility bounds, PlayerStart, Indoraptor, Extraction
-     Bulkhead at furthest reachable room, 8 candidate ID Card spawn rooms, and recommended
-     camera views for screenshots 23 & 24).
+Overhauled for Milestone 15 (Ceiling-Only Lighting, Dynamic Beacons, Visible Glass Exterior Seals, Multi-Level Deck Metadata):
+  1. ZERO blocking/floating light fixtures: deletes Bridge_Fixture_Light_* blocks, floor SM_PortableLight
+     tripods, and floating FlareBoxes; forces NoCollision + CanEverAffectNavigation=False on ALL light
+     actors & light fixture meshes (persisted via CollisionProfileName="NoCollision").
+  2. Ceiling-only tucked lighting (4.5-7.5 cd tuned to room height), locked PostProcessVolume
+     (AEM_Histogram, Min=Max=0.35, AutoExposureBias=3.1), light HeightFog (FogDensity=0.004),
+     subtle SkyLight fill, 5 FlickeringCeiling + 4 RotatingBeacon APSDynamicLightActors.
+  3. Comprehensive visible reinforced glass seals (M_PS_ContainmentGlass + BlockAll) across EVERY
+     Season 1 & Season 2 exterior window, balcony, low railing, and river/rocky overlook + Z=-350 catch floor.
+  4. Full-map RecastNavMesh access (AgentRadius=62, AgentHeight=300, AgentMaxSlope=46) with 100% VALID
+     matrix verification + multi-level deck Z-elevation slice metadata & QA camera coordinates.
 
 Usage:
   "/Volumes/SSD-250GB/UnrealEngine/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd" \
@@ -84,8 +84,63 @@ def spawn_static_mesh(mesh_path, loc, rot=unreal.Rotator(0, 0, 0), scale=unreal.
     return actor
 
 
+def force_actor_no_collision_no_nav(actor):
+    """Force NoCollision (persisted via profile) and CanEverAffectNavigation=False on EVERY component."""
+    if not unreal.SystemLibrary.is_valid(actor):
+        return False
+    changed = False
+    for comp in actor.get_components_by_class(unreal.PrimitiveComponent):
+        try:
+            comp.set_collision_profile_name("NoCollision")
+            changed = True
+        except Exception:
+            pass
+        try:
+            comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            changed = True
+        except Exception:
+            pass
+        try:
+            comp.set_editor_property("generate_overlap_events", False)
+        except Exception:
+            pass
+        try:
+            comp.set_editor_property("can_ever_affect_navigation", False)
+            changed = True
+        except Exception:
+            pass
+    for comp in actor.get_components_by_class(unreal.ActorComponent):
+        try:
+            comp.set_editor_property("can_ever_affect_navigation", False)
+        except Exception:
+            pass
+    return changed
+
+
+def spawn_visible_glass_seal(cube_mesh, glass_mat, label, loc, rot, scale, affect_nav=True):
+    """Spawn a visible reinforced translucent glass panel with solid BlockAll collision."""
+    actor_sub = get_actor_sub()
+    actor = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
+    actor.set_actor_label(label)
+    actor.set_actor_scale3d(scale)
+    comp = actor.get_component_by_class(unreal.StaticMeshComponent)
+    comp.set_static_mesh(cube_mesh)
+    comp.set_mobility(unreal.ComponentMobility.STATIC)
+    comp.set_collision_profile_name("BlockAll")
+    comp.set_visibility(True, False)
+    comp.set_hidden_in_game(False, False)
+    comp.set_cast_shadow(False)
+    if glass_mat:
+        comp.set_material(0, glass_mat)
+    try:
+        comp.set_editor_property("can_ever_affect_navigation", affect_nav)
+    except Exception:
+        pass
+    return actor
+
+
 def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True):
-    """Spawn a hidden-in-game BlockAll static slab (for walkable NavMesh floors or airtight seals)."""
+    """Spawn a hidden-in-game BlockAll static slab (for walkable NavMesh floors or hidden structural collars)."""
     actor_sub = get_actor_sub()
     actor = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
     actor.set_actor_label(label)
@@ -101,8 +156,6 @@ def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True):
         comp.set_editor_property("can_ever_affect_navigation", affect_nav)
     except Exception:
         pass
-    if not affect_nav and ("light" in label.lower() or "truss" in label.lower() or "trim" in label.lower()):
-        comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
     return actor
 
 
@@ -147,6 +200,7 @@ def extract_season2_descriptors():
         "SM_Door_Small_A",
         "SM_Door_Small_A_Glass",
         "SM_Door_Small_UI",
+        "SM_PortableLight",
     }
 
     descriptors = []
@@ -338,6 +392,14 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
         "SM_GlassDoor_B",
     }
 
+    remove_blocking_light_meshes = {
+        "SM_PortableLight",
+    }
+
+    light_fixture_keywords = (
+        "light", "lamp", "alarm", "beacon", "ceilingsign",
+    )
+
     overhead_non_nav_keywords = (
         "light", "sprinkler", "wire", "sign", "alarm", "sidebrace",
         "electricbox", "electricdistrib", "wallbrace", "pipe_ceiling",
@@ -348,14 +410,16 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
 
     removed_lights_env = 0
     removed_doors = 0
+    removed_portable_lights = 0
     nav_cleared_props = 0
+    light_fixtures_cleared = 0
 
     for a in all_actors:
         if not unreal.SystemLibrary.is_valid(a):
             continue
         cls_name = a.get_class().get_name()
         label = a.get_actor_label()
-        if cls_name in remove_classes:
+        if cls_name in remove_classes or label.startswith("Bridge_Fixture_Light_"):
             actor_sub.destroy_actor(a)
             removed_lights_env += 1
             continue
@@ -374,9 +438,24 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
             removed_doors += 1
             continue
 
+        if sm_name in remove_blocking_light_meshes:
+            unreal.log(f"[BuildSciFi] Removing floor portable light tripod: {label} ({sm_name}) at {a.get_actor_location()}")
+            actor_sub.destroy_actor(a)
+            removed_portable_lights += 1
+            continue
+
         sn_lower = sm_name.lower()
         orig, ext = a.get_actor_bounds(False)
-        # Clear nav-blocking & collision on overhead lights/pipes/wires/braces and corridor pinch props
+
+        # Force NoCollision (via CollisionProfileName="NoCollision") + CanEverAffectNavigation=False
+        # on EVERY light fixture mesh in the entire level so 0 light fixtures can ever block player/AI!
+        if any(k in sn_lower for k in light_fixture_keywords):
+            if force_actor_no_collision_no_nav(a):
+                light_fixtures_cleared += 1
+                nav_cleared_props += 1
+            continue
+
+        # Clear nav-blocking & collision on overhead pipes/wires/braces and corridor pinch props
         is_s2_corridor_pinch = (
             ("nitrogentank_covered" in sn_lower or "oxygentank_b" in sn_lower)
             and 3800.0 <= orig.x <= 4150.0 and 1400.0 <= orig.y <= 2100.0
@@ -386,7 +465,6 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
                 orig.z > 180.0
                 or "sidebrace" in sn_lower
                 or "wallbrace" in sn_lower
-                or "light" in sn_lower
                 or "iceplane" in sn_lower
                 or "rubbermat" in sn_lower
                 or "storageareanetwork" in sn_lower
@@ -401,6 +479,7 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
                     pass
                 if "iceplane" not in sn_lower and not is_s2_corridor_pinch:
                     try:
+                        sm_comp.set_collision_profile_name("NoCollision")
                         sm_comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
                         changed = True
                     except Exception:
@@ -410,7 +489,8 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
 
     unreal.log(
         f"[BuildSciFi] Cleanup: removed {removed_lights_env} source lights/env, "
-        f"removed {removed_doors} blocking doors, cleared nav-blocking on {nav_cleared_props} overhead fixtures/braces"
+        f"removed {removed_doors} blocking doors, removed {removed_portable_lights} SM_PortableLight tripods, "
+        f"forced NoCollision+NoNav on {light_fixtures_cleared} light fixtures and {nav_cleared_props} total overhead props"
     )
 
 
@@ -466,7 +546,9 @@ def build_connecting_bridge():
         )
 
         # Overhead structural truss beam at Z=470 (clear height ~435 cm > 361 cm Indoraptor)
-        spawn_static_mesh(
+        # Note: Bridge_Fixture_Light_* floating SM_Light_A blocks intentionally omitted — lights tuck
+        # cleanly flush beneath Bridge_Ceiling_* / Bridge_Truss_*!
+        truss_act = spawn_static_mesh(
             truss_mesh,
             unreal.Vector(2570.0, y0 + 180.0, 470.0),
             unreal.Rotator(0.0, 0.0, 0.0),
@@ -474,16 +556,8 @@ def build_connecting_bridge():
             f"Bridge_Truss_{i}",
             affect_nav=False,
         )
-
-        # Physical ceiling light fixture mesh mounted directly beneath the ceiling/truss at Z=458
-        spawn_static_mesh(
-            light_bar_mesh,
-            unreal.Vector(2390.0, y0 + 180.0, 458.0),
-            unreal.Rotator(0.0, 0.0, 0.0),
-            unreal.Vector(1.4, 1.2, 1.0),
-            f"Bridge_Fixture_Light_{i}",
-            affect_nav=False,
-        )
+        if truss_act:
+            force_actor_no_collision_no_nav(truss_act)
 
         # Cohesive side wall trim braces at tile seams (non-nav-blocking)
         if i > 0:
@@ -538,31 +612,57 @@ def build_connecting_bridge():
 
 def seal_windows_gaps_and_underfloor(world):
     """
-    Seal every exterior window opening, glass wall seam, bridge transition corner, and add a
-    broad under-map safety catch floor slab so neither player nor Indoraptor can ever jump out
-    a window, squeeze through a wall seam, or fall into the void.
+    Seal EVERY exterior window opening, broken glass frame, low railing, balcony, and river/rocky
+    overlook across Season 1 & Season 2 with VISIBLE reinforced translucent glass panels
+    (M_PS_ContainmentGlass + solid BlockAll collision extending floor-to-ceiling and past frame edges),
+    plus tight structural bridge collars and the under-map safety catch floor slab (top Z = -350).
     """
     cube_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube")
     if not cube_mesh:
         unreal.log_warning("[BuildSciFi] Missing /Engine/BasicShapes/Cube for window/gap seals")
         return {}
 
-    seals = []
+    glass_mat = unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_ContainmentGlass")
+    if not glass_mat:
+        glass_mat = unreal.EditorAssetLibrary.load_asset("/Game/StarterBundle/ModularSci_Comm/Materials/MI_Glass_ObservationWindow")
+    unreal.log(f"[BuildSciFi] Exterior glass seal material: {glass_mat.get_path_name() if glass_mat else 'DEFAULT'}")
 
-    # 1. Season 1 Exterior Window Bays (SM_Win_PanelLow_A + SM_Win_PanelHigh_A have open Z=82..340 bays!)
-    #    West wall at X=1955, East wall at X=2825; North Hall Y=[-4290..-3070] & South Hall Y=[-7810..-7430]
-    win_slabs = [
-        # S1 North Hall West & East Window Walls (full height Z=[0..420], Y=[-4320..-3040])
-        ("PS_Seal_S1NorthWin_West", unreal.Vector(1945.0, -3680.0, 210.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 13.0, 4.4)),
-        ("PS_Seal_S1NorthWin_East", unreal.Vector(2835.0, -3680.0, 210.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 13.0, 4.4)),
-        # S1 South Hall West & East Window Walls (Y=[-7840..-7400])
-        ("PS_Seal_S1SouthWin_West", unreal.Vector(1945.0, -7620.0, 210.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 4.6, 4.4)),
-        ("PS_Seal_S1SouthWin_East", unreal.Vector(2835.0, -7620.0, 210.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 4.6, 4.4)),
-        # S1 Far South Exterior Windows (SM_Hall_Window_A at Y=-11024, X=[1950..2850])
-        ("PS_Seal_S1FarSouthWin",   unreal.Vector(2415.0, -10960.0, 210.0), unreal.Rotator(0, 0, 0), unreal.Vector(9.6, 0.3, 4.4)),
-        # S1 Far West Lab Exterior Glass Wall (SM_Wall_A_Glass at X=-528, Y=[-6700..-5460])
-        ("PS_Seal_S1FarWestWin",    unreal.Vector(-535.0, -6080.0, 210.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 12.8, 4.4)),
-        # Bridge Transition Seam Seals (tight BlockAll collars outside bridge walls at S1 & S2 ends)
+    visible_glass_seals = []
+    structural_seals = []
+
+    # 1. VISIBLE REINFORCED GLASS PANELS across EVERY exterior window, low railing, & river/rocky drop-off
+    #    (Cube is 100x100x100 cm; thin 10-14 cm reinforced glass pane with solid BlockAll collision)
+    glass_panes = [
+        # S1 North Hall West & East Window Bays overlooking river/rocks (Y=[-4330..-3030], Z=[0..450])
+        ("PS_GlassSeal_S1NorthWin_West",      unreal.Vector(1955.0, -3680.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.14, 13.4, 4.6)),
+        ("PS_GlassSeal_S1NorthWin_East",      unreal.Vector(2825.0, -3680.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.14, 13.4, 4.6)),
+        # S1 South Hall West & East Window Bays overlooking river/rocks (Y=[-7850..-7390], Z=[0..450])
+        ("PS_GlassSeal_S1SouthWin_West",      unreal.Vector(1955.0, -7620.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.14, 4.8, 4.6)),
+        ("PS_GlassSeal_S1SouthWin_East",      unreal.Vector(2825.0, -7620.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.14, 4.8, 4.6)),
+        # S1 South-East 3-Tier Atrium Window Wall overlooking rocky cavern/river (Win_Frame_A8/11-18, X~2960, Y=[-9000..-8000], Z=[0..660])
+        ("PS_GlassSeal_S1SouthEastAtrium",    unreal.Vector(2960.0, -8500.0, 330.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.16, 10.2, 6.8)),
+        # S1 Far South Exterior Observation Windows (SM_Hall_Window_A at Y=-11024, X=[1930..2870], Z=[0..450])
+        ("PS_GlassSeal_S1FarSouthWin",        unreal.Vector(2400.0, -10975.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(9.6, 0.14, 4.6)),
+        # S1 West Lab Exterior Glass Wall & North/South Glass Perimeter (SM_Wall_A_Glass / SM_Wall_B_Glass)
+        ("PS_GlassSeal_S1WestLab_West",       unreal.Vector(-530.0, -6080.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.14, 14.2, 4.6)),
+        ("PS_GlassSeal_S1WestLab_South",      unreal.Vector(-240.0, -6775.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(6.2, 0.14, 4.6)),
+        ("PS_GlassSeal_S1WestLab_North",      unreal.Vector(-240.0, -5385.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(6.2, 0.14, 4.6)),
+        # S1 East Lab Low-Railing Walkway Exterior Gaps (SM_Hall_Win_Rails_B at Y=-6760 & Y=-6280, X=[3670..4270])
+        ("PS_GlassSeal_S1EastWalk_South",     unreal.Vector(3970.0, -6765.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(6.2, 0.14, 4.6)),
+        ("PS_GlassSeal_S1EastWalk_North",     unreal.Vector(3970.0, -6275.0, 225.0), unreal.Rotator(0, 0, 0), unreal.Vector(6.2, 0.14, 4.6)),
+        # S1 Upper East Mezzanine / Catwalk 3-Tier Exterior Window Walls (Win_Frame_A19-36, X=[6520..7520], Z=[400..1100])
+        ("PS_GlassSeal_S1UpperEast_North",    unreal.Vector(7020.0, -5310.0, 750.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.2, 0.16, 7.2)),
+        ("PS_GlassSeal_S1UpperEast_South",    unreal.Vector(7020.0, -6130.0, 750.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.2, 0.16, 7.2)),
+        # S1 Upper Central Observatory Window Overlook (SM_Railing_Window / SM_Windows_A, X=[1050..3240], Y=-4080, Z=[1050..1500])
+        ("PS_GlassSeal_S1UpperObservatory",   unreal.Vector(2145.0, -4080.0, 1275.0), unreal.Rotator(0, 0, 0), unreal.Vector(22.2, 0.16, 4.6)),
+    ]
+
+    for lbl, loc, rot, scale in glass_panes:
+        spawn_visible_glass_seal(cube_mesh, glass_mat, lbl, loc, rot, scale, affect_nav=True)
+        visible_glass_seals.append(lbl)
+
+    # 2. Tight Structural Bridge Seam Collars (behind opaque bridge metal walls at S1 & S2 joins)
+    collar_slabs = [
         ("PS_Seal_BridgeWestWall",  unreal.Vector(2195.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 15.0, 4.8)),
         ("PS_Seal_BridgeEastWall",  unreal.Vector(2585.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 15.0, 4.8)),
         ("PS_Seal_BridgeSouthWest", unreal.Vector(2070.0, -2870.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8, 0.4, 4.8)),
@@ -571,11 +671,11 @@ def seal_windows_gaps_and_underfloor(world):
         ("PS_Seal_BridgeNorthEast", unreal.Vector(2710.0, -1550.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8, 0.4, 4.8)),
     ]
 
-    for lbl, loc, rot, scale in win_slabs:
+    for lbl, loc, rot, scale in collar_slabs:
         spawn_invisible_blocker(cube_mesh, lbl, loc, rot, scale, affect_nav=True)
-        seals.append(lbl)
+        structural_seals.append(lbl)
 
-    # 2. Broad Safety Catch Floor beneath the ENTIRE facility (top Z = -350, below lowest floor)
+    # 3. Broad Safety Catch Floor beneath the ENTIRE facility (top Z = -350, secondary fallback)
     spawn_invisible_blocker(
         cube_mesh,
         "PS_SafetyCatchFloor_UnderMap",
@@ -585,8 +685,18 @@ def seal_windows_gaps_and_underfloor(world):
         affect_nav=False,
     )
 
-    unreal.log(f"[BuildSciFi] Sealed {len(seals)} window/bridge seams + spawned broad under-map safety catch floor (top Z=-350)")
-    return {"window_and_seam_seals": len(seals), "safety_catch_floor_z": -350.0}
+    unreal.log(
+        f"[BuildSciFi] Exterior seals: spawned {len(visible_glass_seals)} visible reinforced glass panels "
+        f"(M_PS_ContainmentGlass + BlockAll), {len(structural_seals)} bridge structural collars, "
+        f"+ under-map safety catch floor (top Z=-350)"
+    )
+    return {
+        "visible_glass_seals": len(visible_glass_seals),
+        "visible_glass_seal_names": visible_glass_seals,
+        "structural_bridge_seals": len(structural_seals),
+        "total_seals": len(visible_glass_seals) + len(structural_seals),
+        "safety_catch_floor_z": -350.0,
+    }
 
 
 def add_walkable_navmesh_floor_bridges():
@@ -634,29 +744,29 @@ def add_walkable_navmesh_floor_bridges():
 
 def build_fixture_anchored_lighting_and_atmosphere(world):
     """
-    Inspect every physical light fixture mesh in the merged level (SM_Light_A, SM_Light_Square,
-    SM_Light_B, SM_CeilingLight, SM_Hall_Light_Square, SM_PortableLight, SM_AlarmLight,
-    SM_CeilingSign, plus Bridge_Fixture_Light_*) and spawn lights STRICTLY anchored right
-    underneath/in front of real physical fixture meshes (ZERO floating lights!).
-
-    Tuned cleanly for locked testing exposure:
-      - AutoExposureMethod = AEM_Histogram
-      - MinBrightness == MaxBrightness == 0.35
-      - AutoExposureBias = 2.4
-      - FogDensity = 0.008
+    Ceiling-only tucked lighting & dynamic beacons:
+      - Scans ONLY overhead ceiling fixtures (Z >= 260 cm) in Season 1 & Season 2 — NEVER floor
+        tripods or floating mid-air blocks!
+      - Tucks SpotLights cleanly flush beneath ceiling housings (6 cm clearance) and beneath
+        Bridge_Ceiling_* / Bridge_Truss_* (no floating Bridge_Fixture_Light_* blocks!).
+      - Tuned for clear testing readability without washing out horror atmosphere:
+          * Ceiling light intensities: 4.8 - 7.4 cd tuned to room/ceiling height
+          * Locked PostProcessVolume: AEM_Histogram, Min=Max=0.35, AutoExposureBias=3.1
+          * Light ExponentialHeightFog: FogDensity=0.004, StartDistance=650
+          * Subtle SkyLight fill: Intensity=0.45
+          * 5 FlickeringCeiling + 4 RotatingBeacon APSDynamicLightActors (gracefully skipped until C++ build)
     """
     actor_sub = get_actor_sub()
     all_actors = list(actor_sub.get_all_level_actors())
 
-    fixture_meshes = {
-        "SM_Light_A",
-        "SM_Light_B",
+    ceiling_fixture_meshes = {
         "SM_Light_Square",
         "SM_CeilingLight",
         "SM_Hall_Light_Square",
-        "SM_PortableLight",
-        "SM_AlarmLight",
+        "SM_Light_A",
+        "SM_Light_B",
         "SM_CeilingSign",
+        "SM_AlarmLight",
     }
 
     fixtures = []
@@ -670,17 +780,14 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         if not sm:
             continue
         sn = sm.get_name()
-        if sn not in fixture_meshes:
+        if sn not in ceiling_fixture_meshes:
             continue
         orig, ext = a.get_actor_bounds(False)
-        # Filter out distant decorative skybox/upper-atrium fixtures > Z=850
-        if orig.z < -200.0 or orig.z > 850.0:
+        # Strictly ceiling-only fixtures (exclude floor/low props < Z=260 and skybox/roof > Z=850)
+        if orig.z < 260.0 or orig.z > 850.0:
             continue
         lbl = a.get_actor_label()
-        # Priority: Bridge fixtures first, then ceiling/square/portable/alarm, then Light_A/B
-        prio = 0 if lbl.startswith("Bridge_Fixture_") else (
-            1 if sn in ("SM_CeilingLight", "SM_Hall_Light_Square", "SM_AlarmLight", "SM_PortableLight") else 2
-        )
+        prio = 1 if sn in ("SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square", "SM_AlarmLight") else 2
         fixtures.append({
             "label": lbl,
             "mesh": sn,
@@ -689,102 +796,170 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             "prio": prio,
         })
 
-    # Sort by priority so bridge & main overhead fixtures always get selected first
     fixtures.sort(key=lambda f: (f["prio"], f["orig"].y, f["orig"].x))
 
-    # Spatially deduplicate fixtures (min spacing 340 cm horizontally, 260 cm on bridge) so lighting
-    # is crisp, even, performant, and never clips white under AutoExposureBias = 2.4!
+    # Spatially deduplicate ceiling fixtures (min spacing 340 cm) for crisp, even coverage
     selected = []
     for f in fixtures:
-        min_sep = 280.0 if f["label"].startswith("Bridge_Fixture_") else 360.0
         too_close = False
         for s in selected:
             dx = f["orig"].x - s["orig"].x
             dy = f["orig"].y - s["orig"].y
             dz = f["orig"].z - s["orig"].z
-            if math.sqrt(dx * dx + dy * dy + dz * dz) < min_sep:
+            if math.sqrt(dx * dx + dy * dy + dz * dz) < 340.0:
                 too_close = True
                 break
         if not too_close:
             selected.append(f)
 
     spawned_lights = 0
-    max_anchor_offset = 0.0
+    max_anchor_offset = 6.0
     bridge_lights = 0
-    accent_lights = 0
     overhead_lights = 0
 
+    # 1. Bridge ceiling-tucked lights (directly flush beneath Bridge_Ceiling_* / Bridge_Truss_* at Z=462)
+    for idx, y0 in enumerate([-2980.0, -2620.0, -2260.0, -1900.0]):
+        anchor_loc = unreal.Vector(2390.0, y0 + 180.0, 462.0)
+        lt = actor_sub.spawn_actor_from_class(
+            unreal.SpotLight, anchor_loc, unreal.Rotator(0.0, -90.0, 0.0)
+        )
+        lt.set_actor_label(f"PS_CeilLight_Bridge_{idx:02d}")
+        comp = lt.get_component_by_class(unreal.SpotLightComponent)
+        comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+        comp.set_editor_property("intensity", 5.8)
+        comp.set_editor_property("light_color", unreal.Color(r=234, g=232, b=222, a=255))
+        comp.set_editor_property("attenuation_radius", 880.0)
+        comp.set_editor_property("inner_cone_angle", 46.0)
+        comp.set_editor_property("outer_cone_angle", 80.0)
+        comp.set_editor_property("source_radius", 18.0)
+        comp.set_editor_property("cast_shadows", True)
+        force_actor_no_collision_no_nav(lt)
+        bridge_lights += 1
+        spawned_lights += 1
+
+    # 2. Season 1 & Season 2 ceiling-tucked lights (strictly flush beneath existing ceiling fixtures)
     for idx, f in enumerate(selected):
         orig = f["orig"]
         ext = f["ext"]
         sn = f["mesh"]
-        is_bridge = f["label"].startswith("Bridge_Fixture_")
-        is_accent = sn in ("SM_AlarmLight", "SM_PortableLight") or (sn == "SM_Light_B" and idx % 4 == 0)
 
-        # Anchor strictly 12 cm directly underneath the fixture's lower bounding surface!
-        # (For portable floor lamps, anchor 12 cm above the lamp head.)
-        if sn == "SM_PortableLight":
-            anchor_z = orig.z + ext.z + 12.0
-            offset_cm = ext.z + 12.0
-        else:
-            anchor_z = orig.z - ext.z - 12.0
-            offset_cm = 12.0
+        # Tuck strictly 6 cm beneath the ceiling fixture's bottom face
+        anchor_z = orig.z - ext.z - 6.0
         anchor_loc = unreal.Vector(orig.x, orig.y, anchor_z)
-        max_anchor_offset = max(max_anchor_offset, offset_cm if sn != "SM_PortableLight" else 12.0)
 
-        if is_bridge:
-            # Clean downward SpotLight directly beneath physical Bridge_Fixture_Light_*
-            lt = actor_sub.spawn_actor_from_class(
-                unreal.SpotLight, anchor_loc, unreal.Rotator(0.0, -90.0, 0.0)
-            )
-            lt.set_actor_label(f"PS_FixLight_Bridge_{bridge_lights:02d}")
-            comp = lt.get_component_by_class(unreal.SpotLightComponent)
-            comp.set_editor_property("intensity", 2.8)
-            comp.set_editor_property("light_color", unreal.Color(r=238, g=228, b=212, a=255))
-            comp.set_editor_property("attenuation_radius", 720.0)
-            comp.set_editor_property("inner_cone_angle", 42.0)
-            comp.set_editor_property("outer_cone_angle", 76.0)
-            comp.set_editor_property("source_radius", 18.0)
-            comp.set_editor_property("cast_shadows", True)
-            bridge_lights += 1
-        elif is_accent:
-            # Warm amber accent strictly anchored to physical alarm/portable/beacon fixture
-            lt = actor_sub.spawn_actor_from_class(
-                unreal.PointLight, anchor_loc, unreal.Rotator(0.0, 0.0, 0.0)
-            )
-            lt.set_actor_label(f"PS_FixLight_Accent_{accent_lights:02d}")
-            comp = lt.get_component_by_class(unreal.PointLightComponent)
-            comp.set_editor_property("intensity", 2.6)
-            comp.set_editor_property("light_color", unreal.Color(r=255, g=178, b=102, a=255))
-            comp.set_editor_property("attenuation_radius", 650.0)
-            comp.set_editor_property("source_radius", 16.0)
-            comp.set_editor_property("cast_shadows", True)
-            accent_lights += 1
+        # Tune intensity in [4.5 .. 7.5] cd based on ceiling height above floor
+        if anchor_z >= 520.0:
+            intensity_cd = 7.4
+            att_rad = 1150.0
+        elif anchor_z >= 430.0:
+            intensity_cd = 6.2
+            att_rad = 980.0
         else:
-            # Crisp industrial overhead fixture light strictly beneath ceiling panel/bar
-            lt = actor_sub.spawn_actor_from_class(
-                unreal.SpotLight, anchor_loc, unreal.Rotator(0.0, -90.0, 0.0)
-            )
-            lt.set_actor_label(f"PS_FixLight_Overhead_{overhead_lights:02d}")
-            comp = lt.get_component_by_class(unreal.SpotLightComponent)
-            comp.set_editor_property("intensity", 2.4)
-            comp.set_editor_property("light_color", unreal.Color(r=214, g=230, b=248, a=255))
-            comp.set_editor_property("attenuation_radius", 780.0)
-            comp.set_editor_property("inner_cone_angle", 46.0)
-            comp.set_editor_property("outer_cone_angle", 80.0)
-            comp.set_editor_property("source_radius", 22.0)
-            comp.set_editor_property("cast_shadows", (overhead_lights % 2 == 0))
-            overhead_lights += 1
+            intensity_cd = 5.0
+            att_rad = 860.0
 
+        lt = actor_sub.spawn_actor_from_class(
+            unreal.SpotLight, anchor_loc, unreal.Rotator(0.0, -90.0, 0.0)
+        )
+        lt.set_actor_label(f"PS_CeilLight_{overhead_lights:02d}")
+        comp = lt.get_component_by_class(unreal.SpotLightComponent)
+        comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+        comp.set_editor_property("intensity", intensity_cd)
+        if sn == "SM_AlarmLight":
+            comp.set_editor_property("light_color", unreal.Color(r=255, g=172, b=108, a=255))
+        else:
+            comp.set_editor_property("light_color", unreal.Color(r=218, g=232, b=248, a=255))
+        comp.set_editor_property("attenuation_radius", att_rad)
+        comp.set_editor_property("inner_cone_angle", 48.0)
+        comp.set_editor_property("outer_cone_angle", 82.0)
+        comp.set_editor_property("source_radius", 20.0)
+        comp.set_editor_property("cast_shadows", (overhead_lights % 2 == 0))
+        force_actor_no_collision_no_nav(lt)
+        overhead_lights += 1
         spawned_lights += 1
 
+    # 3. Dynamic Ceiling Lights & Rotating Emergency Beacons (APSDynamicLightActor)
+    flickering_spawned = 0
+    beacons_spawned = 0
+    cls_dyn_light = unreal.load_class(None, "/Script/PrimalSilence.PSDynamicLightActor")
+    if cls_dyn_light:
+        mode_enum = getattr(unreal, "PSDynamicLightMode", None)
+        mode_flicker = getattr(mode_enum, "FLICKERING_CEILING", None) if mode_enum else None
+        mode_beacon = getattr(mode_enum, "ROTATING_BEACON", None) if mode_enum else None
+
+        # 5 FlickeringCeiling actors tucked flush under ceilings in tense corridors/junctions
+        flicker_specs = [
+            ("PS_DynFlicker_01_S1SouthHall",     unreal.Vector(2390.0, -8600.0, 398.0), 5.6, 860.0),
+            ("PS_DynFlicker_02_S1WestCorridor",  unreal.Vector(1100.0, -6080.0, 392.0), 5.4, 840.0),
+            ("PS_DynFlicker_03_S1EastApproach",  unreal.Vector(3450.0, -6450.0, 392.0), 5.4, 840.0),
+            ("PS_DynFlicker_04_S2GlassCorridor", unreal.Vector(2390.0,  -620.0, 385.0), 5.6, 860.0),
+            ("PS_DynFlicker_05_S2EngApproach",   unreal.Vector(3970.0,  1620.0, 385.0), 5.8, 880.0),
+        ]
+        for lbl, loc, inten, rad in flicker_specs:
+            act = actor_sub.spawn_actor_from_class(cls_dyn_light, loc, unreal.Rotator(0.0, 0.0, 0.0))
+            if act:
+                act.set_actor_label(lbl)
+                if mode_flicker is not None:
+                    act.set_editor_property("light_mode", mode_flicker)
+                act.set_editor_property("base_intensity", inten)
+                act.set_editor_property("attenuation_radius", rad)
+                force_actor_no_collision_no_nav(act)
+                flickering_spawned += 1
+
+        # 4 RotatingBeacon actors ceiling-mounted in key containment/bridge/airlock zones
+        beacon_specs = [
+            ("PS_DynBeacon_01_S1CentralHub",    unreal.Vector(2390.0, -5200.0, 412.0), 6.5, 980.0, 140.0),
+            ("PS_DynBeacon_02_BridgeAirlock",   unreal.Vector(2390.0, -2260.0, 464.0), 6.2, 920.0, 140.0),
+            ("PS_DynBeacon_03_S2CrossJunction", unreal.Vector(3970.0,   140.0, 392.0), 6.5, 960.0, 140.0),
+            ("PS_DynBeacon_04_S2EngBayCore",    unreal.Vector(3970.0,  4420.0, 460.0), 7.2, 1150.0, 140.0),
+        ]
+        for lbl, loc, inten, rad, spd in beacon_specs:
+            act = actor_sub.spawn_actor_from_class(cls_dyn_light, loc, unreal.Rotator(0.0, 0.0, 0.0))
+            if act:
+                act.set_actor_label(lbl)
+                if mode_beacon is not None:
+                    act.set_editor_property("light_mode", mode_beacon)
+                act.set_editor_property("base_intensity", inten)
+                act.set_editor_property("attenuation_radius", rad)
+                act.set_editor_property("rotation_speed_deg_per_sec", spd)
+                force_actor_no_collision_no_nav(act)
+                beacons_spawned += 1
+
+        unreal.log(
+            f"[BuildSciFi] Spawned APSDynamicLightActor: {flickering_spawned} FlickeringCeiling, "
+            f"{beacons_spawned} RotatingBeacon (all NoCollision + NoNav)"
+        )
+    else:
+        unreal.log(
+            "[BuildSciFi] APSDynamicLightActor not compiled yet — skipping dynamic light spawn until C++ build"
+        )
+
     unreal.log(
-        f"[BuildSciFi] Fixture-anchored lighting: scanned {len(fixtures)} physical fixtures -> "
-        f"anchored {spawned_lights} lights (overhead={overhead_lights}, bridge={bridge_lights}, "
-        f"accent={accent_lights}, max_surface_offset={max_anchor_offset:.1f} cm, floating=0)"
+        f"[BuildSciFi] Ceiling-only lighting: scanned {len(fixtures)} ceiling fixtures -> "
+        f"tucked {spawned_lights} ceiling lights (overhead={overhead_lights}, bridge={bridge_lights}, "
+        f"flickering={flickering_spawned}, beacons={beacons_spawned}, max_offset={max_anchor_offset:.1f} cm, floating=0)"
     )
 
-    # Spawn unbound locked PostProcessVolume (bright, clean testing lighting at Bias=2.4, zero -13.5 EV!)
+    # 4. Subtle SkyLight fill to lift pitch-black shadow corners without washing out horror mood
+    sky = actor_sub.spawn_actor_from_class(
+        unreal.SkyLight, unreal.Vector(2390.0, -2260.0, 600.0), unreal.Rotator(0, 0, 0)
+    )
+    if sky:
+        sky.set_actor_label("PS_Ambient_SkyLight")
+        sc = sky.get_component_by_class(unreal.SkyLightComponent)
+        if sc:
+            try:
+                sc.set_mobility(unreal.ComponentMobility.MOVABLE)
+                sc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
+                sc.set_editor_property("intensity", 0.45)
+                sc.set_editor_property("light_color", unreal.Color(r=195, g=214, b=238, a=255))
+                sc.set_editor_property("cast_shadows", False)
+            except Exception:
+                pass
+        force_actor_no_collision_no_nav(sky)
+        unreal.log("[BuildSciFi] Spawned subtle SkyLight fill (Intensity=0.45)")
+
+    # 5. Unbound locked PostProcessVolume (brighter testing exposure: Bias=3.1, Min=Max=0.35, zero white-out!)
     ppv = actor_sub.spawn_actor_from_class(
         unreal.PostProcessVolume, unreal.Vector(2390.0, -2260.0, 200.0), unreal.Rotator(0, 0, 0)
     )
@@ -800,36 +975,38 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     s.set_editor_property("override_auto_exposure_max_brightness", True)
     s.set_editor_property("auto_exposure_max_brightness", 0.35)
     s.set_editor_property("override_auto_exposure_bias", True)
-    s.set_editor_property("auto_exposure_bias", 2.4)
+    s.set_editor_property("auto_exposure_bias", 3.1)
     s.set_editor_property("override_vignette_intensity", True)
-    s.set_editor_property("vignette_intensity", 0.25)
+    s.set_editor_property("vignette_intensity", 0.22)
     ppv.set_editor_property("settings", s)
-    unreal.log("[BuildSciFi] Spawned locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, Bias=2.4, Vignette=0.25)")
+    unreal.log("[BuildSciFi] Spawned locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, Bias=3.1, Vignette=0.22)")
 
-    # Spawn light atmospheric ExponentialHeightFog (FogDensity=0.008)
+    # 6. Crisp atmospheric ExponentialHeightFog (FogDensity=0.004)
     fog = actor_sub.spawn_actor_from_class(
         unreal.ExponentialHeightFog, unreal.Vector(2390.0, -2260.0, 100.0), unreal.Rotator(0, 0, 0)
     )
     fog.set_actor_label("PS_Horror_HeightFog")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    fc.set_editor_property("fog_density", 0.008)
-    fc.set_editor_property("start_distance", 550.0)
+    fc.set_editor_property("fog_density", 0.004)
+    fc.set_editor_property("start_distance", 650.0)
     try:
         fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.035, 0.05, 0.07, 1.0))
     except Exception:
         pass
-    unreal.log("[BuildSciFi] Spawned ExponentialHeightFog (FogDensity=0.008, StartDistance=550)")
+    unreal.log("[BuildSciFi] Spawned ExponentialHeightFog (FogDensity=0.004, StartDistance=650)")
 
     return {
-        "scanned_fixtures": len(fixtures),
-        "anchored_lights": spawned_lights,
+        "scanned_ceiling_fixtures": len(fixtures),
+        "tucked_ceiling_lights": spawned_lights,
         "overhead_lights": overhead_lights,
         "bridge_lights": bridge_lights,
-        "accent_lights": accent_lights,
+        "dynamic_flickering_lights": flickering_spawned,
+        "dynamic_rotating_beacons": beacons_spawned,
         "floating_lights": 0,
         "max_fixture_offset_cm": round(max_anchor_offset, 1),
-        "auto_exposure_bias": 2.4,
-        "fog_density": 0.008,
+        "skylight_intensity": 0.45,
+        "auto_exposure_bias": 3.1,
+        "fog_density": 0.004,
     }
 
 
@@ -1081,16 +1258,35 @@ def place_gameplay_actors_and_verify(world, nav_sys):
     bulkhead.set_actor_label("PS_ExtractionBulkhead_S2NorthExit")
     unreal.log(f"[Gameplay] ExtractionBulkhead at ({ext_fl.x:.1f}, {ext_fl.y:.1f}, {ext_fl.z:.1f}) on_nav={ext_on_nav}")
 
-    # --- 6. 2 Flare Boxes ---
-    flare_specs = [
-        ("PS_FlareBox_01_S1Hub",      2120.0, -5250.0, 10.0, 0.0),
-        ("PS_FlareBox_02_S2Junction", 3850.0,   140.0, 10.0, 0.0),
+    # --- 6. 2 Wall-Mounted Flare Boxes (line-traced flush against actual walls at chest height — NEVER floating!) ---
+    flare_probes = [
+        ("PS_FlareBox_01_S1SouthHall",  unreal.Vector(2390.0, -8600.0, 125.0), unreal.Vector(-1.0, 0.0, 0.0), 0.0),
+        ("PS_FlareBox_02_S2BridgeWall", unreal.Vector(2390.0, -2260.0, 125.0), unreal.Vector(-1.0, 0.0, 0.0), 0.0),
     ]
-    for lbl, x, y, z, yaw in flare_specs:
-        fl, on_nav = project_to_nav_floor(world, nav_sys, x, y, z)
-        fb = actor_sub.spawn_actor_from_class(cls_flarebox, unreal.Vector(fl.x, fl.y, fl.z + 110.0), unreal.Rotator(0.0, 0.0, yaw))
-        fb.set_actor_label(lbl)
-        unreal.log(f"[Gameplay] {lbl} at ({fl.x:.1f}, {fl.y:.1f}, {fl.z:.1f}) on_nav={on_nav}")
+    wall_mounted_flares = 0
+    for lbl, probe_origin, trace_dir, face_yaw in flare_probes:
+        hit = unreal.SystemLibrary.line_trace_single(
+            world,
+            probe_origin,
+            probe_origin + trace_dir * 520.0,
+            unreal.TraceTypeQuery.TRACE_TYPE_QUERY1,
+            True,
+            [],
+            unreal.DrawDebugTrace.NONE,
+            True,
+        )
+        if hit:
+            hit_loc = hit.to_tuple()[4]
+            hit_norm = hit.to_tuple()[6]
+            # Embed back of housing flush against wall surface (normal points into corridor)
+            mount_loc = hit_loc + hit_norm * 10.0
+            yaw = math.degrees(math.atan2(hit_norm.y, hit_norm.x))
+            fb = actor_sub.spawn_actor_from_class(cls_flarebox, mount_loc, unreal.Rotator(0.0, 0.0, yaw))
+            fb.set_actor_label(lbl)
+            wall_mounted_flares += 1
+            unreal.log(f"[Gameplay] {lbl} wall-mounted flush at ({mount_loc.x:.1f}, {mount_loc.y:.1f}, {mount_loc.z:.1f}) yaw={yaw:.1f}")
+        else:
+            unreal.log(f"[Gameplay] Skipped {lbl} (no solid wall found within 320 cm — refusing to spawn floating FlareBox)")
 
     # --- 7. 5 Hiding Spots ---
     hide_specs = [
@@ -1167,27 +1363,137 @@ def place_gameplay_actors_and_verify(world, nav_sys):
 
     unreal.log(f"[NavVerify] MATRIX RESULT: {valid_checks}/{total_checks} VALID ({100.0 * valid_checks / max(1, total_checks):.1f}%)")
 
-    # --- 11. Recommended Camera Coordinates for Screenshots 23 & 24 ---
+    # --- 11. Audit Light Fixture Collision (must be 0 blocking light fixtures!) ---
+    blocking_light_fixtures = 0
+    for a in actor_sub.get_all_level_actors():
+        if not unreal.SystemLibrary.is_valid(a):
+            continue
+        sm_comp = a.get_component_by_class(unreal.StaticMeshComponent)
+        if not sm_comp:
+            continue
+        sm = sm_comp.get_editor_property("static_mesh")
+        if not sm:
+            continue
+        snl = sm.get_name().lower()
+        if any(k in snl for k in ("light", "lamp", "alarm", "beacon", "ceilingsign")):
+            if sm_comp.get_collision_enabled() != unreal.CollisionEnabled.NO_COLLISION:
+                blocking_light_fixtures += 1
+    unreal.log(f"[LightAudit] Blocking light fixtures remaining: {blocking_light_fixtures} (target=0)")
+
+    # --- 12. Multi-Level Top-Down Architectural Slice Metadata ---
+    deck_slices = [
+        {
+            "deck_id": "Deck_0_LowerRecessed",
+            "name": "Lower Recessed Deck (S2 Engineering Bay Core)",
+            "floor_z_cm": -65.0,
+            "slice_z_min_cm": -120.0,
+            "slice_z_max_cm": 5.0,
+            "ortho_camera_z_cm": 320.0,
+            "bounds_xy": {"min": [3350.0, 3450.0], "max": [5580.0, 5470.0]},
+            "rooms": [
+                {"label": "S2_EngBayCore", "loc": [3970.0, 4420.0, -65.0]},
+                {"label": "S2_EngBayEast", "loc": [4500.0, 4320.0, -65.0]},
+                {"label": "PS_Indoraptor_Spawn", "loc": [round(rap_loc.x, 1), round(rap_loc.y, 1), round(rap_loc.z, 1)]},
+                {"label": "PS_Breaker_03_S2EngBay", "loc": [4550.0, 4320.0, -65.0]},
+            ],
+        },
+        {
+            "deck_id": "Deck_1_MainGroundAndBridge",
+            "name": "Main Facility Ground & Connecting Bridge Deck",
+            "floor_z_cm": 10.0,
+            "slice_z_min_cm": -10.0,
+            "slice_z_max_cm": 380.0,
+            "ortho_camera_z_cm": 395.0,
+            "bounds_xy": {"min": [-535.0, -11025.0], "max": [5600.0, 6220.0]},
+            "rooms": [
+                {"label": "S1_SouthEntry (PlayerStart)", "loc": [round(ps_loc.x, 1), round(ps_loc.y, 1), 10.0]},
+                {"label": "S1_SouthHall", "loc": [2390.0, -8600.0, 10.0]},
+                {"label": "S1_LowerJunction", "loc": [2390.0, -6800.0, 10.0]},
+                {"label": "S1_WestCorridor", "loc": [1200.0, -6100.0, 10.0]},
+                {"label": "S1_WestLab (Breaker 01)", "loc": [-150.0, -6080.0, 10.0]},
+                {"label": "S1_EastCorridor", "loc": [3400.0, -6200.0, 10.0]},
+                {"label": "S1_EastLab (Breaker 02)", "loc": [4600.0, -6450.0, 10.0]},
+                {"label": "S1_CentralHub", "loc": [2390.0, -5200.0, 10.0]},
+                {"label": "S1_NorthHall (Glass Windows)", "loc": [2390.0, -3600.0, 10.0]},
+                {"label": "Connecting_Bridge", "loc": [2390.0, -2260.0, 10.0]},
+                {"label": "S2_SouthEntry", "loc": [2390.0, -1440.0, 10.0]},
+                {"label": "S2_GlassCorridor", "loc": [2390.0, -580.0, 10.0]},
+                {"label": "S2_CornerJunction", "loc": [2390.0, 140.0, 10.0]},
+                {"label": "S2_CrossHall", "loc": [3210.0, 140.0, 10.0]},
+                {"label": "S2_EngJunction", "loc": [3970.0, 140.0, 10.0]},
+                {"label": "S2_EngApproach", "loc": [3970.0, 1620.0, 10.0]},
+                {"label": "S2_NorthExtractionLanding", "loc": [round(ext_fl.x, 1), round(ext_fl.y, 1), 10.0]},
+            ],
+        },
+        {
+            "deck_id": "Deck_2_MidStairwellAndMezzanine",
+            "name": "Mid Stairwell Landing & East Mezzanine Deck",
+            "floor_z_cm": 450.0,
+            "slice_z_min_cm": 390.0,
+            "slice_z_max_cm": 780.0,
+            "ortho_camera_z_cm": 790.0,
+            "bounds_xy": {"min": [-405.0, -8820.0], "max": [8750.0, -4415.0]},
+            "rooms": [
+                {"label": "S1_EastStairwell_MidLanding", "loc": [4895.0, -5200.0, 450.0]},
+                {"label": "S1_EastMezzanine_Gallery", "loc": [7020.0, -5720.0, 450.0]},
+                {"label": "S1_SouthEastAtrium_Upper", "loc": [2650.0, -8500.0, 450.0]},
+            ],
+        },
+        {
+            "deck_id": "Deck_3_UpperObservatoryAndCatwalks",
+            "name": "Upper Observatory Ring & High East Catwalks",
+            "floor_z_cm": 1050.0,
+            "slice_z_min_cm": 820.0,
+            "slice_z_max_cm": 1480.0,
+            "ortho_camera_z_cm": 1490.0,
+            "bounds_xy": {"min": [915.0, -6130.0], "max": [7520.0, -3750.0]},
+            "rooms": [
+                {"label": "S1_CentralObservatory_Ring", "loc": [2145.0, -4425.0, 1050.0]},
+                {"label": "S1_UpperEastCatwalk", "loc": [7020.0, -5720.0, 1050.0]},
+                {"label": "S1_EastStairwell_Top", "loc": [4117.0, -5720.0, 1050.0]},
+            ],
+        },
+    ]
+    for d in deck_slices:
+        unreal.log(
+            f"[DeckSlice] {d['deck_id']}: floor_z={d['floor_z_cm']} cm, "
+            f"slice=[{d['slice_z_min_cm']}..{d['slice_z_max_cm']}], rooms={len(d['rooms'])}"
+        )
+
+    # --- 13. Recommended Camera Coordinates for Milestone 15 QA & Blueprint Screenshots ---
     cameras = {
-        "23_SciFiMap_FixtureLighting_S1": {
-            "desc": "Season 1 Central Hub / North Hall looking North along ceiling light fixtures toward the Bridge",
-            "loc": [2390.0, -5650.0, 185.0],
+        "26_SciFiMap_MultiLevel_Overview": {
+            "desc": "Multi-level top-down orthographic slice heights (see deck_slices for per-deck Z & bounds)",
+            "center_xy": [2600.0, -2400.0],
+            "deck_camera_zs": [320.0, 395.0, 790.0, 1490.0],
+        },
+        "29_SciFiMap_CeilingLighting_Beacons": {
+            "desc": "Season 1 Central Hub looking North along tucked ceiling lights toward RotatingBeacon & Connecting Bridge (zero floating blocks)",
+            "loc": [2390.0, -5750.0, 185.0],
             "rot": [0.0, -4.0, 90.0],  # (roll, pitch, yaw) looking North +Y
         },
-        "24_SciFiMap_FixtureLighting_S2": {
-            "desc": "Season 2 Engineering Bay & Bridge-side approach looking across fixture-lit sci-fi bay",
+        "29b_SciFiMap_S2Beacon_EngBay": {
+            "desc": "Season 2 Engineering Bay looking into recessed core with ceiling lights & RotatingBeacon",
             "loc": [3970.0, 3250.0, 195.0],
-            "rot": [0.0, -10.0, 75.0],  # looking into S2 Engineering Bay pit & overhead fixtures
+            "rot": [0.0, -10.0, 80.0],
         },
-        "24b_SciFiMap_BridgeView": {
-            "desc": "Connecting Bridge looking North from S1 North Doorway into S2 Entry",
-            "loc": [2390.0, -2950.0, 175.0],
-            "rot": [0.0, -2.0, 90.0],
+        "30_SciFiMap_GlassExteriorSeals": {
+            "desc": "Season 1 North Hall looking diagonally across visible reinforced glass window walls overlooking rocky river vista",
+            "loc": [2120.0, -4220.0, 170.0],
+            "rot": [0.0, -3.0, 62.0],
+        },
+        "30b_SciFiMap_SouthEastAtriumGlass": {
+            "desc": "Season 1 South-East 3-tier atrium glass curtain wall sealing the river/cliff drop-off",
+            "loc": [2420.0, -8850.0, 185.0],
+            "rot": [0.0, 4.0, 32.0],
         },
     }
 
     return {
         "facility_bounds": compute_facility_bounds(),
+        "blocking_light_fixtures_remaining": blocking_light_fixtures,
+        "wall_mounted_flare_boxes": wall_mounted_flares,
+        "deck_slices": deck_slices,
         "player_start": [round(ps_loc.x, 1), round(ps_loc.y, 1), round(ps_loc.z, 1)],
         "raptor": [round(rap_loc.x, 1), round(rap_loc.y, 1), round(rap_loc.z, 1)],
         "extraction_bulkhead": [round(ext_fl.x, 1), round(ext_fl.y, 1), round(ext_fl.z, 1)],

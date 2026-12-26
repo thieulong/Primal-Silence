@@ -94,7 +94,6 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	PatrolStuckTimer = 0.f;
 	bPatrolCrouchStalking = false;
 	PatrolAmbientRoarTimer = FMath::FRandRange(35.f, 55.f);
-	AmbientGlassBreakTimer = FMath::FRandRange(25.f, 45.f);
 	DoorTraversalCheckTimer = 0.f;
 	bIsBentDownCamping = false;
 	bPendingBentDownCamp = false;
@@ -2852,17 +2851,6 @@ void APSRaptorAIController::UpdateAmbientHorrorCues(float DeltaTime, APSRaptorCh
 		{
 			PatrolAmbientRoarTimer = FMath::FRandRange(35.f, 55.f);
 			Raptor->TriggerAmbientRoar();
-		}
-	}
-
-	// Occasional distant glass-knock/shatter audio (~every 25–45s) during Patrol/Search
-	if (CurrentState == EPSRaptorState::Patrol || CurrentState == EPSRaptorState::Search)
-	{
-		AmbientGlassBreakTimer -= DeltaTime;
-		if (AmbientGlassBreakTimer <= 0.f)
-		{
-			AmbientGlassBreakTimer = FMath::FRandRange(25.f, 45.f);
-			UPSAudioHelper::PlayRandomGlassBreakSound(this, Raptor->GetActorLocation());
 		}
 	}
 }

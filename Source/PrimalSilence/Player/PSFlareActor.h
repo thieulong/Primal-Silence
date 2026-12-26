@@ -5,10 +5,12 @@
 #include "PSFlareActor.generated.h"
 
 class USphereComponent;
+class USceneComponent;
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UAIPerceptionStimuliSourceComponent;
 class UAudioComponent;
+class UMaterialInstanceDynamic;
 
 UCLASS()
 class PRIMALSILENCE_API APSFlareActor : public AActor
@@ -23,10 +25,13 @@ public:
 	virtual void Tick(float DeltaTime) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Flare")
-	void LaunchFlare(const FVector& Impulse, APawn* InInstigator, float InRemainingBurnTime = 45.0f);
+	void LaunchFlare(const FVector& Impulse, APawn* InInstigator, float InRemainingBurnTime = 60.0f, bool bInStartLit = true);
 
 	UFUNCTION(BlueprintPure, Category = "Flare")
 	bool IsLit() const { return bIsLit && RemainingBurnTime > 0.0f; }
+
+	UFUNCTION(BlueprintPure, Category = "Flare")
+	bool CanBePickedUp() const { return bIsLit ? (RemainingBurnTime > 0.5f) : (RemainingBurnTime > 0.0f); }
 
 	UFUNCTION(BlueprintPure, Category = "Flare")
 	float GetRemainingBurnTime() const { return RemainingBurnTime; }
@@ -35,6 +40,9 @@ public:
 	void TriggerNearbyRaptorFlinch();
 
 protected:
+	void SetupFlameAndSmokeVisuals();
+	void SetLitVisualState(bool bLit);
+	void UpdateFlameAndSmokeVFX(float DeltaTime);
 	void StopBurnAudio();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -44,16 +52,46 @@ protected:
 	TObjectPtr<UStaticMeshComponent> FlareMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> FlareTipAnchor;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> FlameCoreMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> FlameConeMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> FlameHaloMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> FlareLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UAIPerceptionStimuliSourceComponent> StimuliSource;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Flare")
-	float BurnDuration = 45.0f;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> SmokePuffMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> SmokePuffMaterials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TipMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FlameCoreMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FlameConeMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FlameHaloMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flare")
-	float BaseLightIntensity = 4800.0f;
+	float BurnDuration = 60.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Flare")
+	float BaseLightIntensity = 5200.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flare")
 	float FlinchRadius = 300.0f;
@@ -67,9 +105,14 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> BurnLoopAudioComp;
 
-	float RemainingBurnTime = 45.0f;
+	static constexpr int32 NumSmokePuffs = 6;
+	TArray<float> SmokePuffPhases;
+	TArray<FVector2D> SmokePuffDriftDirs;
+
+	float RemainingBurnTime = 60.0f;
 	float NoiseTimer = 0.0f;
 	float FlinchCheckTimer = 0.0f;
 	float FlickerPhase = 0.0f;
 	bool bIsLit = true;
+	bool bLaunchedExplicitly = false;
 };

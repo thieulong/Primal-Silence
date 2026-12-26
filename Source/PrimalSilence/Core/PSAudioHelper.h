@@ -159,11 +159,21 @@ public:
 
 	static USoundAttenuation* GetSpatialAttenuation();
 
+	/** Dedicated wide-radius spatial attenuation for Raptor footsteps, vocals & impacts (Inner 520 cm, Falloff 4200 cm). */
+	static USoundAttenuation* GetRaptorSpatialAttenuation();
+
 	static void PlaySpatialSound(
 		UObject* WorldContext,
 		const TCHAR* AssetPath,
 		const FVector& Location,
 		float VolumeMultiplier = 1.0f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayRaptorSpatialSound(
+		UObject* WorldContext,
+		const TCHAR* AssetPath,
+		const FVector& Location,
+		float VolumeMultiplier = 1.85f,
 		float PitchMultiplier = 1.0f);
 
 	static void PlaySound2D(
@@ -187,33 +197,33 @@ public:
 		UObject* WorldContext,
 		const FVector& Location,
 		bool bIsRunning,
-		float VolumeMultiplier = 1.5f);
+		float VolumeMultiplier = -1.0f);
 
 	static void PlayRandomRaptorPatrolVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.0f);
+		float VolumeMultiplier = 1.85f);
 
 	static void PlayRandomRaptorChaseVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.15f);
+		float VolumeMultiplier = 2.30f);
 
 	static void PlayRaptorSpotVocal(
 		UObject* WorldContext,
 		const FVector& Location,
 		float DistToPlayerCm,
-		float VolumeMultiplier = 1.05f);
+		float VolumeMultiplier = 2.20f);
 
 	static void PlayRandomRaptorSearchVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.0f);
+		float VolumeMultiplier = 1.95f);
 
 	static void PlayRaptorAttackHiss(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.25f);
+		float VolumeMultiplier = 2.35f);
 
 	static int32 GetRaptorAudioCueCount();
 
@@ -227,7 +237,7 @@ public:
 	static void PlayRandomRaptorAmbientVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.0f);
+		float VolumeMultiplier = 1.85f);
 
 	// -------------------------------------------------------------------------
 	// Exact Player Surface-Aware Footstep Helpers (Precision Normalized)

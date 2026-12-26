@@ -7,6 +7,9 @@
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UMaterialInstanceDynamic;
+class UCanvasRenderTarget2D;
+class UCanvas;
+class APSRaptorCharacter;
 
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class PRIMALSILENCE_API UPSSignalTrackerComponent : public USceneComponent
@@ -38,47 +41,56 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Tools")
 	bool IsTrackingExtraction() const { return bTrackingExtraction; }
 
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	bool IsInterferenceActive() const { return bRaptorInterferenceActive; }
+
 protected:
 	void SetupVisualComponents();
 	void RefreshTarget();
+
+	UFUNCTION()
+	void DrawRadarCanvas(UCanvas* Canvas, int32 Width, int32 Height);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> BodyMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<USceneComponent> NeedlePivot;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> NeedleMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> StatusLEDMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> ScreenGlowLight;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> LEDMaterial;
+	TObjectPtr<UCanvasRenderTarget2D> RadarRenderTarget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ScreenMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
-	FVector LoweredRelativeLocation = FVector(26.0f, 20.0f, -44.0f);
+	FVector LoweredRelativeLocation = FVector(30.0f, 10.0f, -46.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
-	FVector RaisedRelativeLocation = FVector(34.0f, 16.0f, -15.0f);
+	FVector RaisedRelativeLocation = FVector(34.0f, 4.0f, -11.5f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
-	float RaiseSpeed = 7.0f;
+	float RaiseSpeed = 7.5f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
 	float TargetRefreshInterval = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
+	float RaptorInterferenceRange = 1400.0f;
 
 	bool bIsRaised = false;
 	float RaiseAlpha = 0.0f;
 	float TargetRefreshTimer = 0.0f;
 	float PulsePhase = 0.0f;
+	float RadarSweepAngle = 0.0f;
+	float CanvasUpdateTimer = 0.0f;
+	float SmoothedRelYawDeg = 0.0f;
 
 	TWeakObjectPtr<AActor> CurrentTargetActor;
+	TWeakObjectPtr<APSRaptorCharacter> CachedRaptor;
 	float CachedTargetDistance = 0.0f;
 	bool bTrackingExtraction = false;
+	bool bRaptorInterferenceActive = false;
+	float InterferenceIntensity = 0.0f;
 	bool bVisualsInitialized = false;
 };

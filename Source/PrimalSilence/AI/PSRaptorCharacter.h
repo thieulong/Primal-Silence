@@ -199,9 +199,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float DoorRamShakeRadius = 1200.f;
 
-	/** Maximum distance (cm) at which heavy raptor footsteps trigger subtle player camera shake. */
+	/** Maximum distance (cm) at which heavy running raptor footsteps trigger ground/camera thump shake. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
-	float FootstepShakeRadius = 1200.f;
+	float FootstepShakeRadius = 1600.f;
 
 	/** Maximum distance (cm) at which a glass/obstacle charge-slam triggers player camera shake. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")

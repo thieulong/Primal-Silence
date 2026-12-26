@@ -34,7 +34,6 @@ protected:
 	void HandleCycleBrightnessPreset();
 	void ApplyBrightnessPreset(bool bShowOnScreenMessage);
 	void HandleRestartRun();
-	void HandleTapSurface();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> ControllerMappingContext;
@@ -50,9 +49,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> RestartRunAction;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> TapSurfaceAction;
 
 	int32 BrightnessPresetIndex = 0;
 };
