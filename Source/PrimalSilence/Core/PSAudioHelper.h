@@ -133,6 +133,12 @@ namespace PSAudioPaths
 		TEXT("/Game/Audio/Player/Player_Running_Water_03.Player_Running_Water_03"),
 	};
 
+	// Player Flare Drop & Surface Tap Audio (/Game/Audio/Player/)
+	inline constexpr const TCHAR* Player_Flare_Drop = TEXT("/Game/Audio/Player/Player_Flare_Drop.Player_Flare_Drop");
+	inline constexpr const TCHAR* Player_Flare_Tap_Metal = TEXT("/Game/Audio/Player/Player_Flare_Tap_Metal.Player_Flare_Tap_Metal");
+	inline constexpr const TCHAR* Player_Flare_Tap_Ground = TEXT("/Game/Audio/Player/Player_Flare_Tap_Ground.Player_Flare_Tap_Ground");
+	inline constexpr const TCHAR* Player_Flare_Tap_Object = TEXT("/Game/Audio/Player/Player_Flare_Tap_Object.Player_Flare_Tap_Object");
+
 	// Real User-Recorded Audio: Lab Doors & Glass (/Game/Audio/SFX/Lab/)
 	inline constexpr const TCHAR* Lab_Glass_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Door.Lab_Glass_Door");
 	inline constexpr const TCHAR* Lab_Metal_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Metal_Door.Lab_Metal_Door");
@@ -159,7 +165,7 @@ public:
 
 	static USoundAttenuation* GetSpatialAttenuation();
 
-	/** Dedicated wide-radius spatial attenuation for Raptor footsteps, vocals & impacts (Inner 520 cm, Falloff 4200 cm). */
+	/** Dedicated 3D distance-attenuated spatial attenuation for Raptor footsteps, vocals & impacts (Inner 350 cm, Falloff 4200 cm, -42 dB). */
 	static USoundAttenuation* GetRaptorSpatialAttenuation();
 
 	static void PlaySpatialSound(
@@ -173,7 +179,7 @@ public:
 		UObject* WorldContext,
 		const TCHAR* AssetPath,
 		const FVector& Location,
-		float VolumeMultiplier = 1.85f,
+		float VolumeMultiplier = 1.55f,
 		float PitchMultiplier = 1.0f);
 
 	static void PlaySound2D(
@@ -202,28 +208,28 @@ public:
 	static void PlayRandomRaptorPatrolVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.85f);
+		float VolumeMultiplier = 1.55f);
 
 	static void PlayRandomRaptorChaseVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 2.30f);
+		float VolumeMultiplier = 1.85f);
 
 	static void PlayRaptorSpotVocal(
 		UObject* WorldContext,
 		const FVector& Location,
 		float DistToPlayerCm,
-		float VolumeMultiplier = 2.20f);
+		float VolumeMultiplier = 1.85f);
 
 	static void PlayRandomRaptorSearchVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.95f);
+		float VolumeMultiplier = 1.55f);
 
 	static void PlayRaptorAttackHiss(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 2.35f);
+		float VolumeMultiplier = 1.85f);
 
 	static int32 GetRaptorAudioCueCount();
 
@@ -237,7 +243,7 @@ public:
 	static void PlayRandomRaptorAmbientVocal(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.85f);
+		float VolumeMultiplier = 1.55f);
 
 	// -------------------------------------------------------------------------
 	// Exact Player Surface-Aware Footstep Helpers (Precision Normalized)
@@ -327,4 +333,21 @@ public:
 		const FVector& Location,
 		float VolumeMultiplier = 0.75f,
 		float PitchMultiplier = 0.0f);
+
+	// -------------------------------------------------------------------------
+	// Player Flare Drop & Surface-Tap Audio Helpers (/Game/Audio/Player/)
+	// -------------------------------------------------------------------------
+	static void PlayFlareDropSound(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 0.85f,
+		float PitchMultiplier = 1.0f);
+
+	/** SurfaceType: 0 = Metal, 1 = Ground, 2 = Object. Falls back to PlaySurfaceTapClang if asset missing. */
+	static void PlayFlareTapSurfaceSound(
+		UObject* WorldContext,
+		const FVector& Location,
+		uint8 SurfaceType,
+		float VolumeMultiplier = 0.90f,
+		float PitchMultiplier = 1.0f);
 };

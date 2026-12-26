@@ -1,6 +1,7 @@
 #include "Player/PSSignalTrackerComponent.h"
 #include "AI/PSRaptorCharacter.h"
 #include "Core/PSAudioHelper.h"
+#include "Core/PSGameMode.h"
 #include "Interactables/PSBreakerTerminal.h"
 #include "Interactables/PSExtractionBulkhead.h"
 
@@ -165,6 +166,23 @@ void UPSSignalTrackerComponent::RefreshTarget()
 		}
 	}
 
+	// Primary: 3-Stage Sci-Fi Mission Director via APSGameMode
+	if (const APSGameMode* GM = Cast<APSGameMode>(World->GetAuthGameMode()))
+	{
+		CurrentMissionStage = GM->GetMissionStage();
+		if (AActor* MissionTarget = GM->GetActiveMissionTargetActor())
+		{
+			bUsingMissionStageTarget = true;
+			CurrentTargetActor = MissionTarget;
+			CachedTargetDistance = FVector::Dist(OwnerLoc, MissionTarget->GetActorLocation());
+			bTrackingExtraction = (CurrentMissionStage == EPSMissionStage::ReturnWithAccessCard ||
+				CurrentMissionStage == EPSMissionStage::ReachEscapeDoor);
+			return;
+		}
+	}
+
+	bUsingMissionStageTarget = false;
+
 	AActor* BestBreaker = nullptr;
 	float BestBreakerDistSq = MAX_flt;
 
@@ -226,10 +244,43 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	const float W = static_cast<float>(Width);
 	const float H = static_cast<float>(Height);
 
-	// Base tactical color: cyan/teal for breakers, emerald/amber-green for extraction
-	FLinearColor PrimaryColor = bTrackingExtraction
-		? FLinearColor(0.22f, 0.98f, 0.48f, 1.0f)
-		: FLinearColor(0.14f, 0.92f, 0.86f, 1.0f);
+	// 3-Stage Mission Color & Header Label:
+	//   Stage 1 (ReachEscapeDoor)      : Cyan  | "SIGNAL: EXIT"
+	//   Stage 2 (FindAccessCard)       : Amber | "SIGNAL: ACCESS CARD"
+	//   Stage 3 (ReturnWithAccessCard) : Green | "EXIT - ACCESS GRANTED"
+	FLinearColor PrimaryColor = FLinearColor(0.14f, 0.92f, 0.96f, 1.0f);
+	FString StageHeader = TEXT("SIGNAL: EXIT");
+	if (bUsingMissionStageTarget)
+	{
+		switch (CurrentMissionStage)
+		{
+		case EPSMissionStage::ReachEscapeDoor:
+			PrimaryColor = FLinearColor(0.14f, 0.92f, 0.96f, 1.0f); // Cyan
+			StageHeader = TEXT("SIGNAL: EXIT");
+			break;
+		case EPSMissionStage::FindAccessCard:
+			PrimaryColor = FLinearColor(1.0f, 0.72f, 0.14f, 1.0f); // Amber
+			StageHeader = TEXT("SIGNAL: ACCESS CARD");
+			break;
+		case EPSMissionStage::ReturnWithAccessCard:
+			PrimaryColor = FLinearColor(0.20f, 0.96f, 0.45f, 1.0f); // Green
+			StageHeader = TEXT("EXIT - ACCESS GRANTED");
+			break;
+		case EPSMissionStage::Escaped:
+			PrimaryColor = FLinearColor(0.20f, 0.96f, 0.45f, 1.0f); // Green
+			StageHeader = TEXT("ESCAPED");
+			break;
+		}
+	}
+	else
+	{
+		PrimaryColor = bTrackingExtraction
+			? FLinearColor(0.22f, 0.98f, 0.48f, 1.0f)
+			: FLinearColor(0.14f, 0.92f, 0.86f, 1.0f);
+		StageHeader = bTrackingExtraction
+			? TEXT("SIGNAL: EXIT")
+			: (CurrentTargetActor.IsValid() ? TEXT("SIGNAL: BREAKER") : TEXT("NO SIGNAL"));
+	}
 
 	// Subtle red static interference shift when Indoraptor is within 1400 cm
 	const bool bStaticFlicker = bRaptorInterferenceActive && (FMath::FRand() < (0.30f + 0.45f * InterferenceIntensity));
@@ -242,7 +293,6 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	const FLinearColor GridColor = PrimaryColor * FLinearColor(0.22f, 0.22f, 0.22f, 0.35f);
 
 	// 1. Dark tactical background
-	Canvas->K2_DrawBox(FVector2D(0.0f, 0.0f), FVector2D(W, H), 1.0f, FLinearColor(0.01f, 0.025f, 0.035f, 1.0f));
 	{
 		FCanvasTileItem BgTile(FVector2D(0.0f, 0.0f), FVector2D(W, H), FLinearColor(0.012f, 0.028f, 0.038f, 1.0f));
 		BgTile.BlendMode = SE_BLEND_Opaque;
@@ -255,9 +305,27 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		Canvas->K2_DrawLine(FVector2D(0.0f, Y), FVector2D(W, Y), 1.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.28f));
 	}
 
-	// 2. Radar disc geometry (left-center so right side holds crisp telemetry readout)
-	const FVector2D Center(W * 0.36f, H * 0.54f);
-	const float MaxRadius = H * 0.37f;
+	UFont* LargeFont = GEngine ? GEngine->GetLargeFont() : nullptr;
+	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : nullptr;
+
+	// Top Stage Header Banner across full tablet width
+	{
+		FCanvasTileItem HeaderBg(FVector2D(12.0f, 14.0f), FVector2D(W - 24.0f, 44.0f), FLinearColor(0.02f, 0.05f, 0.07f, 0.90f));
+		HeaderBg.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(HeaderBg);
+		Canvas->K2_DrawLine(FVector2D(12.0f, 58.0f), FVector2D(W - 12.0f, 58.0f), 2.0f, PrimaryColor);
+
+		if (MedFont)
+		{
+			FCanvasTextItem HeaderItem(FVector2D(24.0f, 22.0f), FText::FromString(StageHeader), MedFont, PrimaryColor);
+			HeaderItem.Scale = FVector2D(1.55f, 1.55f);
+			Canvas->DrawItem(HeaderItem);
+		}
+	}
+
+	// 2. Radar disc geometry (left-center so right side holds 5-bar signal meter & telemetry)
+	const FVector2D Center(W * 0.34f, H * 0.58f);
+	const float MaxRadius = H * 0.33f;
 
 	// Concentric range rings (3 rings)
 	constexpr int32 RingSegments = 48;
@@ -289,11 +357,11 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	for (int32 t = 0; t < 6; ++t)
 	{
 		const float TrailAngle = RadarSweepAngle - static_cast<float>(t) * 0.085f;
-		const float TrailAlpha = FMath::Lerp(0.85f, 0.08f, static_cast<float>(t) / 5.0f);
+		const float TrailAlpha = FMath::Lerp(0.70f, 0.06f, static_cast<float>(t) / 5.0f);
 		const FVector2D EndPt(
 			Center.X + FMath::Sin(TrailAngle) * MaxRadius,
 			Center.Y - FMath::Cos(TrailAngle) * MaxRadius);
-		Canvas->K2_DrawLine(Center, EndPt, (t == 0) ? 2.8f : 1.5f, FLinearColor(PrimaryColor.R, PrimaryColor.G, PrimaryColor.B, TrailAlpha));
+		Canvas->K2_DrawLine(Center, EndPt, (t == 0) ? 2.4f : 1.3f, FLinearColor(PrimaryColor.R, PrimaryColor.G, PrimaryColor.B, TrailAlpha));
 	}
 
 	// Center player dot
@@ -303,20 +371,31 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		Canvas->DrawItem(CenterDot);
 	}
 
-	// 4. Directional bearing blip pointing toward active objective
+	// 4. Crisp Directional Bearing Arrow + Target Blip pointing toward active mission objective
 	if (CurrentTargetActor.IsValid())
 	{
 		const float BearingRad = FMath::DegreesToRadians(SmoothedRelYawDeg);
-		const float NormDist = FMath::Clamp(CachedTargetDistance / 4500.0f, 0.16f, 0.94f);
-		const FVector2D BlipPos(
-			Center.X + FMath::Sin(BearingRad) * (MaxRadius * NormDist),
-			Center.Y - FMath::Cos(BearingRad) * (MaxRadius * NormDist));
+		const FVector2D DirVec(FMath::Sin(BearingRad), -FMath::Cos(BearingRad));
+		const FVector2D PerpVec(-DirVec.Y, DirVec.X);
 
-		// Bearing vector line from center to blip
-		Canvas->K2_DrawLine(Center, BlipPos, 2.0f, FLinearColor(PrimaryColor.R, PrimaryColor.G, PrimaryColor.B, 0.45f));
+		// Bold directional bearing arrow from center out to 78% radius
+		const float ArrowLen = MaxRadius * 0.78f;
+		const FVector2D ArrowTip = Center + DirVec * ArrowLen;
+		const FVector2D ArrowStart = Center + DirVec * 10.0f;
+		Canvas->K2_DrawLine(ArrowStart, ArrowTip, 4.5f, PrimaryColor);
 
-		// Pulsing outer ring around blip
-		const float PulseR = 10.0f + 7.0f * (0.5f + 0.5f * FMath::Sin(PulsePhase));
+		// Arrowhead chevron wings
+		const FVector2D WingBase = ArrowTip - DirVec * 22.0f;
+		const FVector2D WingL = WingBase + PerpVec * 13.0f;
+		const FVector2D WingR = WingBase - PerpVec * 13.0f;
+		Canvas->K2_DrawLine(ArrowTip, WingL, 4.0f, PrimaryColor);
+		Canvas->K2_DrawLine(ArrowTip, WingR, 4.0f, PrimaryColor);
+		Canvas->K2_DrawLine(WingL, WingR, 2.2f, PrimaryColor);
+
+		// Pulsing target ring at normalized range
+		const float NormDist = FMath::Clamp(CachedTargetDistance / 4500.0f, 0.22f, 0.94f);
+		const FVector2D BlipPos = Center + DirVec * (MaxRadius * NormDist);
+		const float PulseR = 9.0f + 6.0f * (0.5f + 0.5f * FMath::Sin(PulsePhase));
 		for (int32 s = 0; s < 16; ++s)
 		{
 			const float A0 = (static_cast<float>(s) / 16.0f) * UE_TWO_PI;
@@ -326,39 +405,57 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 				BlipPos + FVector2D(FMath::Cos(A1) * PulseR, FMath::Sin(A1) * PulseR),
 				2.0f, PrimaryColor);
 		}
-
-		// Bright core blip square
-		const FLinearColor BlipCore = bTrackingExtraction
-			? FLinearColor(0.65f, 1.0f, 0.72f, 1.0f)
-			: FLinearColor(1.0f, 0.82f, 0.25f, 1.0f);
-		FCanvasTileItem BlipTile(BlipPos - FVector2D(5.0f, 5.0f), FVector2D(10.0f, 10.0f), BlipCore);
-		BlipTile.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(BlipTile);
 	}
 
-	// 5. Right-side telemetry panel & crisp distance readout in meters
-	UFont* LargeFont = GEngine ? GEngine->GetLargeFont() : nullptr;
-	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : nullptr;
+	// 5. Right-side 5-Bar Signal Strength Meter (0-100%) + Range Telemetry
+	const float PanelX = W * 0.65f;
+	Canvas->K2_DrawLine(FVector2D(PanelX - 12.0f, 68.0f), FVector2D(PanelX - 12.0f, H - 20.0f), 1.5f, DimColor);
 
-	const float PanelX = W * 0.67f;
-	Canvas->K2_DrawLine(FVector2D(PanelX - 12.0f, 24.0f), FVector2D(PanelX - 12.0f, H - 24.0f), 1.5f, DimColor);
+	const float SignalStrength = CurrentTargetActor.IsValid()
+		? FMath::Clamp(FMath::GetMappedRangeValueClamped(FVector2D(200.0f, 5500.0f), FVector2D(1.0f, 0.05f), CachedTargetDistance), 0.0f, 1.0f)
+		: 0.0f;
+	const int32 SignalPct = FMath::RoundToInt(SignalStrength * 100.0f);
+	const int32 ActiveBars = CurrentTargetActor.IsValid()
+		? FMath::Clamp(FMath::CeilToInt(SignalStrength * 5.0f), 1, 5)
+		: 0;
 
 	if (MedFont)
 	{
-		const FString ModeLabel = bTrackingExtraction
-			? TEXT("EXTRACT")
-			: (CurrentTargetActor.IsValid() ? TEXT("BREAKER") : TEXT("NO LOCK"));
+		FCanvasTextItem SigLabel(FVector2D(PanelX, 82.0f), FText::FromString(TEXT("STRENGTH")), MedFont, DimColor);
+		SigLabel.Scale = FVector2D(1.25f, 1.25f);
+		Canvas->DrawItem(SigLabel);
 
-		FCanvasTextItem HeaderText(FVector2D(PanelX, 46.0f), FText::FromString(TEXT("SIGNAL")), MedFont, DimColor);
-		HeaderText.Scale = FVector2D(1.35f, 1.35f);
-		Canvas->DrawItem(HeaderText);
+		const FString PctStr = FString::Printf(TEXT("%d%%"), SignalPct);
+		FCanvasTextItem PctText(FVector2D(PanelX, 112.0f), FText::FromString(PctStr), MedFont, PrimaryColor);
+		PctText.Scale = FVector2D(1.75f, 1.75f);
+		Canvas->DrawItem(PctText);
+	}
 
-		FCanvasTextItem ModeText(FVector2D(PanelX, 82.0f), FText::FromString(ModeLabel), MedFont, PrimaryColor);
-		ModeText.Scale = FVector2D(1.55f, 1.55f);
-		Canvas->DrawItem(ModeText);
+	// 5 ascending vertical signal bars
+	{
+		const float BarsBaseY = 235.0f;
+		const float BarWidth = 22.0f;
+		const float BarGap = 8.0f;
+		for (int32 b = 0; b < 5; ++b)
+		{
+			const float BarH = 20.0f + static_cast<float>(b) * 14.0f;
+			const float BX = PanelX + static_cast<float>(b) * (BarWidth + BarGap);
+			const float BY = BarsBaseY - BarH;
+			const bool bLit = (b < ActiveBars);
+			const FLinearColor BarCol = bLit
+				? PrimaryColor
+				: FLinearColor(PrimaryColor.R * 0.22f, PrimaryColor.G * 0.22f, PrimaryColor.B * 0.22f, 0.45f);
 
-		FCanvasTextItem DistLabel(FVector2D(PanelX, 175.0f), FText::FromString(TEXT("RANGE")), MedFont, DimColor);
-		DistLabel.Scale = FVector2D(1.3f, 1.3f);
+			FCanvasTileItem BarTile(FVector2D(BX, BY), FVector2D(BarWidth, BarH), BarCol);
+			BarTile.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(BarTile);
+		}
+	}
+
+	if (MedFont)
+	{
+		FCanvasTextItem DistLabel(FVector2D(PanelX, 260.0f), FText::FromString(TEXT("RANGE")), MedFont, DimColor);
+		DistLabel.Scale = FVector2D(1.25f, 1.25f);
 		Canvas->DrawItem(DistLabel);
 	}
 
@@ -367,8 +464,8 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		const FString DistStr = CurrentTargetActor.IsValid()
 			? FString::Printf(TEXT("%.1fm"), CachedTargetDistance / 100.0f)
 			: TEXT("---");
-		FCanvasTextItem DistVal(FVector2D(PanelX, 212.0f), FText::FromString(DistStr), LargeFont, PrimaryColor);
-		DistVal.Scale = FVector2D(2.1f, 2.1f);
+		FCanvasTextItem DistVal(FVector2D(PanelX, 292.0f), FText::FromString(DistStr), LargeFont, PrimaryColor);
+		DistVal.Scale = FVector2D(2.0f, 2.0f);
 		Canvas->DrawItem(DistVal);
 	}
 
@@ -376,7 +473,7 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	if (bRaptorInterferenceActive && MedFont)
 	{
 		const FLinearColor WarnCol(1.0f, 0.18f, 0.14f, bStaticFlicker ? 1.0f : 0.65f);
-		FCanvasTextItem WarnText(FVector2D(PanelX, 340.0f), FText::FromString(TEXT("! STATIC !")), MedFont, WarnCol);
+		FCanvasTextItem WarnText(FVector2D(PanelX, 380.0f), FText::FromString(TEXT("! STATIC !")), MedFont, WarnCol);
 		WarnText.Scale = FVector2D(1.35f, 1.35f);
 		Canvas->DrawItem(WarnText);
 
@@ -477,9 +574,25 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		if (ScreenGlowLight)
 		{
 			const float PulseBrightness = 0.55f + 0.45f * (0.5f + 0.5f * FMath::Sin(PulsePhase));
+			FLinearColor StageGlowCol = FLinearColor(0.14f, 0.90f, 0.96f);
+			if (bUsingMissionStageTarget)
+			{
+				if (CurrentMissionStage == EPSMissionStage::FindAccessCard)
+				{
+					StageGlowCol = FLinearColor(1.0f, 0.70f, 0.14f);
+				}
+				else if (CurrentMissionStage == EPSMissionStage::ReturnWithAccessCard || CurrentMissionStage == EPSMissionStage::Escaped)
+				{
+					StageGlowCol = FLinearColor(0.18f, 0.96f, 0.45f);
+				}
+			}
+			else if (bTrackingExtraction)
+			{
+				StageGlowCol = FLinearColor(0.18f, 0.96f, 0.45f);
+			}
 			const FLinearColor GlowCol = bRaptorInterferenceActive
 				? FLinearColor(0.95f, 0.18f, 0.14f)
-				: (bTrackingExtraction ? FLinearColor(0.18f, 0.96f, 0.45f) : FLinearColor(0.14f, 0.90f, 0.85f));
+				: StageGlowCol;
 			ScreenGlowLight->SetLightColor(GlowCol);
 			ScreenGlowLight->SetIntensity(16.0f + 12.0f * PulseBrightness);
 		}

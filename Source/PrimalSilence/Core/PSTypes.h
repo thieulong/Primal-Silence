@@ -14,7 +14,17 @@ namespace PSNoiseTags
 	inline const FName BreakerReset(TEXT("BreakerReset"));
 	inline const FName ExtractionGrind(TEXT("ExtractionGrind"));
 	inline const FName SurfaceTap(TEXT("SurfaceTap"));
+	inline const FName FlareDrop(TEXT("FlareDrop"));
 }
+
+UENUM(BlueprintType)
+enum class EPSMissionStage : uint8
+{
+	ReachEscapeDoor			UMETA(DisplayName = "Reach Escape Door"),
+	FindAccessCard			UMETA(DisplayName = "Find Access Card"),
+	ReturnWithAccessCard	UMETA(DisplayName = "Return With Access Card"),
+	Escaped					UMETA(DisplayName = "Escaped")
+};
 
 UENUM(BlueprintType)
 enum class EPSRaptorState : uint8
@@ -76,4 +86,7 @@ struct PRIMALSILENCE_API FPSPlayerStealthSnapshot
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stealth")
 	float MoveSpeed = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stealth")
+	bool bIsPeeking = false;
 };

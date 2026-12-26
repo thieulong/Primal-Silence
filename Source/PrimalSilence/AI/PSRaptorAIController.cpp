@@ -65,10 +65,14 @@ void APSRaptorAIController::SetShowcasePaused(bool bPaused)
 		bSkipNextChaseTelegraph = false;
 		bIsBentDownCamping = false;
 		bPendingBentDownCamp = false;
+		bPostSearchBendDownCamp = false;
+		bPendingPostSearchCamp = false;
 		bIsFlareDistracted = false;
+		ActiveDistractionFlare.Reset();
 		FlareDistractionTimer = 0.f;
 		bFlareDisappointedShakeTriggered = false;
 		bUseFlareSearchCenter = false;
+		bCuriousApproachPhase = false;
 		if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
 		{
 			Raptor->SetBentDownCamp(false, FVector::ZeroVector);
@@ -86,6 +90,9 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	ChaseTelegraphTimer = 0.f;
 	bSkipNextChaseTelegraph = false;
 	ChaseRepathTimer = 0.f;
+	ChaseLostSightCount = 0;
+	ChaseContinuousSightTime = 0.f;
+	bPrevChaseSawPlayer = false;
 	bChaseMoveFailed = false;
 	bHasAppliedRandomSafeSpawn = false;
 	bIsPatrolPausing = false;
@@ -93,12 +100,23 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	PatrolIdleRetryTimer = 0.f;
 	PatrolStuckTimer = 0.f;
 	bPatrolCrouchStalking = false;
+	PatrolStandUpScanTimer = FMath::FRandRange(14.f, 24.f);
+	bPatrolStandingUpScan = false;
+	ForcedPatrolWaypointIndex = INDEX_NONE;
+	ForcedPatrolOverrideSpeed = -1.f;
 	PatrolAmbientRoarTimer = FMath::FRandRange(35.f, 55.f);
 	DoorTraversalCheckTimer = 0.f;
 	bIsBentDownCamping = false;
 	bPendingBentDownCamp = false;
+	bPostSearchBendDownCamp = false;
+	bPendingPostSearchCamp = false;
 	AmbushLostSightTimer = 0.f;
 	bSearchStandingUpScan = false;
+	SearchDuration = 30.f;
+	bInvestigateFastSprint = false;
+	bCuriousApproachPhase = false;
+	CuriousApproachLostSightTimer = 0.f;
+	CuriousApproachRepathTimer = 0.f;
 	CurrentWaypointIndex = INDEX_NONE;
 	RecentWaypointIndices.Reset();
 	SneakRepathTimer = 0.f;
@@ -107,8 +125,15 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	GlassBarrierCooldownTimer = 0.f;
 	SuspiciousDismissCooldown = 0.f;
 	IgnoredFlares.Reset();
+	ActiveDistractionFlare.Reset();
 	bIsFlareDistracted = false;
+	bFlareDistractionIsLit = false;
+	bReachedDistractionFlare = false;
 	FlareDistractionTimer = 0.f;
+	FlareDistractionDuration = LitFlareInvestigateDuration;
+	FlareAlertRadius = LitFlarePlayerAlertRange;
+	FlareMoveTimeout = 0.f;
+	FlareCircleStepTimer = 0.f;
 	bFlareDisappointedShakeTriggered = false;
 	ActiveFlareLocation = FVector::ZeroVector;
 	bFlareInterruptedChase = false;
@@ -383,6 +408,130 @@ APSPatrolWaypoint* APSRaptorAIController::PickNextPatrolWaypoint()
 	return PatrolWaypoints[CurrentWaypointIndex];
 }
 
+APSPatrolWaypoint* APSRaptorAIController::PickDistantZonePatrolWaypoint(
+	const FVector& AvoidLocation,
+	float MinDist2D,
+	bool bPreferOppositeFromPlayer)
+{
+	if (PatrolWaypoints.Num() == 0)
+	{
+		CachePatrolWaypoints();
+	}
+
+	const int32 NumWaypoints = PatrolWaypoints.Num();
+	if (NumWaypoints == 0)
+	{
+		return nullptr;
+	}
+
+	const FVector MyLoc = GetPawn() ? GetPawn()->GetActorLocation() : AvoidLocation;
+
+	// Determine current zone from nearest waypoint to AvoidLocation
+	FName AvoidZone = NAME_None;
+	float NearestDistSq = TNumericLimits<float>::Max();
+	for (const APSPatrolWaypoint* WP : PatrolWaypoints)
+	{
+		if (!WP)
+		{
+			continue;
+		}
+		const float DistSq = FVector::DistSquared2D(AvoidLocation, WP->GetActorLocation());
+		if (DistSq < NearestDistSq)
+		{
+			NearestDistSq = DistSq;
+			AvoidZone = WP->ZoneName;
+		}
+	}
+
+	FVector AwayDir2D = FVector::ZeroVector;
+	if (bPreferOppositeFromPlayer)
+	{
+		AwayDir2D = (MyLoc - AvoidLocation).GetSafeNormal2D();
+		if (AwayDir2D.IsNearlyZero() && GetPawn())
+		{
+			AwayDir2D = -GetPawn()->GetActorForwardVector().GetSafeNormal2D();
+		}
+	}
+
+	TArray<int32> IdealOppositeOrDiffZone;
+	TArray<int32> DistantAnyZone;
+	int32 FarthestIdx = INDEX_NONE;
+	float FarthestDist2D = -1.f;
+
+	for (int32 i = 0; i < NumWaypoints; ++i)
+	{
+		const APSPatrolWaypoint* Candidate = PatrolWaypoints[i];
+		if (!Candidate || IsWaypointInZone1OrAirlock(Candidate) || IsWaypointRestrictedByAntiCamp(Candidate))
+		{
+			continue;
+		}
+
+		const FVector CandLoc = Candidate->GetActorLocation();
+		const float DistFromAvoid = FVector::Dist2D(AvoidLocation, CandLoc);
+		if (DistFromAvoid > FarthestDist2D)
+		{
+			FarthestDist2D = DistFromAvoid;
+			FarthestIdx = i;
+		}
+
+		if (DistFromAvoid >= MinDist2D)
+		{
+			DistantAnyZone.Add(i);
+
+			const bool bDifferentZone = (AvoidZone == NAME_None || Candidate->ZoneName != AvoidZone);
+			const bool bOppositeDir = !bPreferOppositeFromPlayer || AwayDir2D.IsNearlyZero()
+				|| (FVector::DotProduct(AwayDir2D, (CandLoc - MyLoc).GetSafeNormal2D()) > 0.15f);
+
+			if ((bPreferOppositeFromPlayer && bOppositeDir) || (!bPreferOppositeFromPlayer && bDifferentZone))
+			{
+				IdealOppositeOrDiffZone.Add(i);
+			}
+		}
+	}
+
+	int32 ChosenIdx = INDEX_NONE;
+	if (IdealOppositeOrDiffZone.Num() > 0)
+	{
+		ChosenIdx = IdealOppositeOrDiffZone[FMath::RandRange(0, IdealOppositeOrDiffZone.Num() - 1)];
+	}
+	else if (DistantAnyZone.Num() > 0)
+	{
+		ChosenIdx = DistantAnyZone[FMath::RandRange(0, DistantAnyZone.Num() - 1)];
+	}
+	else if (FarthestIdx != INDEX_NONE)
+	{
+		ChosenIdx = FarthestIdx;
+	}
+	else
+	{
+		return PickNextPatrolWaypoint();
+	}
+
+	CurrentWaypointIndex = ChosenIdx;
+	RecordVisitedWaypoint(ChosenIdx);
+	return PatrolWaypoints[CurrentWaypointIndex];
+}
+
+void APSRaptorAIController::LeaveToDistantZonePatrol(
+	const FVector& AvoidLocation,
+	float MinDist2D,
+	float OverrideSpeed,
+	bool bPreferOppositeFromPlayer)
+{
+	APSPatrolWaypoint* DistantWP = PickDistantZonePatrolWaypoint(AvoidLocation, MinDist2D, bPreferOppositeFromPlayer);
+	if (DistantWP)
+	{
+		ForcedPatrolWaypointIndex = CurrentWaypointIndex;
+		ForcedPatrolOverrideSpeed = OverrideSpeed;
+	}
+	else
+	{
+		ForcedPatrolWaypointIndex = INDEX_NONE;
+		ForcedPatrolOverrideSpeed = -1.f;
+	}
+	TransitionToState(EPSRaptorState::Patrol);
+}
+
 void APSRaptorAIController::ApplyOrganicPatrolSpeed(bool bForceTrotBurst)
 {
 	if (CurrentState != EPSRaptorState::Patrol)
@@ -407,11 +556,12 @@ void APSRaptorAIController::ApplyOrganicPatrolSpeed(bool bForceTrotBurst)
 		return;
 	}
 
-	const bool bDoTrotBurst = bForceTrotBurst || (FMath::FRand() < 0.30f);
-	if (bDoTrotBurst)
+	// Dynamic Patrol pacing: 70% slow prowl (~165 cm/s), 30% random quick burst (390-460 cm/s)
+	const bool bDoFastBurst = bForceTrotBurst || (FMath::FRand() < 0.30f);
+	if (bDoFastBurst)
 	{
-		PatrolCurrentSpeed = 300.f;
-		PatrolTrotBurstRemaining = FMath::FRandRange(2.2f, 4.5f);
+		PatrolCurrentSpeed = FMath::FRandRange(390.f, 460.f);
+		PatrolTrotBurstRemaining = FMath::FRandRange(2.5f, 4.5f);
 	}
 	else
 	{
@@ -429,18 +579,25 @@ void APSRaptorAIController::StartPatrolLookAroundPause()
 	StopMovement();
 	bIsPatrolPausing = true;
 	bPatrolCrouchStalking = false;
+	bPatrolStandingUpScan = true;
 	PatrolPauseTimer = 0.f;
-	PatrolPauseDuration = FMath::FRandRange(1.5f, 2.5f);
-	PatrolHeadScanFreq = FMath::FRandRange(1.6f, 2.7f);
-	PatrolHeadScanAmp = FMath::FRandRange(28.f, 46.f);
+	PatrolPauseDuration = FMath::FRandRange(2.5f, 3.5f);
+	PatrolHeadScanFreq = FMath::FRandRange(1.6f, 2.5f);
+	PatrolHeadScanAmp = FMath::FRandRange(32.f, 48.f);
 	PatrolHeadScanDir = FMath::RandBool() ? 1.f : -1.f;
-	PatrolHeadTiltDeg = (FMath::FRand() < 0.55f) ? FMath::FRandRange(-20.f, 20.f) : 0.f;
+	PatrolHeadTiltDeg = (FMath::FRand() < 0.55f) ? FMath::FRandRange(-18.f, 18.f) : 0.f;
 	PatrolIdleRetryTimer = 0.f;
 	PatrolStuckTimer = 0.f;
-	// Do NOT force bipedal here — PSRaptorCharacter stays in 4-legged mode and only briefly stands on 2 legs when stationary (< 30 cm/s).
+	PatrolTrotBurstRemaining = 0.f;
+
+	// Tall bipedal stand-up scan during Patrol pause, then drop back onto 4 legs when resuming patrol
+	if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
+	{
+		Raptor->SetQuadrupedStance(false);
+	}
 }
 
-void APSRaptorAIController::AdvancePatrolWaypoint()
+void APSRaptorAIController::AdvancePatrolWaypoint(bool bKeepCurrentBurstSpeed)
 {
 	if (PatrolWaypoints.Num() == 0)
 	{
@@ -452,18 +609,47 @@ void APSRaptorAIController::AdvancePatrolWaypoint()
 		RelocateToRandomSafeSpawn();
 	}
 
-	// Patrol walking ALWAYS stays in 4-legged quadruped mode (1:1 with Gym); never force bipedal walking!
+	// Patrol walking stays in 4-legged quadruped mode (1:1 with Gym)
 	bPatrolCrouchStalking = false;
-	if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
+	bPatrolStandingUpScan = false;
+	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
+	if (Raptor)
 	{
 		Raptor->SetQuadrupedStance(true);
 	}
 
-	ApplyOrganicPatrolSpeed(false);
+	if (ForcedPatrolOverrideSpeed > 0.f && Raptor)
+	{
+		PatrolCurrentSpeed = FMath::Clamp(ForcedPatrolOverrideSpeed, PatrolMinSpeed, PatrolMaxSpeed);
+		PatrolTrotBurstRemaining = (PatrolCurrentSpeed > 300.f) ? 4.5f : 0.f;
+		Raptor->SetCurrentPatrolSpeed(PatrolCurrentSpeed);
+		if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+		{
+			MoveComp->MaxWalkSpeed = PatrolCurrentSpeed;
+		}
+		ForcedPatrolOverrideSpeed = -1.f;
+	}
+	else if (!bKeepCurrentBurstSpeed)
+	{
+		ApplyOrganicPatrolSpeed(false);
+	}
+
 	PatrolIdleRetryTimer = 0.f;
 	PatrolStuckTimer = 0.f;
 
-	if (APSPatrolWaypoint* NextWP = PickNextPatrolWaypoint())
+	APSPatrolWaypoint* NextWP = nullptr;
+	if (ForcedPatrolWaypointIndex != INDEX_NONE && PatrolWaypoints.IsValidIndex(ForcedPatrolWaypointIndex))
+	{
+		CurrentWaypointIndex = ForcedPatrolWaypointIndex;
+		NextWP = PatrolWaypoints[CurrentWaypointIndex];
+		ForcedPatrolWaypointIndex = INDEX_NONE;
+	}
+	else
+	{
+		NextWP = PickNextPatrolWaypoint();
+	}
+
+	if (NextWP)
 	{
 		const EPathFollowingRequestResult::Type MoveResult = MoveToLocationSafe(NextWP->GetActorLocation(), 65.f);
 		if (MoveResult != EPathFollowingRequestResult::Failed)
@@ -520,9 +706,30 @@ void APSRaptorAIController::NotifyFlareFlinch(const FVector& FlareLocation)
 		}
 	}
 
-	if (ClosestNewFlare)
+	if (!ClosestNewFlare)
 	{
-		BeginFlareDistraction(ClosestNewFlare);
+		return;
+	}
+
+	// Mid-Chase lit flare drop: 50/50 distract vs ignore & keep chasing
+	if (CurrentState == EPSRaptorState::Chase)
+	{
+		if (FMath::FRand() < 0.50f)
+		{
+			BeginFlareDistraction(ClosestNewFlare, true);
+		}
+		else
+		{
+			IgnoredFlares.Add(TWeakObjectPtr<APSFlareActor>(ClosestNewFlare));
+		}
+		return;
+	}
+
+	if (CurrentState == EPSRaptorState::Patrol ||
+	    CurrentState == EPSRaptorState::Search ||
+	    CurrentState == EPSRaptorState::Investigate)
+	{
+		BeginFlareDistraction(ClosestNewFlare, true);
 	}
 }
 
@@ -542,9 +749,22 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 	{
 		bIsPatrolPausing = false;
 		bPatrolCrouchStalking = false;
+		bPatrolStandingUpScan = false;
 		PatrolPauseTimer = 0.f;
 		PatrolIdleRetryTimer = 0.f;
 		PatrolStuckTimer = 0.f;
+	}
+
+	if (NewState != EPSRaptorState::Investigate)
+	{
+		bInvestigateFastSprint = false;
+	}
+
+	if (NewState != EPSRaptorState::SuspiciousLockOn)
+	{
+		bCuriousApproachPhase = false;
+		CuriousApproachLostSightTimer = 0.f;
+		CuriousApproachRepathTimer = 0.f;
 	}
 
 	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
@@ -557,6 +777,8 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		}
 		bIsBentDownCamping = false;
 		bPendingBentDownCamp = false;
+		bPostSearchBendDownCamp = false;
+		bPendingPostSearchCamp = false;
 	}
 
 	if (Raptor)
@@ -589,10 +811,12 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		KnownPlayerHidingSpot.Reset();
 		ActiveBlockingDoor.Reset();
 		bIsPatrolPausing = false;
+		bPatrolStandingUpScan = false;
 		PatrolPauseTimer = 0.f;
 		PatrolIdleRetryTimer = 0.f;
 		PatrolTrotBurstRemaining = 0.f;
 		PatrolNextBurstCheckTimer = FMath::FRandRange(4.0f, 7.5f);
+		PatrolStandUpScanTimer = FMath::FRandRange(14.f, 24.f);
 		if (Raptor)
 		{
 			Raptor->SetTargetHeadScanYaw(0.f);
@@ -606,7 +830,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		{
 			RelocateToRandomSafeSpawn();
 		}
-		AdvancePatrolWaypoint();
+		AdvancePatrolWaypoint(false);
 		break;
 	}
 
@@ -619,7 +843,19 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		InvestigateOriginLocation = LastNoiseLocation;
 		if (Raptor)
 		{
-			Raptor->SetCrouchStalking(true);
+			if (bInvestigateFastSprint)
+			{
+				Raptor->SetQuadrupedStance(false);
+				Raptor->SetCrouchStalking(false);
+				if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+				{
+					MoveComp->MaxWalkSpeed = SurfaceTapSprintSpeed;
+				}
+			}
+			else
+			{
+				Raptor->SetCrouchStalking(true);
+			}
 		}
 		MoveToLocationSafe(LastNoiseLocation, 65.f);
 		break;
@@ -630,6 +866,9 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		StopMovement();
 		LockOnTimer = 0.f;
 		LockOnStepsTaken = 0;
+		bCuriousApproachPhase = false;
+		CuriousApproachLostSightTimer = 0.f;
+		CuriousApproachRepathTimer = 0.f;
 		if (Raptor)
 		{
 			Raptor->SetQuadrupedStance(true);
@@ -648,6 +887,57 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		AmbushCampElapsed = 0.f;
 		AmbushLostSightTimer = 0.f;
 		AmbushCampDuration = FMath::FRandRange(10.0f, 14.0f);
+
+		if (bPendingPostSearchCamp)
+		{
+			bPendingPostSearchCamp = false;
+			bPostSearchBendDownCamp = true;
+			bIsBentDownCamping = false;
+			AmbushCampDuration = FMath::FRandRange(20.0f, 40.0f);
+
+			const FVector MyLoc = GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector;
+			bool bFoundVantage = UPSEQSHelper::FindAmbushPoint(
+				GetWorld(), MyLoc, LastKnownPlayerLocation, TrackedPlayer.Get(), GetPawn(), AmbushLocation, 600.f, 1200.f);
+			if (!bFoundVantage)
+			{
+				if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+				{
+					FNavLocation RandPt;
+					if (NavSys->GetRandomReachablePointInRadius(LastKnownPlayerLocation, 1000.f, RandPt))
+					{
+						AmbushLocation = RandPt.Location;
+						bFoundVantage = true;
+					}
+				}
+			}
+			if (bFoundVantage)
+			{
+				if (Raptor)
+				{
+					Raptor->SetQuadrupedStance(true);
+					if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+					{
+						MoveComp->MaxWalkSpeed = 240.f;
+					}
+				}
+				MoveToLocationSafe(AmbushLocation, 75.f);
+			}
+			else
+			{
+				// Fallback: camp right here facing LastKnownPlayerLocation
+				AmbushLocation = MyLoc;
+				bReachedAmbushSpot = true;
+				bIsBentDownCamping = true;
+				StopMovement();
+				if (Raptor)
+				{
+					Raptor->SetQuadrupedStance(true);
+					Raptor->SetCrouchStalking(true);
+					Raptor->SetBentDownCamp(true, LastKnownPlayerLocation);
+				}
+			}
+			break;
+		}
 
 		if (bPendingBentDownCamp)
 		{
@@ -690,6 +980,12 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 	case EPSRaptorState::Chase:
 	{
 		LostSightTimer = 0.f;
+		if (OldState != EPSRaptorState::Chase)
+		{
+			ChaseLostSightCount = 0;
+			ChaseContinuousSightTime = 0.f;
+			bPrevChaseSawPlayer = bCurrentlySeesPlayer;
+		}
 		DoorRamElapsed = 0.f;
 		ChaseRepathTimer = 0.f;
 		bChaseMoveFailed = false;
@@ -782,6 +1078,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		SearchSweepPoints.Reset();
 		CurrentSearchPointIdx = 0;
 		SearchPointPauseTimer = 0.f;
+		SearchDuration = FMath::FRandRange(20.0f, 40.0f);
 		bCheckingHidingSpot = false;
 		bSearchStandingUpScan = false;
 		bSawPlayerEnterHide = false;
@@ -791,7 +1088,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 			Raptor->SetQuadrupedStance(true);
 			if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 			{
-				MoveComp->MaxWalkSpeed = Raptor->SearchSpeed;
+				MoveComp->MaxWalkSpeed = 180.f; // Slow local patrol investigation
 			}
 		}
 
@@ -805,7 +1102,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		}
 
 		TArray<FVector> GeneratedPoints;
-		UPSEQSHelper::FindSearchPoints(GetWorld(), LastKnownPlayerLocation, LastKnownPlayerVelocity, GeneratedPoints, 4, ActiveSearchRadius);
+		UPSEQSHelper::FindSearchPoints(GetWorld(), LastKnownPlayerLocation, LastKnownPlayerVelocity, GeneratedPoints, 5, ActiveSearchRadius);
 		for (const FVector& Pt : GeneratedPoints)
 		{
 			SearchSweepPoints.Add(Pt);
@@ -821,7 +1118,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 			{
 				Raptor->TriggerDisappointedHeadShake();
 			}
-			TransitionToState(EPSRaptorState::Patrol);
+			LeaveToDistantZonePatrol(LastKnownPlayerLocation, 2500.f);
 		}
 		break;
 	}
@@ -935,6 +1232,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	}
 
 	const bool bIsSurfaceTap = (Tag == PSNoiseTags::SurfaceTap);
+	const bool bIsFlareDrop = (Tag == PSNoiseTags::FlareDrop);
 
 	const bool bIsGlassNoise =
 		(Tag == PSNoiseTags::FlareBoxBreak) ||
@@ -944,6 +1242,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		Tag == PSNoiseTags::Footstep ||
 		Tag == PSNoiseTags::FlareStrike ||
 		Tag == PSNoiseTags::FlareActive ||
+		Tag == PSNoiseTags::FlareDrop ||
 		Tag == PSNoiseTags::FlareBoxBreak ||
 		Tag == PSNoiseTags::DoorDrag ||
 		Tag == PSNoiseTags::DoorSlam ||
@@ -981,6 +1280,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	const bool bIsLoudEvent =
 		bIsLoudFootstep ||
 		bIsGlassNoise ||
+		bIsFlareDrop ||
 		Tag == PSNoiseTags::FlareBoxBreak ||
 		Tag == PSNoiseTags::DoorDrag ||
 		Tag == PSNoiseTags::DoorSlam ||
@@ -1039,8 +1339,8 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		TrackedPlayer = Player;
 	}
 
-	// SurfaceTap lure handling: during Patrol, Search, or Investigate (and NOT mid-Chase if bCurrentlySeesPlayer),
-	// immediately break off to Investigate the exact tapped wall location so the player can lure and flank!
+	// SurfaceTap lure handling: during Patrol, Search, or Investigate (and NOT active-LOS Chase),
+	// immediately break off and sprint (460 cm/s) to investigate the tapped spot!
 	if (bIsSurfaceTap)
 	{
 		if (CurrentState == EPSRaptorState::Chase)
@@ -1056,6 +1356,7 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		    CurrentState == EPSRaptorState::Search ||
 		    CurrentState == EPSRaptorState::Investigate)
 		{
+			bInvestigateFastSprint = true;
 			if (CurrentState == EPSRaptorState::Investigate)
 			{
 				bReachedInvestigatePoint = false;
@@ -1072,11 +1373,56 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 
 			if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
 			{
+				Raptor->SetQuadrupedStance(false);
+				Raptor->SetCrouchStalking(false);
 				if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 				{
-					MoveComp->MaxWalkSpeed = (Stimulus.Strength >= 0.75f) ? 340.f : 260.f;
+					MoveComp->MaxWalkSpeed = SurfaceTapSprintSpeed;
 				}
 			}
+		}
+		return;
+	}
+
+	// Unlit thrown flare landing noise (PSNoiseTags::FlareDrop): move to flare & investigate for 5.0s (<500 cm player alert -> instant Chase)
+	if (bIsFlareDrop)
+	{
+		if (CurrentState == EPSRaptorState::Chase)
+		{
+			if (!bCurrentlySeesPlayer)
+			{
+				LastKnownPlayerLocation = Stimulus.StimulusLocation;
+			}
+			return;
+		}
+
+		if (CurrentState == EPSRaptorState::Patrol ||
+		    CurrentState == EPSRaptorState::Search ||
+		    CurrentState == EPSRaptorState::Investigate)
+		{
+			APSFlareActor* NearbyUnlitFlare = nullptr;
+			if (UWorld* World = GetWorld())
+			{
+				TArray<AActor*> Flares;
+				UGameplayStatics::GetAllActorsOfClass(World, APSFlareActor::StaticClass(), Flares);
+				float BestDistSq = FMath::Square(260.f);
+				for (AActor* FlareAct : Flares)
+				{
+					if (APSFlareActor* Flare = Cast<APSFlareActor>(FlareAct))
+					{
+						if (!Flare->IsLit() && !IgnoredFlares.Contains(TWeakObjectPtr<APSFlareActor>(Flare)))
+						{
+							const float DSq = FVector::DistSquared(Flare->GetActorLocation(), Stimulus.StimulusLocation);
+							if (DSq <= BestDistSq)
+							{
+								BestDistSq = DSq;
+								NearbyUnlitFlare = Flare;
+							}
+						}
+					}
+				}
+			}
+			BeginUnlitFlareDistraction(Stimulus.StimulusLocation, NearbyUnlitFlare);
 		}
 		return;
 	}
@@ -1327,7 +1673,7 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 		return;
 	}
 
-	// Organic pause-and-look-around stop at ~40% of waypoints
+	// Organic pause-and-look-around tall bipedal stand-up scan (2.5-3.5s)
 	if (bIsPatrolPausing)
 	{
 		PatrolPauseTimer += DeltaTime;
@@ -1339,11 +1685,23 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 		if (PatrolPauseTimer >= PatrolPauseDuration)
 		{
 			bIsPatrolPausing = false;
+			bPatrolStandingUpScan = false;
 			PatrolPauseTimer = 0.f;
+			PatrolStandUpScanTimer = FMath::FRandRange(14.f, 24.f);
 			Raptor->SetTargetHeadScanYaw(0.f);
 			Raptor->SetTargetHeadTilt(0.f);
-			AdvancePatrolWaypoint();
+			Raptor->SetQuadrupedStance(true);
+			AdvancePatrolWaypoint(false);
 		}
+		return;
+	}
+
+	// Periodic mid-patrol tall bipedal stand-up scan every 14-24s
+	PatrolStandUpScanTimer -= DeltaTime;
+	if (PatrolStandUpScanTimer <= 0.f)
+	{
+		PatrolStandUpScanTimer = FMath::FRandRange(14.f, 24.f);
+		StartPatrolLookAroundPause();
 		return;
 	}
 
@@ -1360,7 +1718,7 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 			}
 			else
 			{
-				AdvancePatrolWaypoint();
+				AdvancePatrolWaypoint(false);
 			}
 			return;
 		}
@@ -1440,9 +1798,14 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 			if (PatrolNextBurstCheckTimer <= 0.f)
 			{
 				PatrolNextBurstCheckTimer = FMath::FRandRange(4.5f, 8.5f);
-				if (FMath::FRand() < 0.35f)
+				if (FMath::FRand() < 0.30f)
 				{
 					ApplyOrganicPatrolSpeed(true);
+					// 45% chance to abruptly turn around / dash toward another corridor/waypoint during a sudden burst
+					if (FMath::FRand() < 0.45f)
+					{
+						AdvancePatrolWaypoint(/*bKeepCurrentBurstSpeed=*/true);
+					}
 				}
 			}
 		}
@@ -1513,58 +1876,89 @@ void APSRaptorAIController::TickSuspiciousLockOn(float DeltaTime)
 		return;
 	}
 
-	LockOnTimer += DeltaTime;
-	FaceLocationSmooth(Player->GetActorLocation(), DeltaTime, 7.f);
-	Raptor->SetTargetHeadTilt(28.f * FMath::Sin(FMath::Min(LockOnTimer * 1.6f, PI * 0.5f)));
-
 	FPSPlayerStealthSnapshot Snapshot;
 	QueryPlayerStealth(Player, Snapshot);
 
 	const float Dist = FVector::Dist(Raptor->GetActorLocation(), Player->GetActorLocation());
 
-	// Immediate escalation to full-speed 2-legged Chase if player moves, turns cursor, or leaves darkness (>= 0.25)
+	// Any player movement, mouse look, or leaving darkness immediately erupts into Chase
 	const bool bPlayerMoved =
 		Snapshot.MoveSpeed >= StillnessMaxMoveSpeed ||
-		FVector::Dist(Player->GetActorLocation(), LockOnPlayerAnchorPos) > 25.f ||
+		FVector::Dist(Player->GetActorLocation(), LockOnPlayerAnchorPos) > 20.f ||
 		Snapshot.RecentMouseDelta > StillnessMaxMouseDelta;
 
-	if (Snapshot.IlluminationScore >= DeepShadowIlluminationThreshold || bPlayerMoved)
+	if (Snapshot.IlluminationScore >= DeepShadowIlluminationThreshold || bPlayerMoved || Dist <= LockOnMinDistance)
 	{
 		Raptor->SetTargetHeadTilt(0.f);
+		bCuriousApproachPhase = false;
 		bSkipNextChaseTelegraph = true;
 		TransitionToState(EPSRaptorState::Chase);
 		return;
 	}
 
-	// Creep slowly closer over the 4.5s lock-on window (stop short of bumping the player)
-	if (Dist > 300.f && ((LockOnStepsTaken == 0 && LockOnTimer >= 1.2f) || (LockOnStepsTaken == 1 && LockOnTimer >= 2.7f)))
+	// Phase B (50% outcome after 10s stillness): 4-legged slow patrol approaching directly toward player -> Chase at <= 500 cm (5 m)
+	if (bCuriousApproachPhase)
 	{
-		++LockOnStepsTaken;
-		const FVector DirToPlayer = (Player->GetActorLocation() - Raptor->GetActorLocation()).GetSafeNormal2D();
-		const float StepDist = FMath::Min(115.f, FMath::Max(0.f, Dist - 240.f));
-		if (StepDist > 20.f)
-		{
-			const FVector StepTarget = Raptor->GetActorLocation() + DirToPlayer * StepDist;
-			MoveToLocationSafe(StepTarget, 25.f);
-		}
-	}
-
-	// If player stayed completely still for the full 4.5s:
-	// 80% chance -> Disappointed Head Shake and walk away to Patrol
-	// 20% chance -> snap into full-speed 2-legged Chase
-	if (LockOnTimer >= LockOnDuration)
-	{
+		Raptor->SetQuadrupedStance(true);
 		Raptor->SetTargetHeadTilt(0.f);
-		if (FMath::FRand() < 0.80f)
+		if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 		{
-			SuspiciousDismissCooldown = 6.0f;
-			Raptor->TriggerDisappointedHeadShake();
-			TransitionToState(EPSRaptorState::Patrol);
+			MoveComp->MaxWalkSpeed = 165.f;
+		}
+
+		if (bCurrentlySeesPlayer)
+		{
+			CuriousApproachLostSightTimer = 0.f;
+			LastKnownPlayerLocation = Player->GetActorLocation();
 		}
 		else
 		{
-			bSkipNextChaseTelegraph = true;
-			TransitionToState(EPSRaptorState::Chase);
+			CuriousApproachLostSightTimer += DeltaTime;
+			if (CuriousApproachLostSightTimer >= 5.0f)
+			{
+				bCuriousApproachPhase = false;
+				TransitionToState(EPSRaptorState::Search);
+				return;
+			}
+		}
+
+		CuriousApproachRepathTimer -= DeltaTime;
+		if (CuriousApproachRepathTimer <= 0.f || GetMoveStatus() == EPathFollowingStatus::Idle)
+		{
+			CuriousApproachRepathTimer = 0.45f;
+			MoveToLocationSafe(Player->GetActorLocation(), 60.f);
+		}
+		return;
+	}
+
+	// Phase A (0-10.0s): Darkness Curious stillness test (head tilt, staring at player)
+	LockOnTimer += DeltaTime;
+	StopMovement();
+	FaceLocationSmooth(Player->GetActorLocation(), DeltaTime, 7.f);
+	Raptor->SetTargetHeadTilt(30.f * FMath::Sin(FMath::Min(LockOnTimer * 1.6f, PI * 0.5f)));
+
+	if (LockOnTimer >= LockOnDuration)
+	{
+		Raptor->SetTargetHeadTilt(0.f);
+		if (FMath::FRand() < 0.50f)
+		{
+			// 50%: Disappointed Head Shake + 8s dismiss cooldown + run away in opposite direction at fast speed
+			SuspiciousDismissCooldown = CuriousDismissCooldownDuration;
+			Raptor->TriggerDisappointedHeadShake();
+			LeaveToDistantZonePatrol(Player->GetActorLocation(), 2000.f, 460.f, /*bPreferOppositeFromPlayer=*/true);
+		}
+		else
+		{
+			// 50%: Drop to 4-legged slow patrol approaching directly toward player until <= 5m (or movement) -> Chase
+			bCuriousApproachPhase = true;
+			CuriousApproachLostSightTimer = 0.f;
+			CuriousApproachRepathTimer = 0.f;
+			Raptor->SetQuadrupedStance(true);
+			if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+			{
+				MoveComp->MaxWalkSpeed = 165.f;
+			}
+			MoveToLocationSafe(Player->GetActorLocation(), 60.f);
 		}
 	}
 }
@@ -1577,7 +1971,42 @@ void APSRaptorAIController::TickStalkAmbush(float DeltaTime)
 		return;
 	}
 
-	// Hard overall safety cap so StalkAmbush can never stall the game
+	// Post-Search 40% Bend-Down Camp: move to vantage (600-1200 cm), hold Bend-Down Camp for 20-40s, then leave to distant zone (>= 2500 cm)
+	if (bPostSearchBendDownCamp)
+	{
+		if (!bReachedAmbushSpot)
+		{
+			const float Dist2D = FVector::Dist2D(Raptor->GetActorLocation(), AmbushLocation);
+			if (Dist2D < 140.f || GetMoveStatus() == EPathFollowingStatus::Idle || StateElapsedTime > 10.f)
+			{
+				bReachedAmbushSpot = true;
+				bIsBentDownCamping = true;
+				AmbushCampElapsed = 0.f;
+				StopMovement();
+				Raptor->SetQuadrupedStance(true);
+				Raptor->SetCrouchStalking(true);
+				Raptor->SetBentDownCamp(true, LastKnownPlayerLocation);
+			}
+			return;
+		}
+
+		AmbushCampElapsed += DeltaTime;
+		StopMovement();
+		Raptor->SetBentDownCamp(true, LastKnownPlayerLocation);
+		FaceLocationSmooth(LastKnownPlayerLocation, DeltaTime, 6.f);
+
+		if (AmbushCampElapsed >= AmbushCampDuration)
+		{
+			Raptor->SetBentDownCamp(false, FVector::ZeroVector);
+			bIsBentDownCamping = false;
+			bPostSearchBendDownCamp = false;
+			Raptor->SetQuadrupedStance(false);
+			LeaveToDistantZonePatrol(LastKnownPlayerLocation, 2500.f);
+		}
+		return;
+	}
+
+	// Hard overall safety cap so standard StalkAmbush can never stall the game
 	if (StateElapsedTime >= 22.f)
 	{
 		TransitionToState(EPSRaptorState::Search);
@@ -1716,6 +2145,22 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 		return;
 	}
 
+	// Track LOS breaks during Chase (increment when bCurrentlySeesPlayer flips true -> false after >= 0.4s continuous sight)
+	if (bCurrentlySeesPlayer)
+	{
+		ChaseContinuousSightTime += DeltaTime;
+		bPrevChaseSawPlayer = true;
+	}
+	else if (bPrevChaseSawPlayer)
+	{
+		if (ChaseContinuousSightTime >= 0.4f)
+		{
+			++ChaseLostSightCount;
+		}
+		bPrevChaseSawPlayer = false;
+		ChaseContinuousSightTime = 0.f;
+	}
+
 	FPSPlayerStealthSnapshot Snapshot;
 	QueryPlayerStealth(Player, Snapshot);
 
@@ -1724,11 +2169,11 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 	{
 		if (Snapshot.bEnteredHideUnseen && !bSawPlayerEnterHide && !bCurrentlySeesPlayer)
 		{
-			// Player broke LOS and hid unseen -> rush to LastKnownPlayerLocation first, then run Search!
+			// Player broke LOS and hid unseen -> if > 2 LOS breaks or reached LastKnown, enter slow local Search!
 			LostSightTimer += DeltaTime;
 			ChaseRepathTimer -= DeltaTime;
 			const float DistToLastKnown = FVector::Dist2D(Raptor->GetActorLocation(), LastKnownPlayerLocation);
-			if (DistToLastKnown < 160.f || LostSightTimer >= ChaseUnreachableTimeout)
+			if (ChaseLostSightCount > 2 || DistToLastKnown < 160.f || LostSightTimer >= ChaseUnreachableTimeout)
 			{
 				TransitionToState(EPSRaptorState::Search);
 				return;
@@ -1802,7 +2247,7 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 		LostSightTimer += DeltaTime;
 
 		const float DistToLastKnown = FVector::Dist2D(Raptor->GetActorLocation(), LastKnownPlayerLocation);
-		if (DistToLastKnown < 160.f || LostSightTimer >= ChaseUnreachableTimeout)
+		if (ChaseLostSightCount > 2 || DistToLastKnown < 160.f || LostSightTimer >= ChaseUnreachableTimeout)
 		{
 			TransitionToState(EPSRaptorState::Search);
 			return;
@@ -1836,13 +2281,25 @@ void APSRaptorAIController::TickSearch(float DeltaTime)
 		return;
 	}
 
-	if (SearchSweepPoints.Num() == 0 || StateElapsedTime > 18.f)
+	// Slow local patrol investigation for 20.0-40.0 seconds -> Disappointed Head Shake -> 40% Bend-Down Camp / 60% Leave Zone
+	if (SearchSweepPoints.Num() == 0 || StateElapsedTime >= SearchDuration)
 	{
 		Raptor->SetTargetHeadScanYaw(0.f);
 		Raptor->SetTargetHeadTilt(0.f);
 		Raptor->SetQuadrupedStance(true);
 		Raptor->TriggerDisappointedHeadShake();
-		TransitionToState(EPSRaptorState::Patrol);
+
+		if (FMath::FRand() < 0.40f)
+		{
+			// 40%: Move to nearby vantage (600-1200 cm) & hold Bend-Down Camp for 20-40s, then leave to distant zone
+			bPendingPostSearchCamp = true;
+			TransitionToState(EPSRaptorState::StalkAmbush);
+		}
+		else
+		{
+			// 60%: Leave immediately to a distant patrol waypoint in a different zone/wing (Dist2D >= 2500 cm)
+			LeaveToDistantZonePatrol(LastKnownPlayerLocation, 2500.f);
+		}
 		return;
 	}
 
@@ -1874,9 +2331,14 @@ void APSRaptorAIController::TickSearch(float DeltaTime)
 
 			if (CurrentSearchPointIdx >= SearchSweepPoints.Num())
 			{
-				Raptor->TriggerDisappointedHeadShake();
-				TransitionToState(EPSRaptorState::Patrol);
-				return;
+				// Regenerate fresh local patrol points around LastKnownPlayerLocation until 20-40s elapses
+				TArray<FVector> MorePoints;
+				UPSEQSHelper::FindSearchPoints(GetWorld(), LastKnownPlayerLocation, FVector::ZeroVector, MorePoints, 4, SearchHidingSpotRadius);
+				if (MorePoints.Num() > 0)
+				{
+					SearchSweepPoints = MorePoints;
+				}
+				CurrentSearchPointIdx = 0;
 			}
 			MoveToLocationSafe(SearchSweepPoints[CurrentSearchPointIdx], 65.f);
 		}
@@ -2008,7 +2470,28 @@ void APSRaptorAIController::OnPlayerSpotted(
 		return;
 	}
 
-	// Instant full-speed Chase on sight at any distance up to 65 m (zero StalkAmbush / SuspiciousLockOn freeze).
+	if (CurrentState == EPSRaptorState::SuspiciousLockOn)
+	{
+		// TickSuspiciousLockOn handles the 10s darkness stillness test & 4-leg approach phase
+		return;
+	}
+
+	// Darkness Curious Behavior: spotting player from > 5m (500 cm) while in the dark (< DeepShadowIlluminationThreshold)
+	// enters 10.0s SuspiciousLockOn (Curious) stillness test instead of instant Chase.
+	if (Dist > LockOnMinDistance && Snapshot.IlluminationScore < DeepShadowIlluminationThreshold)
+	{
+		if (SuspiciousDismissCooldown > 0.f)
+		{
+			return;
+		}
+		bZone1GraceBroken = true;
+		LastKnownPlayerLocation = Player->GetActorLocation();
+		LastKnownPlayerVelocity = Player->GetVelocity();
+		TransitionToState(EPSRaptorState::SuspiciousLockOn);
+		return;
+	}
+
+	// Normal light OR Dist <= 500 cm: instant zero-freeze full-speed Chase!
 	bZone1GraceBroken = true;
 	bPendingBentDownCamp = false;
 	bSkipNextChaseTelegraph = true;
@@ -2502,6 +2985,12 @@ bool APSRaptorAIController::EvaluateSightDetection(
 		EffectiveRange = SightMaxRange * 0.85f; // 5525 cm in pitch-black shadow
 	}
 
+	// Corner peeking detection rule: a peeking player beyond 10 m (1000 cm) is NOT detected.
+	if (Snapshot.bIsPeeking)
+	{
+		EffectiveRange = FMath::Min(EffectiveRange, PeekingMaxDetectRange);
+	}
+
 	if (OutDistance > EffectiveRange)
 	{
 		return false;
@@ -2572,26 +3061,55 @@ void APSRaptorAIController::CheckNearbyFlares()
 		return;
 	}
 
+	const bool bInChase = (CurrentState == EPSRaptorState::Chase);
+	const bool bInRoamingState =
+		CurrentState == EPSRaptorState::Patrol ||
+		CurrentState == EPSRaptorState::Search ||
+		CurrentState == EPSRaptorState::Investigate;
+
+	if (!bInChase && !bInRoamingState)
+	{
+		return;
+	}
+
 	TArray<AActor*> Flares;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), APSFlareActor::StaticClass(), Flares);
 
 	const FVector MyLoc = Raptor->GetActorLocation();
+	const float DetectRange = bInChase ? LitFlareMidChaseDetectRange : LitFlarePatrolDetectRange;
+
 	for (AActor* Actor : Flares)
 	{
 		if (APSFlareActor* Flare = Cast<APSFlareActor>(Actor))
 		{
 			if (Flare->IsLit() &&
 			    !IgnoredFlares.Contains(TWeakObjectPtr<APSFlareActor>(Flare)) &&
-			    FVector::Dist(MyLoc, Flare->GetActorLocation()) <= FlareFlinchRange)
+			    FVector::Dist(MyLoc, Flare->GetActorLocation()) <= DetectRange)
 			{
-				BeginFlareDistraction(Flare);
+				if (bInChase)
+				{
+					// Mid-Chase Lit Flare Drop (50/50): 50% distract (10s, <300cm alert), 50% ignore & keep chasing!
+					if (FMath::FRand() < 0.50f)
+					{
+						BeginFlareDistraction(Flare, true);
+					}
+					else
+					{
+						IgnoredFlares.Add(TWeakObjectPtr<APSFlareActor>(Flare));
+					}
+				}
+				else
+				{
+					// Patrol/Search/Investigate Lit Thrown Flare within 900 cm -> 10.0s investigation (<300 cm alert)
+					BeginFlareDistraction(Flare, true);
+				}
 				return;
 			}
 		}
 	}
 }
 
-void APSRaptorAIController::BeginFlareDistraction(APSFlareActor* Flare)
+void APSRaptorAIController::BeginFlareDistraction(APSFlareActor* Flare, bool bIsLit)
 {
 	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
 	if (!Raptor || !Flare)
@@ -2599,28 +3117,28 @@ void APSRaptorAIController::BeginFlareDistraction(APSFlareActor* Flare)
 		return;
 	}
 
-	// Permanently ignore this flare's future presence and FlareActive noise so we never infinite-loop.
-	IgnoredFlares.Add(TWeakObjectPtr<APSFlareActor>(Flare));
-
 	const EPSRaptorState OldState = CurrentState;
 	bFlareInterruptedChase = (OldState == EPSRaptorState::Chase);
+	ActiveDistractionFlare = Flare;
 	ActiveFlareLocation = Flare->GetActorLocation();
-	FlarePostSearchCenter = (bFlareInterruptedChase && !LastKnownPlayerLocation.IsNearlyZero())
-		? LastKnownPlayerLocation
-		: ActiveFlareLocation;
-	FlarePostSearchRadius = 1000.f;
 
 	bIsFlareDistracted = true;
+	bFlareDistractionIsLit = bIsLit;
+	bReachedDistractionFlare = false;
 	FlareDistractionTimer = 0.f;
+	FlareDistractionDuration = bIsLit ? LitFlareInvestigateDuration : UnlitFlareInvestigateDuration;
+	FlareAlertRadius = bIsLit ? LitFlarePlayerAlertRange : UnlitFlarePlayerAlertRange;
+	FlareMoveTimeout = 0.f;
+	FlareCircleStepTimer = 3.5f;
 	bFlareDisappointedShakeTriggered = false;
 
-	StopMovement();
 	ChaseTelegraphTimer = 0.f;
 	bIsBentDownCamping = false;
 	bPendingBentDownCamp = false;
+	bPostSearchBendDownCamp = false;
+	bPendingPostSearchCamp = false;
 	ResetGlassBarrierState();
 
-	// Exit Chase/Sneak/Ambush posture cleanly so Roar + Disappointed Head Shake play in neutral upright stance
 	if (OldState != EPSRaptorState::Investigate)
 	{
 		CurrentState = EPSRaptorState::Investigate;
@@ -2628,10 +3146,61 @@ void APSRaptorAIController::BeginFlareDistraction(APSFlareActor* Flare)
 	}
 
 	Raptor->SetChaseTelegraphing(false);
-	Raptor->SetCrouchStalking(false);
-	Raptor->SetQuadrupedStance(false);
 	Raptor->SetBentDownCamp(false, FVector::ZeroVector);
-	Raptor->TriggerAmbientRoar(); // 1.85s Roar envelope
+	Raptor->SetQuadrupedStance(true);
+	if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+	{
+		MoveComp->MaxWalkSpeed = 340.f;
+	}
+
+	MoveToLocationSafe(ActiveFlareLocation, 140.f);
+}
+
+void APSRaptorAIController::BeginUnlitFlareDistraction(const FVector& DropLocation, APSFlareActor* UnlitFlare)
+{
+	APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn());
+	if (!Raptor)
+	{
+		return;
+	}
+
+	const EPSRaptorState OldState = CurrentState;
+	bFlareInterruptedChase = false;
+	ActiveDistractionFlare = UnlitFlare;
+	ActiveFlareLocation = UnlitFlare ? UnlitFlare->GetActorLocation() : DropLocation;
+
+	bIsFlareDistracted = true;
+	bFlareDistractionIsLit = false;
+	bReachedDistractionFlare = false;
+	FlareDistractionTimer = 0.f;
+	FlareDistractionDuration = UnlitFlareInvestigateDuration; // 5.0s
+	FlareAlertRadius = UnlitFlarePlayerAlertRange;            // 500 cm
+	FlareMoveTimeout = 0.f;
+	FlareCircleStepTimer = 2.5f;
+	bFlareDisappointedShakeTriggered = false;
+
+	ChaseTelegraphTimer = 0.f;
+	bIsBentDownCamping = false;
+	bPendingBentDownCamp = false;
+	bPostSearchBendDownCamp = false;
+	bPendingPostSearchCamp = false;
+	ResetGlassBarrierState();
+
+	if (OldState != EPSRaptorState::Investigate)
+	{
+		CurrentState = EPSRaptorState::Investigate;
+		Raptor->OnAIStateChanged(OldState, EPSRaptorState::Investigate);
+	}
+
+	Raptor->SetChaseTelegraphing(false);
+	Raptor->SetBentDownCamp(false, FVector::ZeroVector);
+	Raptor->SetQuadrupedStance(true);
+	if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+	{
+		MoveComp->MaxWalkSpeed = 340.f;
+	}
+
+	MoveToLocationSafe(ActiveFlareLocation, 140.f);
 }
 
 void APSRaptorAIController::TickFlareDistraction(float DeltaTime, APSRaptorCharacter* Raptor)
@@ -2639,31 +3208,110 @@ void APSRaptorAIController::TickFlareDistraction(float DeltaTime, APSRaptorChara
 	if (!Raptor)
 	{
 		bIsFlareDistracted = false;
+		ActiveDistractionFlare.Reset();
 		return;
 	}
 
-	StopMovement();
-	FaceLocationSmooth(ActiveFlareLocation, DeltaTime, 8.f);
+	// Proximity alert check: player can sneak past unless they get within < 300 cm (lit) or < 500 cm (unlit) -> instant Chase!
+	if (!TrackedPlayer.IsValid())
+	{
+		TrackedPlayer = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+	}
+	if (AActor* Player = TrackedPlayer.Get())
+	{
+		const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Player);
+		const bool bGhost = PlayerChar && PlayerChar->IsGhostModeInvisible();
+		if (!bGhost)
+		{
+			FPSPlayerStealthSnapshot Snapshot;
+			QueryPlayerStealth(Player, Snapshot);
+			const bool bHiddenUnseen = Snapshot.bIsHidden && Snapshot.bEnteredHideUnseen && !bSawPlayerEnterHide;
+			const float DistToPlayer = FVector::Dist(Raptor->GetActorLocation(), Player->GetActorLocation());
+			if (!bHiddenUnseen && DistToPlayer < FlareAlertRadius)
+			{
+				if (ActiveDistractionFlare.IsValid())
+				{
+					IgnoredFlares.Add(ActiveDistractionFlare);
+				}
+				bIsFlareDistracted = false;
+				ActiveDistractionFlare.Reset();
+				Raptor->SetTargetHeadScanYaw(0.f);
+				Raptor->SetTargetHeadTilt(0.f);
+				LastKnownPlayerLocation = Player->GetActorLocation();
+				LastKnownPlayerVelocity = Player->GetVelocity();
+				bSkipNextChaseTelegraph = true;
+				TransitionToState(EPSRaptorState::Chase);
+				return;
+			}
+		}
+	}
 
+	if (ActiveDistractionFlare.IsValid())
+	{
+		ActiveFlareLocation = ActiveDistractionFlare->GetActorLocation();
+	}
+
+	// Phase 1: Move to the flare
+	if (!bReachedDistractionFlare)
+	{
+		FlareMoveTimeout += DeltaTime;
+		const float Dist2D = FVector::Dist2D(Raptor->GetActorLocation(), ActiveFlareLocation);
+		if (Dist2D <= 185.f || GetMoveStatus() == EPathFollowingStatus::Idle || FlareMoveTimeout >= 6.0f)
+		{
+			bReachedDistractionFlare = true;
+			FlareDistractionTimer = 0.f;
+			StopMovement();
+			Raptor->SetQuadrupedStance(true);
+		}
+		return;
+	}
+
+	// Phase 2: Investigate around the flare for FlareDistractionDuration (10.0s lit / 5.0s unlit)
 	FlareDistractionTimer += DeltaTime;
+	FaceLocationSmooth(ActiveFlareLocation, DeltaTime, 6.f);
+	Raptor->SetTargetHeadScanYaw(FMath::Sin(FlareDistractionTimer * 2.1f) * 34.f);
+	Raptor->SetTargetHeadTilt(FMath::Sin(FlareDistractionTimer * 1.4f) * 20.f);
 
-	// After 1.85s Roar finishes (~1.95s), play 0.8s Disappointed Head Shake
-	if (!bFlareDisappointedShakeTriggered && FlareDistractionTimer >= 1.95f)
+	// Gently prowl to another angle around the flare midway through investigation
+	FlareCircleStepTimer -= DeltaTime;
+	if (FlareCircleStepTimer <= 0.f && (FlareDistractionDuration - FlareDistractionTimer) > 2.0f)
+	{
+		FlareCircleStepTimer = 3.8f;
+		if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+		{
+			FNavLocation AroundLoc;
+			if (NavSys->GetRandomReachablePointInRadius(ActiveFlareLocation, 220.f, AroundLoc))
+			{
+				if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
+				{
+					MoveComp->MaxWalkSpeed = 165.f;
+				}
+				MoveToLocationSafe(AroundLoc.Location, 55.f);
+			}
+		}
+	}
+
+	if (!bFlareDisappointedShakeTriggered && FlareDistractionTimer >= FMath::Max(0.5f, FlareDistractionDuration - 0.85f))
 	{
 		bFlareDisappointedShakeTriggered = true;
+		StopMovement();
 		Raptor->TriggerDisappointedHeadShake();
 	}
 
-	// Total ~3.25s distraction -> transition to Search in a 10 m (1000 cm) radius
-	// (around the flare, or around LastKnownPlayerLocation if interrupted mid-Chase)
-	if (FlareDistractionTimer >= 3.25f)
+	if (FlareDistractionTimer >= FlareDistractionDuration)
 	{
+		// Add flare to IgnoredFlares once finished so we never re-investigate the same flare
+		if (ActiveDistractionFlare.IsValid())
+		{
+			IgnoredFlares.Add(ActiveDistractionFlare);
+		}
 		bIsFlareDistracted = false;
+		ActiveDistractionFlare.Reset();
 		FlareDistractionTimer = 0.f;
 		bFlareDisappointedShakeTriggered = false;
-		LastKnownPlayerLocation = FlarePostSearchCenter;
-		bUseFlareSearchCenter = true;
-		TransitionToState(EPSRaptorState::Search);
+		Raptor->SetTargetHeadScanYaw(0.f);
+		Raptor->SetTargetHeadTilt(0.f);
+		TransitionToState(EPSRaptorState::Patrol);
 	}
 }
 

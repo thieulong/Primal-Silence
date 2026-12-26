@@ -70,6 +70,11 @@ FPSPlayerStealthSnapshot UPSVisibilityComponent::GetStealthSnapshot() const
 		Snapshot.MoveSpeed = OwnerChar->GetVelocity().Size2D();
 	}
 
+	if (const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwner()))
+	{
+		Snapshot.bIsPeeking = PlayerChar->IsPeeking();
+	}
+
 	return Snapshot;
 }
 

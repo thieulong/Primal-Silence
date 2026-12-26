@@ -36,10 +36,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Flare")
 	float GetRemainingBurnTime() const { return RemainingBurnTime; }
 
+	UFUNCTION(BlueprintPure, Category = "Flare")
+	float GetCurrentSmokeRadiusCm() const;
+
 	UFUNCTION(BlueprintCallable, Category = "Flare")
 	void TriggerNearbyRaptorFlinch();
 
 protected:
+	UFUNCTION()
+	void OnFlareHit(
+		UPrimitiveComponent* HitComp,
+		AActor* OtherActor,
+		UPrimitiveComponent* OtherComp,
+		FVector NormalImpulse,
+		const FHitResult& Hit);
+
 	void SetupFlameAndSmokeVisuals();
 	void SetLitVisualState(bool bLit);
 	void UpdateFlameAndSmokeVFX(float DeltaTime);
@@ -105,14 +116,16 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> BurnLoopAudioComp;
 
-	static constexpr int32 NumSmokePuffs = 6;
+	static constexpr int32 NumSmokePuffs = 14;
 	TArray<float> SmokePuffPhases;
 	TArray<FVector2D> SmokePuffDriftDirs;
+	TArray<float> SmokePuffRadialFracs;
 
 	float RemainingBurnTime = 60.0f;
 	float NoiseTimer = 0.0f;
 	float FlinchCheckTimer = 0.0f;
 	float FlickerPhase = 0.0f;
+	float LastDropHitTime = -10.0f;
 	bool bIsLit = true;
 	bool bLaunchedExplicitly = false;
 };

@@ -33,6 +33,7 @@ APSFlareActor::APSFlareActor()
 	CollisionSphere->SetCollisionResponseToAllChannels(ECR_Block);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	CollisionSphere->SetNotifyRigidBodyCollision(true);
 	RootComponent = CollisionSphere;
 
 	// SM_PS_Flare measured local bounds: Size=(1.96, 17.51, 1.96), Tip at Y=-8.84
@@ -115,6 +116,11 @@ void APSFlareActor::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (CollisionSphere)
+	{
+		CollisionSphere->OnComponentHit.AddDynamic(this, &APSFlareActor::OnFlareHit);
+	}
+
 	SetupFlameAndSmokeVisuals();
 
 	if (!bLaunchedExplicitly)
@@ -180,11 +186,12 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 		}
 	}
 
-	// Rising translucent smoke plume pool (world-up drifting puffs catching crimson glow)
+	// Dynamic expanding translucent smoke plume pool (200 cm -> 700 cm over 60s burn)
 	SmokePuffMeshes.Reserve(NumSmokePuffs);
 	SmokePuffMaterials.Reserve(NumSmokePuffs);
 	SmokePuffPhases.Reserve(NumSmokePuffs);
 	SmokePuffDriftDirs.Reserve(NumSmokePuffs);
+	SmokePuffRadialFracs.Reserve(NumSmokePuffs);
 
 	for (int32 i = 0; i < NumSmokePuffs; ++i)
 	{
@@ -212,9 +219,64 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 		SmokePuffMeshes.Add(PuffComp);
 		SmokePuffMaterials.Add(PuffMat);
 		SmokePuffPhases.Add(static_cast<float>(i) / static_cast<float>(NumSmokePuffs));
-		const float Angle = static_cast<float>(i) * 1.15f + FMath::FRandRange(-0.25f, 0.25f);
+		// Golden-angle spiral distribution for even radial smoke expansion
+		const float Angle = static_cast<float>(i) * 2.399963f + FMath::FRandRange(-0.18f, 0.18f);
 		SmokePuffDriftDirs.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)));
+		// Mix inner plume puffs (0.20..0.45) and outer expanding halo puffs (0.50..1.00)
+		const float RadialFrac = (i < 4)
+			? FMath::Lerp(0.12f, 0.38f, static_cast<float>(i) / 3.0f)
+			: FMath::Lerp(0.45f, 1.0f, static_cast<float>(i - 4) / static_cast<float>(FMath::Max(1, NumSmokePuffs - 5)));
+		SmokePuffRadialFracs.Add(RadialFrac);
 	}
+}
+
+float APSFlareActor::GetCurrentSmokeRadiusCm() const
+{
+	const float Elapsed = FMath::Clamp(BurnDuration - RemainingBurnTime, 0.0f, BurnDuration);
+	return 200.0f + FMath::Clamp(Elapsed / 10.0f, 0.0f, 5.0f) * 100.0f;
+}
+
+void APSFlareActor::OnFlareHit(
+	UPrimitiveComponent* HitComp,
+	AActor* OtherActor,
+	UPrimitiveComponent* OtherComp,
+	FVector NormalImpulse,
+	const FHitResult& Hit)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const float ImpulseMag = NormalImpulse.Size();
+	if (ImpulseMag < 18.0f)
+	{
+		return;
+	}
+
+	const float Now = World->GetTimeSeconds();
+	if ((Now - LastDropHitTime) < 0.35f)
+	{
+		return;
+	}
+	LastDropHitTime = Now;
+
+	const FVector ImpactLoc = Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() : FVector(Hit.ImpactPoint);
+	const float Volume = FMath::Clamp(0.70f + (ImpulseMag / 3000.0f) * 0.25f, 0.70f, 0.95f);
+	const float Pitch = FMath::FRandRange(0.94f, 1.06f);
+
+	UPSAudioHelper::PlayFlareDropSound(World, ImpactLoc, Volume, Pitch);
+
+	// Both lit and unlit thrown flares attract the Indoraptor on ground/wall impact
+	UAISense_Hearing::ReportNoiseEvent(
+		World,
+		ImpactLoc,
+		0.85f,
+		GetInstigator(),
+		1800.0f,
+		PSNoiseTags::FlareDrop
+	);
 }
 
 void APSFlareActor::SetLitVisualState(bool bLit)
@@ -306,7 +368,8 @@ void APSFlareActor::LaunchFlare(const FVector& Impulse, APawn* InInstigator, flo
 
 void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 {
-	const float Fade = FMath::Clamp(RemainingBurnTime / 5.0f, 0.0f, 1.0f);
+	// Keep crimson-red flare illumination active for the full 60s, fading only in the last 3s
+	const float Fade = FMath::Clamp(RemainingBurnTime / 3.0f, 0.0f, 1.0f);
 	const float Sputter = 1.0f
 		+ 0.22f * FMath::Sin(FlickerPhase)
 		+ 0.14f * FMath::Sin(FlickerPhase * 2.37f)
@@ -342,7 +405,15 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		TipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 14.0f * Sputter * Fade);
 	}
 
-	// Animate rising world-up smoke plume from the flare tip
+	// Dynamic expanding atmospheric smoke zone:
+	// Starts at 200 cm (2.0 m) radius at Elapsed=0s, expands +100 cm every 10s up to 700 cm at 50-60s,
+	// while smoothly thinning opacity (0.42 -> 0.10) so it spreads realistically without blinding the screen.
+	const float Elapsed = FMath::Clamp(BurnDuration - RemainingBurnTime, 0.0f, BurnDuration);
+	const float ExpansionAlpha = FMath::Clamp(Elapsed / 50.0f, 0.0f, 1.0f);
+	const float SmokeRadiusCm = GetCurrentSmokeRadiusCm();
+	const float BaseOpacity = FMath::Lerp(0.42f, 0.10f, ExpansionAlpha);
+	const float MaxRiseZ = FMath::Lerp(90.0f, 185.0f, ExpansionAlpha);
+
 	const FVector TipWorldLoc = FlareTipAnchor ? FlareTipAnchor->GetComponentLocation() : GetActorLocation();
 	for (int32 i = 0; i < SmokePuffMeshes.Num(); ++i)
 	{
@@ -352,32 +423,41 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 			continue;
 		}
 
-		SmokePuffPhases[i] = FMath::Fmod(SmokePuffPhases[i] + DeltaTime * 0.62f, 1.0f);
+		// Slower drift as the cloud widens so it feels heavy and atmospheric
+		const float PhaseRate = FMath::Lerp(0.55f, 0.28f, ExpansionAlpha);
+		SmokePuffPhases[i] = FMath::Fmod(SmokePuffPhases[i] + DeltaTime * PhaseRate, 1.0f);
 		const float T = SmokePuffPhases[i];
 
 		const FVector2D Drift = SmokePuffDriftDirs[i];
-		const float RiseZ = T * 82.0f;
-		const float Swirl = FMath::Sin(T * 5.0f + static_cast<float>(i) * 1.7f) * 6.5f * T;
+		const float RadialFrac = SmokePuffRadialFracs.IsValidIndex(i) ? SmokePuffRadialFracs[i] : 0.65f;
+		const float SpreadDist = SmokeRadiusCm * RadialFrac * FMath::Pow(T, 0.65f);
+		const float RiseZ = T * MaxRiseZ * FMath::Lerp(0.65f, 1.0f, 1.0f - RadialFrac * 0.4f);
+		const float Swirl = FMath::Sin(T * 4.2f + static_cast<float>(i) * 1.7f) * (10.0f + 16.0f * ExpansionAlpha) * T;
+
 		const FVector PuffLoc = TipWorldLoc + FVector(
-			Drift.X * (16.0f * T) + Swirl,
-			Drift.Y * (16.0f * T) - Swirl * 0.6f,
-			3.0f + RiseZ);
+			Drift.X * SpreadDist + Swirl,
+			Drift.Y * SpreadDist - Swirl * 0.6f,
+			6.0f + RiseZ);
 		Puff->SetWorldLocation(PuffLoc);
 
-		const float ScaleCm = FMath::Lerp(0.045f, 0.24f, FMath::Pow(T, 0.75f));
-		Puff->SetWorldScale3D(FVector(ScaleCm, ScaleCm, ScaleCm * 1.15f));
+		// Sphere BasicShape has 100 cm diameter (radius 50 cm) at scale 1.0
+		const float MinScale = FMath::Lerp(0.12f, 0.38f, ExpansionAlpha);
+		const float MaxScale = FMath::Lerp(0.55f, 1.65f, ExpansionAlpha);
+		const float ScaleVal = FMath::Lerp(MinScale, MaxScale, FMath::Pow(T, 0.7f));
+		Puff->SetWorldScale3D(FVector(ScaleVal, ScaleVal, ScaleVal * 0.72f));
 
 		if (UMaterialInstanceDynamic* PuffMat = SmokePuffMaterials[i])
 		{
-			// Fade in quickly near tip, dissolve smoothly as it rises
-			const float EnvAlpha = (T < 0.18f) ? (T / 0.18f) : FMath::Pow(1.0f - (T - 0.18f) / 0.82f, 1.35f);
-			PuffMat->SetScalarParameterValue(TEXT("Opacity"), 0.36f * EnvAlpha * Fade);
+			// Fade in smoothly near tip, dissolve gently as it expands outward
+			const float EnvAlpha = (T < 0.20f) ? (T / 0.20f) : FMath::Pow(1.0f - (T - 0.20f) / 0.80f, 1.25f);
+			PuffMat->SetScalarParameterValue(TEXT("Opacity"), BaseOpacity * EnvAlpha * Fade);
 
-			// Catch hot crimson flare light near base, cool to smoky dark crimson higher up
+			// Catch hot crimson flare light near center, cool to smoky dark crimson at outer rim
+			const float ColorT = FMath::Clamp(T * 0.85f + RadialFrac * 0.35f, 0.0f, 1.0f);
 			const FLinearColor SmokeTint = FLinearColor::LerpUsingHSV(
-				FLinearColor(0.85f, 0.13f, 0.07f, 1.0f),
-				FLinearColor(0.16f, 0.06f, 0.06f, 1.0f),
-				FMath::Clamp(T * 1.25f, 0.0f, 1.0f));
+				FLinearColor(0.88f, 0.14f, 0.08f, 1.0f),
+				FLinearColor(0.18f, 0.06f, 0.07f, 1.0f),
+				ColorT);
 			PuffMat->SetVectorParameterValue(TEXT("SmokeColor"), SmokeTint);
 		}
 	}

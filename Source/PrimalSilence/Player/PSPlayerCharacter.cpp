@@ -8,6 +8,7 @@
 #include "Interactables/PSBrokenGlassTrap.h"
 #include "Interactables/PSHidingSpot.h"
 #include "Interactables/PSInteractableInterface.h"
+#include "Interactables/PSAccessCardPickup.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
@@ -54,7 +55,7 @@ APSPlayerCharacter::APSPlayerCharacter()
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
 	FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, StandingCameraHeight));
-	FirstPersonCamera->bUsePawnControlRotation = true;
+	FirstPersonCamera->bUsePawnControlRotation = false;
 
 	VisibilityComponent = CreateDefaultSubobject<UPSVisibilityComponent>(TEXT("VisibilityComponent"));
 
@@ -143,6 +144,18 @@ APSPlayerCharacter::APSPlayerCharacter()
 	HeldFlareLight->SetCastShadows(false);
 	HeldFlareLight->SetVisibility(false);
 
+	// Slot 3 Access Card viewmodel pivot (right-hand presentation)
+	HeldAccessCardPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeldAccessCardPivot"));
+	HeldAccessCardPivot->SetupAttachment(FirstPersonCamera);
+	HeldAccessCardPivot->SetRelativeLocation(FVector(30.0f, 13.0f, -12.0f));
+	HeldAccessCardPivot->SetRelativeRotation(FRotator(14.0f, -18.0f, 8.0f));
+
+	HeldAccessCardMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldAccessCardMesh"));
+	HeldAccessCardMesh->SetupAttachment(HeldAccessCardPivot);
+	HeldAccessCardMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldAccessCardMesh->SetCastShadow(false);
+	HeldAccessCardMesh->SetVisibility(false);
+
 	StimuliSource = CreateDefaultSubobject<UAIPerceptionStimuliSourceComponent>(TEXT("StimuliSource"));
 	StimuliSource->bAutoRegister = true;
 	StimuliSource->RegisterForSense(UAISense_Sight::StaticClass());
@@ -159,7 +172,7 @@ APSPlayerCharacter::APSPlayerCharacter()
 		MoveComp->AirControl = 0.25f;
 	}
 
-	bUseControllerRotationYaw = true;
+	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
 }
@@ -168,10 +181,16 @@ void APSPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	BodyYaw = FRotator::NormalizeAxis(GetActorRotation().Yaw);
+	HeadYawOffset = 0.0f;
+	HeadPitch = 0.0f;
+	SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
+
 	CurrentStamina = MaxStamina;
 	CurrentCameraEyeZ = StandingCameraHeight;
 
 	SetupHeldFlareVFX();
+	SetupAccessCardVisual();
 	UpdateHeldFlareVisibility();
 
 	if (FirstPersonCamera)
@@ -318,6 +337,15 @@ void APSPlayerCharacter::BuildInputMappings()
 	EquipTabletAction = NewObject<UInputAction>(this, TEXT("IA_PSEquipTablet"));
 	EquipTabletAction->ValueType = EInputActionValueType::Boolean;
 
+	EquipAccessCardAction = NewObject<UInputAction>(this, TEXT("IA_PSEquipAccessCard"));
+	EquipAccessCardAction->ValueType = EInputActionValueType::Boolean;
+
+	PeekLeftAction = NewObject<UInputAction>(this, TEXT("IA_PSPeekLeft"));
+	PeekLeftAction->ValueType = EInputActionValueType::Boolean;
+
+	PeekRightAction = NewObject<UInputAction>(this, TEXT("IA_PSPeekRight"));
+	PeekRightAction->ValueType = EInputActionValueType::Boolean;
+
 	IgniteFlareAction = NewObject<UInputAction>(this, TEXT("IA_PSIgniteFlare"));
 	IgniteFlareAction->ValueType = EInputActionValueType::Boolean;
 
@@ -360,19 +388,24 @@ void APSPlayerCharacter::BuildInputMappings()
 	PlayerMappingContext->MapKey(CrouchAction, EKeys::C);
 	PlayerMappingContext->MapKey(JumpAction, EKeys::SpaceBar);
 
-	// Interact (binary tap interactables)
-	PlayerMappingContext->MapKey(InteractAction, EKeys::E);
+	// Corner Peeking (Hold Q = Left, Hold E = Right)
+	PlayerMappingContext->MapKey(PeekLeftAction, EKeys::Q);
+	PlayerMappingContext->MapKey(PeekRightAction, EKeys::E);
 
-	// Clean 2-Item Loadout & Flare Controls:
-	// [1] Equip/holster Flare | [2] Equip/toggle Sci-Fi Signal Tablet
-	// [I] Ignite held unlit Flare | [LMB] Drag shutter OR Tap Flare on wall
-	// [T] Throw held Flare (lit or unlit) | [Q] Pick up nearby dropped Flare
+	// Interact (binary tap interactables — remapped to I)
+	PlayerMappingContext->MapKey(InteractAction, EKeys::I);
+
+	// Clean 3-Slot Loadout & Flare Controls:
+	// [1] Equip/holster Flare | [2] Equip/toggle Sci-Fi Signal Tablet | [3] Equip/holster Access Card
+	// [F] Ignite held unlit Flare | [LMB] Drag shutter OR Tap Flare on any surface
+	// [T] Throw held Flare (lit or unlit) | [G] Pick up nearby dropped Flare or Access Card
 	PlayerMappingContext->MapKey(EquipFlareAction, EKeys::One);
 	PlayerMappingContext->MapKey(EquipTabletAction, EKeys::Two);
-	PlayerMappingContext->MapKey(IgniteFlareAction, EKeys::I);
+	PlayerMappingContext->MapKey(EquipAccessCardAction, EKeys::Three);
+	PlayerMappingContext->MapKey(IgniteFlareAction, EKeys::F);
 	PlayerMappingContext->MapKey(PrimaryAction, EKeys::LeftMouseButton);
 	PlayerMappingContext->MapKey(ThrowFlareAction, EKeys::T);
-	PlayerMappingContext->MapKey(PickupFlareAction, EKeys::Q);
+	PlayerMappingContext->MapKey(PickupFlareAction, EKeys::G);
 }
 
 void APSPlayerCharacter::RegisterInputMappingContext()
@@ -418,7 +451,16 @@ void APSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		EnhancedInput->BindAction(EquipFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleEquipFlare);
 		EnhancedInput->BindAction(EquipTabletAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleEquipTablet);
+		EnhancedInput->BindAction(EquipAccessCardAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleEquipAccessCard);
 		EnhancedInput->BindAction(IgniteFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleIgniteFlare);
+
+		EnhancedInput->BindAction(PeekLeftAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePeekLeftStart);
+		EnhancedInput->BindAction(PeekLeftAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandlePeekLeftStop);
+		EnhancedInput->BindAction(PeekLeftAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandlePeekLeftStop);
+
+		EnhancedInput->BindAction(PeekRightAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePeekRightStart);
+		EnhancedInput->BindAction(PeekRightAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandlePeekRightStop);
+		EnhancedInput->BindAction(PeekRightAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandlePeekRightStop);
 
 		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePrimaryActionStart);
 		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleInteractRelease);
@@ -437,11 +479,92 @@ void APSPlayerCharacter::Tick(float DeltaTime)
 	UpdateFootstepNoise(DeltaTime);
 	UpdateFlareState(DeltaTime);
 	UpdateFlareTapState(DeltaTime);
+	UpdateHudNotice(DeltaTime);
 	UpdateInteractFocus();
 	UpdateDroppedFlareFocus();
 	UpdateCameraFeedback(DeltaTime);
 	UpdateHeartbeatAudio(DeltaTime);
 	PruneOldNoisePings();
+}
+
+void APSPlayerCharacter::SetupAccessCardVisual()
+{
+	if (!HeldAccessCardMesh || bAccessCardMeshLoaded)
+	{
+		return;
+	}
+
+	UStaticMesh* CardMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Assets/Tools/AccessCard/SM_PS_AccessCard.SM_PS_AccessCard"));
+	if (CardMesh)
+	{
+		HeldAccessCardMesh->SetStaticMesh(CardMesh);
+		HeldAccessCardMesh->SetRelativeLocation(FVector::ZeroVector);
+		HeldAccessCardMesh->SetRelativeRotation(FRotator(72.0f, -15.0f, 10.0f));
+		HeldAccessCardMesh->SetRelativeScale3D(FVector(0.55f, 0.55f, 0.55f));
+		bAccessCardMeshLoaded = true;
+	}
+	else if (UStaticMesh* FallbackCube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		HeldAccessCardMesh->SetStaticMesh(FallbackCube);
+		HeldAccessCardMesh->SetRelativeLocation(FVector::ZeroVector);
+		HeldAccessCardMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
+		HeldAccessCardMesh->SetRelativeScale3D(FVector(0.004f, 0.085f, 0.054f));
+	}
+}
+
+void APSPlayerCharacter::GrantAccessCard()
+{
+	bHasAccessCard = true;
+	SetupAccessCardVisual();
+	SetAccessCardEquipped(true);
+}
+
+void APSPlayerCharacter::SetAccessCardEquipped(bool bEquip)
+{
+	if (bEquip)
+	{
+		if (!bHasAccessCard)
+		{
+			return;
+		}
+		if (bIsFlareEquipped)
+		{
+			SetFlareEquipped(false);
+		}
+		if (SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
+		{
+			SignalTrackerComponent->SetTrackerRaised(false);
+		}
+		SetupAccessCardVisual();
+		bIsAccessCardEquipped = true;
+	}
+	else
+	{
+		bIsAccessCardEquipped = false;
+	}
+
+	if (HeldAccessCardMesh)
+	{
+		HeldAccessCardMesh->SetVisibility(bIsAccessCardEquipped && bHasAccessCard);
+	}
+}
+
+void APSPlayerCharacter::ShowHudNotice(const FString& Message, float Duration)
+{
+	HudNoticeText = Message;
+	HudNoticeTimeRemaining = FMath::Max(0.25f, Duration);
+}
+
+void APSPlayerCharacter::UpdateHudNotice(float DeltaTime)
+{
+	if (HudNoticeTimeRemaining > 0.0f)
+	{
+		HudNoticeTimeRemaining = FMath::Max(0.0f, HudNoticeTimeRemaining - DeltaTime);
+		if (HudNoticeTimeRemaining <= 0.0f)
+		{
+			HudNoticeText.Empty();
+		}
+	}
 }
 
 void APSPlayerCharacter::SetFlareEquipped(bool bEquip)
@@ -455,6 +578,10 @@ void APSPlayerCharacter::SetFlareEquipped(bool bEquip)
 		if (SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
 		{
 			SignalTrackerComponent->SetTrackerRaised(false);
+		}
+		if (bIsAccessCardEquipped)
+		{
+			SetAccessCardEquipped(false);
 		}
 		bIsFlareEquipped = true;
 	}
@@ -509,14 +636,15 @@ void APSPlayerCharacter::UpdateHeldFlareVisibility()
 void APSPlayerCharacter::HandleMove(const FInputActionValue& Value)
 {
 	const FVector2D MoveAxis = Value.Get<FVector2D>();
-	if (!Controller || MoveAxis.IsNearlyZero())
+	if (MoveAxis.IsNearlyZero())
 	{
 		return;
 	}
 
-	const FRotator YawRot(0.0f, Controller->GetControlRotation().Yaw, 0.0f);
-	const FVector ForwardDir = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
-	const FVector RightDir = FRotationMatrix(YawRot).GetUnitAxis(EAxis::Y);
+	// Body-anchored movement: W always moves strictly along BodyYaw forward, never where the head is glancing
+	const FRotator BodyRot(0.0f, BodyYaw, 0.0f);
+	const FVector ForwardDir = FRotationMatrix(BodyRot).GetUnitAxis(EAxis::X);
+	const FVector RightDir = FRotationMatrix(BodyRot).GetUnitAxis(EAxis::Y);
 
 	AddMovementInput(ForwardDir, MoveAxis.Y);
 	AddMovementInput(RightDir, MoveAxis.X);
@@ -549,8 +677,44 @@ void APSPlayerCharacter::HandleLook(const FInputActionValue& Value)
 		}
 	}
 
-	AddControllerYawInput(LookAxis.X * MouseLookSensitivity);
-	AddControllerPitchInput(-LookAxis.Y * MouseLookSensitivity);
+	// Realistic neck-clamped freelook (+-80 deg); overflow smoothly rotates BodyYaw
+	HeadYawOffset += LookAxis.X * MouseLookSensitivity;
+	if (HeadYawOffset > 80.0f)
+	{
+		const float Overflow = HeadYawOffset - 80.0f;
+		HeadYawOffset = 80.0f;
+		BodyYaw = FRotator::NormalizeAxis(BodyYaw + Overflow);
+		SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
+	}
+	else if (HeadYawOffset < -80.0f)
+	{
+		const float Overflow = HeadYawOffset + 80.0f;
+		HeadYawOffset = -80.0f;
+		BodyYaw = FRotator::NormalizeAxis(BodyYaw + Overflow);
+		SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
+	}
+
+	HeadPitch = FMath::Clamp(HeadPitch + LookAxis.Y * MouseLookSensitivity, -75.0f, 75.0f);
+}
+
+void APSPlayerCharacter::HandlePeekLeftStart()
+{
+	bHoldingPeekLeft = true;
+}
+
+void APSPlayerCharacter::HandlePeekLeftStop()
+{
+	bHoldingPeekLeft = false;
+}
+
+void APSPlayerCharacter::HandlePeekRightStart()
+{
+	bHoldingPeekRight = true;
+}
+
+void APSPlayerCharacter::HandlePeekRightStop()
+{
+	bHoldingPeekRight = false;
 }
 
 void APSPlayerCharacter::HandleSprintStart()
@@ -674,11 +838,28 @@ void APSPlayerCharacter::HandleEquipTablet()
 	}
 
 	const bool bWillRaise = !SignalTrackerComponent->IsTrackerRaised();
-	if (bWillRaise && bIsFlareEquipped)
+	if (bWillRaise)
 	{
-		SetFlareEquipped(false);
+		if (bIsFlareEquipped)
+		{
+			SetFlareEquipped(false);
+		}
+		if (bIsAccessCardEquipped)
+		{
+			SetAccessCardEquipped(false);
+		}
 	}
 	SignalTrackerComponent->SetTrackerRaised(bWillRaise);
+}
+
+void APSPlayerCharacter::HandleEquipAccessCard()
+{
+	if (bCaptureJumpScareActive || !bHasAccessCard)
+	{
+		return;
+	}
+
+	SetAccessCardEquipped(!bIsAccessCardEquipped);
 }
 
 void APSPlayerCharacter::HandleIgniteFlare()
@@ -688,7 +869,7 @@ void APSPlayerCharacter::HandleIgniteFlare()
 		return;
 	}
 
-	// [I] ignites currently held unlit Flare
+	// [F] ignites currently held unlit Flare
 	if (!bIsFlareEquipped || FlareCount <= 0 || bIsIgnitingFlare || bIsHoldingLitFlare)
 	{
 		return;
@@ -782,6 +963,19 @@ void APSPlayerCharacter::HandlePickupFlare()
 	}
 
 	UpdateDroppedFlareFocus();
+
+	// Priority 1: Pick up nearby Access Card
+	if (APSAccessCardPickup* TargetCard = FocusedAccessCard.Get())
+	{
+		if (!TargetCard->IsPickedUp())
+		{
+			TargetCard->OnPickedUp(this);
+			FocusedAccessCard.Reset();
+			return;
+		}
+	}
+
+	// Priority 2: Pick up nearby dropped Flare (lit or unlit)
 	APSFlareActor* TargetFlare = FocusedDroppedFlare.Get();
 	if (!TargetFlare || !TargetFlare->CanBePickedUp())
 	{
@@ -808,6 +1002,10 @@ void APSPlayerCharacter::HandlePickupFlare()
 	if (SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
 	{
 		SignalTrackerComponent->SetTrackerRaised(false);
+	}
+	if (bIsAccessCardEquipped)
+	{
+		SetAccessCardEquipped(false);
 	}
 
 	bIsFlareEquipped = true;
@@ -852,19 +1050,62 @@ void APSPlayerCharacter::HandleTapSurface()
 		return;
 	}
 
+	// Classify tapped surface:
+	// 1 = Ground (ImpactNormal.Z > 0.65), 0 = Metal/Architectural, 2 = Object/Prop
+	uint8 SurfaceType = 2;
+	if (Hit.ImpactNormal.Z > 0.65f)
+	{
+		SurfaceType = 1;
+	}
+	else
+	{
+		FString CombinedNames;
+		if (const AActor* HitActor = Hit.GetActor())
+		{
+			CombinedNames += HitActor->GetName();
+			CombinedNames += TEXT(" ");
+		}
+		if (const UPrimitiveComponent* HitComp = Hit.GetComponent())
+		{
+			CombinedNames += HitComp->GetName();
+			CombinedNames += TEXT(" ");
+			if (const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(HitComp))
+			{
+				if (const UStaticMesh* SM = SMC->GetStaticMesh())
+				{
+					CombinedNames += SM->GetName();
+				}
+			}
+		}
+
+		static const TCHAR* MetalKeywords[] = {
+			TEXT("Wall"), TEXT("Door"), TEXT("Metal"), TEXT("Pipe"),
+			TEXT("Frame"), TEXT("Truss"), TEXT("Bulkhead"), TEXT("Hall"),
+			TEXT("Bridge"), TEXT("Ceiling"), TEXT("Pillar")
+		};
+		for (const TCHAR* Keyword : MetalKeywords)
+		{
+			if (CombinedNames.Contains(Keyword, ESearchCase::IgnoreCase))
+			{
+				SurfaceType = 0;
+				break;
+			}
+		}
+	}
+
 	// Escalate tap-chain count (resets to 0 after 4.5s without tapping)
 	++TapChainCount;
 	TapChainResetTimer = TapChainResetDuration;
 
-	// Dynamic noise radius: 10m, 12m, 14m, ... capped at 26m (2600 cm)
-	const float NoiseRadius = FMath::Min(2600.0f, 1000.0f + static_cast<float>(TapChainCount - 1) * 200.0f);
-	// Dynamic loudness: 0.45, 0.60, 0.75, 0.90, 1.00
-	const float Loudness = FMath::Clamp(0.45f + static_cast<float>(TapChainCount - 1) * 0.15f, 0.45f, 1.0f);
+	// Escalating AI hearing spread: 10m -> 14m -> 18m -> 22m -> 26m (capped 2600 cm)
+	const float NoiseRadius = FMath::Min(2600.0f, 1000.0f + static_cast<float>(TapChainCount - 1) * 400.0f);
+	// Escalating loudness: 0.55 -> 0.66 -> 0.77 -> 0.88 -> 1.00
+	const float Loudness = FMath::Clamp(0.55f + static_cast<float>(TapChainCount - 1) * 0.11f, 0.55f, 1.0f);
 
-	// Crisp tap clang sound
-	const float TapVolume = FMath::Clamp(0.65f + static_cast<float>(TapChainCount - 1) * 0.08f, 0.65f, 1.0f);
-	const float TapPitch = FMath::FRandRange(1.22f, 1.34f);
-	UPSAudioHelper::PlaySurfaceTapClang(World, Hit.ImpactPoint, TapVolume, TapPitch);
+	// Escalating audio volume: 0.75 -> 0.90 -> 1.05 -> 1.20 -> 1.35
+	const float TapVolume = FMath::Min(1.35f, 0.75f + static_cast<float>(TapChainCount - 1) * 0.15f);
+	const float TapPitch = FMath::FRandRange(0.95f, 1.06f);
+	UPSAudioHelper::PlayFlareTapSurfaceSound(World, Hit.ImpactPoint, SurfaceType, TapVolume, TapPitch);
 
 	// Trigger crisp flare tap-swing animation + subtle micro camera bump
 	FlareTapSwingTimeRemaining = FlareTapSwingDuration;
@@ -1417,6 +1658,7 @@ void APSPlayerCharacter::UpdateInteractFocus()
 void APSPlayerCharacter::UpdateDroppedFlareFocus()
 {
 	FocusedDroppedFlare.Reset();
+	FocusedAccessCard.Reset();
 
 	UWorld* World = GetWorld();
 	if (!World || !FirstPersonCamera)
@@ -1428,6 +1670,41 @@ void APSPlayerCharacter::UpdateDroppedFlareFocus()
 	const FVector CamFwd = FirstPersonCamera->GetForwardVector();
 	const float MaxRangeSq = FlarePickupRange * FlarePickupRange;
 
+	// 1. Scan for nearby Access Card pickup within 220 cm & loose view cone
+	APSAccessCardPickup* BestCard = nullptr;
+	float BestCardScore = -1.0f;
+	for (TActorIterator<APSAccessCardPickup> It(World); It; ++It)
+	{
+		APSAccessCardPickup* Card = *It;
+		if (!Card || Card->IsPickedUp())
+		{
+			continue;
+		}
+
+		const FVector ToCard = Card->GetActorLocation() - CamLoc;
+		const float DistSq = ToCard.SizeSquared();
+		if (DistSq > MaxRangeSq || DistSq < 1.0f)
+		{
+			continue;
+		}
+
+		const float Dist = FMath::Sqrt(DistSq);
+		const float Dot = FVector::DotProduct(CamFwd, ToCard / Dist);
+		if (Dot < 0.55f)
+		{
+			continue;
+		}
+
+		const float Score = Dot - (Dist / FlarePickupRange) * 0.35f;
+		if (Score > BestCardScore)
+		{
+			BestCardScore = Score;
+			BestCard = Card;
+		}
+	}
+	FocusedAccessCard = BestCard;
+
+	// 2. Scan for nearby dropped Flare (lit or unlit) within 220 cm & loose view cone
 	APSFlareActor* BestFlare = nullptr;
 	float BestScore = -1.0f;
 
@@ -1471,15 +1748,27 @@ void APSPlayerCharacter::UpdateDroppedFlareFocus()
 	FocusedDroppedFlare = BestFlare;
 }
 
-FText APSPlayerCharacter::GetDroppedFlarePrompt() const
+FText APSPlayerCharacter::GetPickupPrompt() const
 {
+	if (const APSAccessCardPickup* Card = FocusedAccessCard.Get())
+	{
+		if (!Card->IsPickedUp())
+		{
+			return FText::FromString(TEXT("[G] Pick Up Access Card"));
+		}
+	}
 	if (const APSFlareActor* Flare = FocusedDroppedFlare.Get())
 	{
 		return Flare->IsLit()
-			? FText::FromString(TEXT("[Q] Pick Up Lit Flare"))
-			: FText::FromString(TEXT("[Q] Pick Up Flare"));
+			? FText::FromString(TEXT("[G] Pick Up Lit Flare"))
+			: FText::FromString(TEXT("[G] Pick Up Flare"));
 	}
 	return FText::GetEmpty();
+}
+
+FText APSPlayerCharacter::GetDroppedFlarePrompt() const
+{
+	return GetPickupPrompt();
 }
 
 void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
@@ -1487,6 +1776,44 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 	// Smooth eye height interpolation for crouch
 	const float TargetEyeZ = bIsCrouched ? CrouchedCameraHeight : StandingCameraHeight;
 	CurrentCameraEyeZ = FMath::FInterpTo(CurrentCameraEyeZ, TargetEyeZ, DeltaTime, 12.0f);
+
+	// Corner Peeking (Hold Q = Left -1, Hold E = Right +1) with sphere-sweep anti-clip
+	const float TargetPeek = bCaptureJumpScareActive
+		? 0.0f
+		: ((bHoldingPeekRight ? 1.0f : 0.0f) - (bHoldingPeekLeft ? 1.0f : 0.0f));
+	CurrentPeekAlpha = FMath::FInterpTo(CurrentPeekAlpha, TargetPeek, DeltaTime, 10.0f);
+
+	const float DesiredLateralOffset = CurrentPeekAlpha * 42.0f;
+	float EffectiveLateralOffset = DesiredLateralOffset;
+	float EffectivePeekAlpha = CurrentPeekAlpha;
+
+	if (FMath::Abs(DesiredLateralOffset) > 0.25f)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const FVector EyeCenterWorld = GetActorLocation() + FVector(0.0f, 0.0f, CurrentCameraEyeZ);
+			const FVector BodyRight = GetActorRightVector();
+			const FVector TraceEnd = EyeCenterWorld + BodyRight * DesiredLateralOffset;
+
+			FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(PSPeekAntiClip), false, this);
+			FHitResult SweepHit;
+			if (World->SweepSingleByChannel(
+				SweepHit,
+				EyeCenterWorld,
+				TraceEnd,
+				FQuat::Identity,
+				ECC_Visibility,
+				FCollisionShape::MakeSphere(18.0f),
+				SweepParams))
+			{
+				const float SafeFrac = FMath::Clamp(SweepHit.Time - 0.04f, 0.0f, 1.0f);
+				EffectiveLateralOffset = DesiredLateralOffset * SafeFrac;
+				EffectivePeekAlpha = CurrentPeekAlpha * SafeFrac;
+			}
+		}
+	}
+
+	CurrentPeekRoll = EffectivePeekAlpha * 12.0f;
 
 	// Gentle walk/sprint head-bob (zero when crouched or still)
 	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
@@ -1511,7 +1838,7 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 
 	// Procedural decaying camera shake (offset + roll)
 	FVector ShakeOffset = FVector::ZeroVector;
-	float TargetShakeRoll = 0.0f;
+	CurrentShakeRoll = 0.0f;
 	if (CameraShakeTimeRemaining > 0.0f && CameraShakeDuration > KINDA_SMALL_NUMBER)
 	{
 		CameraShakeTimeRemaining = FMath::Max(0.0f, CameraShakeTimeRemaining - DeltaTime);
@@ -1521,36 +1848,31 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 
 		ShakeOffset.Y = FMath::Sin(TimeVal * 1.13f) * CameraShakeIntensity * 4.5f * Decay;
 		ShakeOffset.Z = FMath::Cos(TimeVal * 1.47f) * CameraShakeIntensity * 4.5f * Decay;
-		TargetShakeRoll = FMath::Sin(TimeVal * 0.89f) * CameraShakeIntensity * 3.2f * Decay;
+		CurrentShakeRoll = FMath::Sin(TimeVal * 0.89f) * CameraShakeIntensity * 3.2f * Decay;
 	}
 
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	if (bCaptureJumpScareActive)
 	{
-		if (bCaptureJumpScareActive)
+		CaptureJumpScareTimer -= DeltaTime;
+		if (CaptureTargetActor.IsValid() && FirstPersonCamera)
 		{
-			CaptureJumpScareTimer -= DeltaTime;
-			if (CaptureTargetActor.IsValid() && FirstPersonCamera)
-			{
-				const FVector TargetLoc = CaptureTargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
-				const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
-				FRotator CtrlRot = PC->GetControlRotation();
-				CtrlRot.Roll -= LastAppliedShakeRoll;
-				CtrlRot = FMath::RInterpTo(CtrlRot, FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f), DeltaTime, 24.0f);
-				CtrlRot.Roll += TargetShakeRoll;
-				PC->SetControlRotation(CtrlRot);
-				LastAppliedShakeRoll = TargetShakeRoll;
-			}
-			if (CaptureJumpScareTimer <= 0.0f)
-			{
-				bCaptureJumpScareActive = false;
-			}
+			const FVector TargetLoc = CaptureTargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+			const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
+			const float TargetYaw = FRotator::NormalizeAxis(DesiredRot.Yaw);
+			const float CurrentWorldYaw = FRotator::NormalizeAxis(BodyYaw + HeadYawOffset);
+			const float NewWorldYaw = FMath::RInterpTo(
+				FRotator(0.0f, CurrentWorldYaw, 0.0f),
+				FRotator(0.0f, TargetYaw, 0.0f),
+				DeltaTime,
+				24.0f).Yaw;
+			BodyYaw = FRotator::NormalizeAxis(NewWorldYaw);
+			HeadYawOffset = FMath::FInterpTo(HeadYawOffset, 0.0f, DeltaTime, 18.0f);
+			HeadPitch = FMath::FInterpTo(HeadPitch, FMath::Clamp(DesiredRot.Pitch, -75.0f, 75.0f), DeltaTime, 24.0f);
+			SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
 		}
-		else if (!FMath::IsNearlyEqual(TargetShakeRoll, LastAppliedShakeRoll, KINDA_SMALL_NUMBER))
+		if (CaptureJumpScareTimer <= 0.0f)
 		{
-			FRotator CtrlRot = PC->GetControlRotation();
-			CtrlRot.Roll += (TargetShakeRoll - LastAppliedShakeRoll);
-			PC->SetControlRotation(CtrlRot);
-			LastAppliedShakeRoll = TargetShakeRoll;
+			bCaptureJumpScareActive = false;
 		}
 	}
 
@@ -1558,8 +1880,18 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 	{
 		FirstPersonCamera->SetRelativeLocation(FVector(
 			0.0f,
-			CurrentHeadBobOffset.Y + ShakeOffset.Y,
+			EffectiveLateralOffset + CurrentHeadBobOffset.Y + ShakeOffset.Y,
 			CurrentCameraEyeZ + CurrentHeadBobOffset.Z + ShakeOffset.Z));
+		FirstPersonCamera->SetRelativeRotation(FRotator(
+			HeadPitch,
+			HeadYawOffset,
+			CurrentPeekRoll + CurrentShakeRoll));
+	}
+
+	// Keep controller rotation passively synced for any engine/debug queries
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->SetControlRotation(FRotator(HeadPitch, FRotator::NormalizeAxis(BodyYaw + HeadYawOffset), 0.0f));
 	}
 }
 
@@ -1647,20 +1979,17 @@ void APSPlayerCharacter::TriggerCaptureJumpScare(AActor* CaptorActor)
 
 	if (CaptorActor && FirstPersonCamera)
 	{
-		if (APlayerController* PC = Cast<APlayerController>(GetController()))
-		{
-			const FVector TargetLoc = CaptorActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
-			const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
+		const FVector TargetLoc = CaptorActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+		const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
 
-			FRotator CtrlRot = PC->GetControlRotation();
-			CtrlRot.Roll -= LastAppliedShakeRoll;
-			LastAppliedShakeRoll = 0.0f;
+		const FQuat StartQuat = FRotator(HeadPitch, FRotator::NormalizeAxis(BodyYaw + HeadYawOffset), 0.0f).Quaternion();
+		const FQuat EndQuat = FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f).Quaternion();
+		const FRotator SnappedRot = FQuat::Slerp(StartQuat, EndQuat, 0.65f).Rotator();
 
-			const FQuat StartQuat = FRotator(CtrlRot.Pitch, CtrlRot.Yaw, 0.0f).Quaternion();
-			const FQuat EndQuat = FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f).Quaternion();
-			const FRotator SnappedRot = FQuat::Slerp(StartQuat, EndQuat, 0.65f).Rotator();
-			PC->SetControlRotation(FRotator(SnappedRot.Pitch, SnappedRot.Yaw, 0.0f));
-		}
+		BodyYaw = FRotator::NormalizeAxis(SnappedRot.Yaw);
+		HeadYawOffset = 0.0f;
+		HeadPitch = FMath::Clamp(SnappedRot.Pitch, -75.0f, 75.0f);
+		SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
 	}
 
 	TriggerCameraShake(2.2f, 0.55f);

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "Core/PSTypes.h"
 #include "PSSignalTrackerComponent.generated.h"
 
 class UStaticMeshComponent;
@@ -43,6 +44,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Tools")
 	bool IsInterferenceActive() const { return bRaptorInterferenceActive; }
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	EPSMissionStage GetCurrentMissionStage() const { return CurrentMissionStage; }
 
 protected:
 	void SetupVisualComponents();
@@ -88,6 +92,8 @@ protected:
 
 	TWeakObjectPtr<AActor> CurrentTargetActor;
 	TWeakObjectPtr<APSRaptorCharacter> CachedRaptor;
+	EPSMissionStage CurrentMissionStage = EPSMissionStage::ReachEscapeDoor;
+	bool bUsingMissionStageTarget = false;
 	float CachedTargetDistance = 0.0f;
 	bool bTrackingExtraction = false;
 	bool bRaptorInterferenceActive = false;

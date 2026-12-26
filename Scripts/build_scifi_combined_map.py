@@ -4,17 +4,16 @@ Build /Game/Maps/L_SciFiFacility_Playable.umap combining:
   - Modular SciFi Season 2 (/Game/ModSci_Engineer/Maps/Example_Dynamic)
 
 Both source maps remain completely untouched on disk.
-Overhauled for Milestone 15 (Ceiling-Only Lighting, Dynamic Beacons, Visible Glass Exterior Seals, Multi-Level Deck Metadata):
-  1. ZERO blocking/floating light fixtures: deletes Bridge_Fixture_Light_* blocks, floor SM_PortableLight
-     tripods, and floating FlareBoxes; forces NoCollision + CanEverAffectNavigation=False on ALL light
-     actors & light fixture meshes (persisted via CollisionProfileName="NoCollision").
-  2. Ceiling-only tucked lighting (4.5-7.5 cd tuned to room height), locked PostProcessVolume
-     (AEM_Histogram, Min=Max=0.35, AutoExposureBias=3.1), light HeightFog (FogDensity=0.004),
-     subtle SkyLight fill, 5 FlickeringCeiling + 4 RotatingBeacon APSDynamicLightActors.
-  3. Comprehensive visible reinforced glass seals (M_PS_ContainmentGlass + BlockAll) across EVERY
-     Season 1 & Season 2 exterior window, balcony, low railing, and river/rocky overlook + Z=-350 catch floor.
-  4. Full-map RecastNavMesh access (AgentRadius=62, AgentHeight=300, AgentMaxSlope=46) with 100% VALID
-     matrix verification + multi-level deck Z-elevation slice metadata & QA camera coordinates.
+Overhauled for Milestone 16 (Escape Door, 40 Blood & Claw Decals, Refined Source-Only Ceiling + Red Emergency + 5-6 Flickering Lights, Softened Bridge Cone 86°, Final Glass Seals):
+  1. ZERO old mission props (0 Breakers, 0 ExtractionBulkheads, 0 FlareBoxes, 0 HidingSpots, 0 pre-spawned AccessCardPickups);
+     places 1 APSEscapeDoor flush at S2_NorthExtractionLanding (X=3970, Y=6050, Z=10, CanEverAffectNavigation=False).
+  2. Scatters 40 realistic ADecalActors (M_PS_BloodSplatter*, M_PS_ClawMarks*, NoCollision + NoNav) flush against floors
+     and line-traced walls across Season 1, Connecting Bridge, Season 2, corners, and near APSEscapeDoor.
+  3. Ceiling-only tucked lighting (60 cm overhead trace verified, 0 floating lights, 0 blocking fixtures), 5-6 FlickeringCeiling
+     corridor lights, red emergency lights & rotating beacons on real fixtures, softened Bridge SpotLight cone (OuterConeAngle=86°).
+  4. Comprehensive visible reinforced glass seals (M_PS_ContainmentGlass + BlockAll) across EVERY Season 1 & Season 2
+     exterior window, balcony, low railing, and overlook + Z=-350 catch floor.
+  5. Full-map RecastNavMesh access (AgentRadius=62, AgentHeight=300, AgentMaxSlope=46) with 100% VALID matrix verification.
 
 Usage:
   "/Volumes/SSD-250GB/UnrealEngine/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd" \
@@ -871,31 +870,49 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     flicker_indices = set()
     chosen_flickers = []
     if cls_dyn_light and flicker_candidates:
-        # Spread 5 flickering lights evenly across the facility (min 1400 cm spacing)
-        target_flickers = min(5, len(flicker_candidates))
+        # Spread 5-6 flickering ceiling lights evenly across S1 & S2 corridors
+        target_flickers = min(6, len(flicker_candidates))
         if len(flicker_candidates) <= target_flickers:
             for item in flicker_candidates:
                 chosen_flickers.append(item)
                 flicker_indices.add(item[0])
         else:
-            # First pass: pick evenly spaced indices respecting 1400 cm min distance
             step = max(1, len(flicker_candidates) // target_flickers)
             for i in range(step // 2, len(flicker_candidates), step):
                 if len(chosen_flickers) >= target_flickers:
                     break
                 cand = flicker_candidates[i]
-                if all((cand[2] - prev[2]).length() >= 1400.0 for prev in chosen_flickers):
+                if all((cand[2] - prev[2]).length() >= 1150.0 for prev in chosen_flickers):
                     chosen_flickers.append(cand)
                     flicker_indices.add(cand[0])
-            # Fill up to 4-5 if spacing pruned too many
             for cand in flicker_candidates:
                 if len(chosen_flickers) >= target_flickers:
                     break
                 if cand[0] in flicker_indices:
                     continue
-                if all((cand[2] - prev[2]).length() >= 900.0 for prev in chosen_flickers):
+                if all((cand[2] - prev[2]).length() >= 820.0 for prev in chosen_flickers):
                     chosen_flickers.append(cand)
                     flicker_indices.add(cand[0])
+
+    # Pre-select 3 real ceiling fixtures in key horror corridors for steady red emergency lights
+    red_emergency_indices = set()
+    red_emergency_targets = [
+        unreal.Vector(2390.0, -7600.0, 350.0),  # S1 South Hall
+        unreal.Vector(3970.0,  1600.0, 350.0),  # S2 Engineering Approach
+        unreal.Vector(3970.0,  5880.0, 350.0),  # S2 North Extraction Landing (near EscapeDoor)
+    ]
+    for target_pt in red_emergency_targets:
+        best_idx = None
+        best_dist = 1e9
+        for idx, f in enumerate(selected):
+            if idx in flicker_indices or idx in red_emergency_indices or f["mesh"] == "SM_AlarmLight":
+                continue
+            d = (f["orig"] - target_pt).length()
+            if d < best_dist and d < 1400.0:
+                best_dist = d
+                best_idx = idx
+        if best_idx is not None:
+            red_emergency_indices.add(best_idx)
 
     # Pre-select actual scanned SM_AlarmLight fixtures to convert into RotatingBeacon
     alarm_indices = set()
@@ -918,6 +935,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     max_anchor_offset = 6.0
     bridge_lights = 0
     overhead_lights = 0
+    red_emergency_lights = 0
     flickering_spawned = 0
     beacons_spawned = 0
     dynamic_light_coords = []
@@ -945,10 +963,10 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
         comp.set_editor_property("intensity", 5.8)
         comp.set_editor_property("light_color", unreal.Color(r=234, g=232, b=222, a=255))
-        comp.set_editor_property("attenuation_radius", 880.0)
-        comp.set_editor_property("inner_cone_angle", 46.0)
-        comp.set_editor_property("outer_cone_angle", 80.0)
-        comp.set_editor_property("source_radius", 18.0)
+        comp.set_editor_property("attenuation_radius", 920.0)
+        comp.set_editor_property("inner_cone_angle", 52.0)
+        comp.set_editor_property("outer_cone_angle", 86.0)
+        comp.set_editor_property("source_radius", 22.0)
         comp.set_editor_property("cast_shadows", True)
         force_actor_no_collision_no_nav(lt)
         bridge_lights += 1
@@ -988,20 +1006,25 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             intensity_cd = 5.0
             att_rad = 860.0
 
+        is_red_emergency = (sn == "SM_AlarmLight") or (idx in red_emergency_indices)
         lt = actor_sub.spawn_actor_from_class(
             unreal.SpotLight, anchor_loc, unreal.Rotator(0.0, -90.0, 0.0)
         )
-        lt.set_actor_label(f"PS_CeilLight_{overhead_lights:02d}")
+        if is_red_emergency:
+            lt.set_actor_label(f"PS_RedEmergencyLight_{red_emergency_lights:02d}")
+        else:
+            lt.set_actor_label(f"PS_CeilLight_{overhead_lights:02d}")
         comp = lt.get_component_by_class(unreal.SpotLightComponent)
         comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        comp.set_editor_property("intensity", intensity_cd)
-        if sn == "SM_AlarmLight":
-            comp.set_editor_property("light_color", unreal.Color(r=255, g=172, b=108, a=255))
+        comp.set_editor_property("intensity", 5.6 if is_red_emergency else intensity_cd)
+        if is_red_emergency:
+            comp.set_editor_property("light_color", unreal.Color(r=255, g=42, b=34, a=255))
+            red_emergency_lights += 1
         else:
             comp.set_editor_property("light_color", unreal.Color(r=218, g=232, b=248, a=255))
         comp.set_editor_property("attenuation_radius", att_rad)
         comp.set_editor_property("inner_cone_angle", 48.0)
-        comp.set_editor_property("outer_cone_angle", 82.0)
+        comp.set_editor_property("outer_cone_angle", 84.0 if is_red_emergency else 82.0)
         comp.set_editor_property("source_radius", 20.0)
         comp.set_editor_property("cast_shadows", (overhead_lights % 2 == 0))
         force_actor_no_collision_no_nav(lt)
@@ -1177,7 +1200,9 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         "scanned_ceiling_fixtures": len(fixtures),
         "tucked_ceiling_lights": spawned_lights,
         "overhead_lights": overhead_lights,
+        "red_emergency_lights": red_emergency_lights,
         "bridge_lights": bridge_lights,
+        "bridge_outer_cone_angle": 86.0,
         "dynamic_flickering_lights": flickering_spawned,
         "dynamic_rotating_beacons": beacons_spawned,
         "skipped_no_overhead_60cm": skipped_no_overhead,
@@ -1350,22 +1375,212 @@ def compute_facility_bounds():
     }
 
 
+def trace_wall_hit(world, origin, direction, max_dist=380.0):
+    """Horizontal line-trace from corridor center toward a wall. Returns (hit_loc, hit_normal) or (None, None)."""
+    d = direction.normal()
+    end_loc = origin + d * max_dist
+    hit = unreal.SystemLibrary.line_trace_single(
+        world,
+        origin,
+        end_loc,
+        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1,
+        True,
+        [],
+        unreal.DrawDebugTrace.NONE,
+        True,
+    )
+    if hit:
+        t = hit.to_tuple()
+        # t[4] = ImpactPoint, t[6] = ImpactNormal
+        return t[4], t[6]
+    return None, None
+
+
+def scatter_blood_and_claw_decals(world):
+    """
+    Scatter 40 high-detail horror ADecalActors (M_PS_BloodSplatter*, M_PS_ClawMarks*)
+    across Season 1, Connecting Bridge, Season 2, corners, and near APSEscapeDoor.
+    All decals are strictly NoCollision + CanEverAffectNavigation=False and oriented
+    flush against line-traced floors and walls.
+    """
+    actor_sub = get_actor_sub()
+    eal = unreal.EditorAssetLibrary
+
+    m_blood_a = eal.load_asset("/Game/Materials/Decals/M_PS_BloodSplatter")
+    m_blood_b = eal.load_asset("/Game/Materials/Decals/M_PS_BloodSplatter_B") or m_blood_a
+    m_claw_a = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks")
+    m_claw_b = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks_B") or m_claw_a
+
+    if not m_blood_a or not m_claw_a:
+        unreal.log_warning("[Decals] Missing M_PS_BloodSplatter or M_PS_ClawMarks — run import_access_card_and_decals.py first!")
+        return {"total_decals": 0, "blood_decals": 0, "claw_decals": 0}
+
+    mat_lookup = {
+        "blood_a": m_blood_a,
+        "blood_b": m_blood_b,
+        "claw_a": m_claw_a,
+        "claw_b": m_claw_b,
+    }
+
+    # 24 Floor decals (x, y, z_hint, kind, yaw_deg, size_y, size_z)
+    floor_specs = [
+        # Season 1 Wing (10 floor decals)
+        (2360.0, -9650.0,  10.0, "blood_a",  22.0,  82.0,  82.0),
+        (2440.0, -8620.0,  10.0, "claw_a",  -18.0,  78.0,  96.0),
+        (2310.0, -7450.0,  10.0, "blood_b",  64.0,  74.0,  86.0),
+        (2415.0, -6740.0,  10.0, "blood_a", 142.0,  92.0,  92.0),
+        (1320.0, -6080.0,  10.0, "claw_b",   85.0,  84.0,  98.0),
+        ( -90.0, -6040.0,  10.0, "blood_a", -45.0,  98.0,  98.0),
+        (3460.0, -6360.0,  10.0, "blood_b", 110.0,  76.0,  84.0),
+        (4560.0, -6480.0,  10.0, "blood_a",  15.0,  95.0,  95.0),
+        (2370.0, -5180.0,  10.0, "claw_a",   38.0,  82.0,  94.0),
+        (2430.0, -3720.0,  10.0, "blood_a", -72.0,  88.0,  88.0),
+        # Connecting Bridge (3 floor decals)
+        (2355.0, -2640.0,  10.0, "blood_a",  14.0,  86.0,  86.0),
+        (2435.0, -2250.0,  10.0, "claw_b",   -6.0,  88.0, 102.0),
+        (2385.0, -1860.0,  10.0, "blood_b", 168.0,  78.0,  86.0),
+        # Season 2 Wing & EscapeDoor approach (11 floor decals)
+        (2395.0, -1380.0,  10.0, "blood_a",  52.0,  84.0,  84.0),
+        (2420.0,  -560.0,  10.0, "claw_a",  -28.0,  76.0,  90.0),
+        (2375.0,   145.0,  10.0, "blood_a", 124.0,  94.0,  94.0),
+        (3210.0,   130.0,  10.0, "blood_b",  88.0,  78.0,  88.0),
+        (3985.0,   155.0,  10.0, "claw_b",   42.0,  86.0,  98.0),
+        (3950.0,  1480.0,  10.0, "blood_a", -15.0,  90.0,  90.0),
+        (3995.0,  2680.0,  10.0, "claw_a",   18.0,  80.0,  96.0),
+        (3960.0,  4380.0, -65.0, "blood_a",  75.0, 108.0, 108.0),
+        (4480.0,  4300.0, -65.0, "blood_b", -55.0,  92.0,  98.0),
+        (3945.0,  5830.0,  10.0, "blood_a",  30.0,  92.0,  92.0),
+        (4015.0,  5940.0,  10.0, "claw_b",  -12.0,  82.0,  96.0),
+    ]
+
+    # 16 Wall decals: (trace_origin_x, trace_origin_y, trace_origin_z, dir_x, dir_y, kind, roll_deg, size_y, size_z)
+    wall_specs = [
+        # Season 1 walls & corners (6 wall decals)
+        (2390.0, -8850.0, 145.0, -1.0,  0.0, "claw_a",  -10.0,  72.0,  88.0),
+        (2390.0, -6850.0, 140.0,  1.0,  0.0, "blood_b",   4.0,  78.0,  92.0),
+        (1150.0, -6080.0, 148.0,  0.0, -1.0, "claw_b",   12.0,  78.0,  92.0),
+        ( -150.0, -6080.0, 145.0,  0.0,  1.0, "blood_b",  -6.0,  84.0,  96.0),
+        (4550.0, -6450.0, 150.0,  0.0, -1.0, "claw_a",    8.0,  74.0,  88.0),
+        (2390.0, -5120.0, 150.0, -1.0,  0.0, "claw_b",  -14.0,  80.0,  94.0),
+        # Connecting Bridge walls (2 wall decals)
+        (2390.0, -2420.0, 152.0, -1.0,  0.0, "claw_b",  -12.0,  76.0,  92.0),
+        (2390.0, -2080.0, 148.0,  1.0,  0.0, "blood_b",   5.0,  78.0,  94.0),
+        # Season 2 walls, corners & EscapeDoor flanking walls (8 wall decals)
+        (2390.0,  -920.0, 145.0,  1.0,  0.0, "claw_a",   10.0,  74.0,  88.0),
+        (2390.0,   140.0, 150.0, -1.0,  0.0, "blood_b",  -5.0,  82.0,  96.0),
+        (3210.0,   140.0, 148.0,  0.0,  1.0, "claw_b",   14.0,  78.0,  94.0),
+        (3970.0,   920.0, 145.0, -1.0,  0.0, "claw_a",   -8.0,  74.0,  90.0),
+        (3970.0,  2180.0, 145.0,  1.0,  0.0, "blood_b",   6.0,  80.0,  94.0),
+        (3970.0,  3120.0, 150.0, -1.0,  0.0, "claw_b",  -11.0,  80.0,  96.0),
+        (3970.0,  5930.0, 148.0, -1.0,  0.0, "claw_b",  -12.0,  78.0,  94.0),
+        (3970.0,  5930.0, 142.0,  1.0,  0.0, "blood_b",   4.0,  76.0,  92.0),
+    ]
+
+    total = 0
+    blood_count = 0
+    claw_count = 0
+    wall_placed = 0
+    floor_placed = 0
+
+    for idx, (x, y, z_hint, kind, yaw_deg, sy, sz) in enumerate(floor_specs):
+        fz = trace_floor_z(world, x, y, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
+        z = (fz if fz is not None else z_hint) + 1.0
+        loc = unreal.Vector(x, y, z)
+        # UE DecalComponent projects along +X; Pitch=-90 projects straight downward onto floor
+        rot = unreal.Rotator(0.0, -90.0, yaw_deg)
+        da = actor_sub.spawn_actor_from_class(unreal.DecalActor, loc, rot)
+        if not da:
+            continue
+        da.set_actor_label(f"PS_Decal_Floor_{idx:02d}_{kind}")
+        dc = da.get_component_by_class(unreal.DecalComponent)
+        dc.set_editor_property("decal_material", mat_lookup[kind])
+        dc.set_editor_property("decal_size", unreal.Vector(32.0, sy, sz))
+        dc.set_editor_property("sort_order", 2 if "blood" in kind else 1)
+        force_actor_no_collision_no_nav(da)
+        total += 1
+        floor_placed += 1
+        if "blood" in kind:
+            blood_count += 1
+        else:
+            claw_count += 1
+
+    for idx, (ox, oy, oz, dx, dy, kind, roll_deg, sy, sz) in enumerate(wall_specs):
+        origin = unreal.Vector(ox, oy, oz)
+        direction = unreal.Vector(dx, dy, 0.0)
+        hit_loc, hit_norm = trace_wall_hit(world, origin, direction, max_dist=380.0)
+        if hit_loc is not None and hit_norm is not None and abs(hit_norm.z) < 0.45:
+            loc = hit_loc + hit_norm * 2.0
+            proj_dir = unreal.Vector(-hit_norm.x, -hit_norm.y, -hit_norm.z)
+            base_rot = unreal.MathLibrary.make_rot_from_x(proj_dir)
+            rot = unreal.Rotator(roll_deg, base_rot.pitch, base_rot.yaw)
+            da = actor_sub.spawn_actor_from_class(unreal.DecalActor, loc, rot)
+            if not da:
+                continue
+            da.set_actor_label(f"PS_Decal_Wall_{idx:02d}_{kind}")
+            dc = da.get_component_by_class(unreal.DecalComponent)
+            dc.set_editor_property("decal_material", mat_lookup[kind])
+            dc.set_editor_property("decal_size", unreal.Vector(36.0, sy, sz))
+            dc.set_editor_property("sort_order", 2 if "blood" in kind else 1)
+            force_actor_no_collision_no_nav(da)
+            total += 1
+            wall_placed += 1
+        else:
+            # Graceful fallback onto nearby floor so zero decals ever float in mid-air
+            fz = trace_floor_z(world, ox + dx * 90.0, oy + dy * 90.0, start_z=oz + 80.0, end_z=oz - 240.0)
+            z = (fz if fz is not None else 10.0) + 1.0
+            loc = unreal.Vector(ox + dx * 90.0, oy + dy * 90.0, z)
+            rot = unreal.Rotator(0.0, -90.0, roll_deg * 5.0)
+            da = actor_sub.spawn_actor_from_class(unreal.DecalActor, loc, rot)
+            if not da:
+                continue
+            da.set_actor_label(f"PS_Decal_FloorFB_{idx:02d}_{kind}")
+            dc = da.get_component_by_class(unreal.DecalComponent)
+            dc.set_editor_property("decal_material", mat_lookup[kind])
+            dc.set_editor_property("decal_size", unreal.Vector(32.0, sy, sz))
+            dc.set_editor_property("sort_order", 2 if "blood" in kind else 1)
+            force_actor_no_collision_no_nav(da)
+            total += 1
+            floor_placed += 1
+
+        if "blood" in kind:
+            blood_count += 1
+        else:
+            claw_count += 1
+
+    unreal.log(
+        f"[Decals] Scattered {total} horror decals (blood={blood_count}, claw={claw_count}, "
+        f"floor={floor_placed}, wall={wall_placed}, all NoCollision + NoNav)"
+    )
+    return {
+        "total_decals": total,
+        "blood_decals": blood_count,
+        "claw_decals": claw_count,
+        "floor_decals": floor_placed,
+        "wall_decals": wall_placed,
+    }
+
+
 def place_gameplay_actors_and_verify(world, nav_sys):
     """
-    Clean Sci-Fi environment setup (ZERO mission/gameplay props: 0 Breakers, 0 ExtractionBulkheads,
-    0 FlareBoxes, 0 HidingSpots). Places ONLY:
-      - PS_PlayerStart_S1South
-      - PS_Indoraptor_S2EngBay
-      - 18 invisible PS_WP_* patrol waypoints spanning all rooms
-      - PS_AudioDirector_Combined
-    Runs 100% VALID NavMesh pathfinding verification from both PlayerStart and PS_Indoraptor,
-    audits light fixture collision, and audits upward 60cm ceiling/fixture traces on ALL lights.
+    Milestone 16 Sci-Fi environment setup:
+      - ZERO old mission props (0 Breakers, 0 ExtractionBulkheads, 0 FlareBoxes, 0 HidingSpots,
+        0 pre-spawned AccessCardPickups).
+      - Places:
+          * PS_PlayerStart_S1South
+          * PS_Indoraptor_S2EngBay
+          * 1 APSEscapeDoor flush at far north endcap (S2_NorthExtractionLanding, Y=6050, CanEverAffectNavigation=False)
+          * 18 invisible PS_WP_* patrol waypoints spanning all rooms
+          * PS_AudioDirector_Combined
+          * 40 realistic Blood & Claw ADecalActors (NoCollision + NoNav)
+    Runs 100% VALID NavMesh pathfinding verification from both PlayerStart and PS_Indoraptor
+    to all waypoints + EscapeDoor, audits light fixture collision, and audits 60cm overhead traces.
     """
     actor_sub = get_actor_sub()
 
     cls_raptor = unreal.load_class(None, "/Script/PrimalSilence.PSRaptorCharacter")
     cls_wp = unreal.load_class(None, "/Script/PrimalSilence.PSPatrolWaypoint")
     cls_audio = unreal.load_class(None, "/Script/PrimalSilence.PSAudioDirector")
+    cls_escape_door = unreal.load_class(None, "/Script/PrimalSilence.PSEscapeDoor")
 
     # --- 1. PlayerStart at Season 1 Far South Entry (facing North +Y) ---
     ps_floor, ps_on_nav = project_to_nav_floor(world, nav_sys, 2390.0, -10400.0, 10.0)
@@ -1419,7 +1634,33 @@ def place_gameplay_actors_and_verify(world, nav_sys):
         wp_records.append((idx, zone, fl, on_nav))
         unreal.log(f"[Gameplay] WP {idx:02d} ({zone}) at ({fl.x:.1f}, {fl.y:.1f}, {fl.z:.1f}) on_nav={on_nav}")
 
-    # --- 4. Audio Director (NO Breakers, NO Bulkheads, NO FlareBoxes, NO HidingSpots!) ---
+    # --- 4. Escape Door at Far North Hallway Endcap (S2_NorthExtractionLanding, Y=6050, facing South -Y) ---
+    escape_door_coords = None
+    ed_approach_floor, ed_on_nav = project_to_nav_floor(world, nav_sys, 3970.0, 5920.0, 10.0)
+    if cls_escape_door:
+        ed_fz = trace_floor_z(world, 3970.0, 6050.0, start_z=180.0, end_z=-120.0)
+        ed_z = ed_fz if ed_fz is not None else 10.0
+        ed_loc = unreal.Vector(3970.0, 6050.0, ed_z)
+        escape_door = actor_sub.spawn_actor_from_class(cls_escape_door, ed_loc, unreal.Rotator(0.0, 0.0, -90.0))
+        if escape_door:
+            escape_door.set_actor_label("PS_EscapeDoor_NorthEndcap")
+            for comp in escape_door.get_components_by_class(unreal.ActorComponent):
+                try:
+                    comp.set_editor_property("can_ever_affect_navigation", False)
+                except Exception:
+                    pass
+            escape_door_coords = [round(ed_loc.x, 1), round(ed_loc.y, 1), round(ed_loc.z, 1)]
+            unreal.log(
+                f"[Gameplay] APSEscapeDoor placed flush at ({ed_loc.x:.1f}, {ed_loc.y:.1f}, {ed_loc.z:.1f}) "
+                f"Yaw=-90 (CanEverAffectNavigation=False)"
+            )
+    else:
+        unreal.log_warning("[Gameplay] APSEscapeDoor class not compiled yet — compile C++ before running build_scifi_combined_map.py!")
+
+    # --- 4b. Scatter 40 Realistic Blood & Claw Decals ---
+    decal_summary = scatter_blood_and_claw_decals(world)
+
+    # --- 4c. Audio Director (NO Breakers, NO Bulkheads, NO FlareBoxes, NO HidingSpots, NO pre-spawned AccessCard!) ---
     audio_dir = actor_sub.spawn_actor_from_class(cls_audio, unreal.Vector(2390.0, -2260.0, 200.0), unreal.Rotator(0, 0, 0))
     audio_dir.set_actor_label("PS_AudioDirector_Combined")
     drips = [
@@ -1450,19 +1691,25 @@ def place_gameplay_actors_and_verify(world, nav_sys):
 
     ok_rap_p, len_rap_p = check_nav_path(world, ps_floor, rap_floor, "PlayerStart -> Indoraptor (Full Cross-Wing)")
     ok_p_rap, len_p_rap = check_nav_path(world, rap_floor, ps_floor, "Indoraptor  -> PlayerStart (Full Cross-Wing)")
+    ok_p_ed, len_p_ed = check_nav_path(world, ps_floor, ed_approach_floor, "PlayerStart -> EscapeDoor (Full Facility)")
+    ok_r_ed, len_r_ed = check_nav_path(world, rap_floor, ed_approach_floor, "Indoraptor  -> EscapeDoor (North Endcap)")
     player_checks["Indoraptor"] = [ok_rap_p, round(len_rap_p, 1)]
     raptor_checks["PlayerStart"] = [ok_p_rap, round(len_p_rap, 1)]
-    total_checks += 2
-    valid_checks += int(ok_rap_p) + int(ok_p_rap)
+    player_checks["EscapeDoor"] = [ok_p_ed, round(len_p_ed, 1)]
+    raptor_checks["EscapeDoor"] = [ok_r_ed, round(len_r_ed, 1)]
+    total_checks += 4
+    valid_checks += int(ok_rap_p) + int(ok_p_rap) + int(ok_p_ed) + int(ok_r_ed)
 
     unreal.log(f"[NavVerify] MATRIX RESULT: {valid_checks}/{total_checks} VALID ({100.0 * valid_checks / max(1, total_checks):.1f}%)")
 
-    # --- 6. Audit Mission Props (must be 0 Breakers, 0 Bulkheads, 0 FlareBoxes, 0 HidingSpots!) ---
+    # --- 6. Audit Mission Props (must be 0 Breakers, 0 Bulkheads, 0 FlareBoxes, 0 HidingSpots, 0 AccessCardPickups, 1 EscapeDoor!) ---
     prop_counts = {
         "PSBreakerTerminal": 0,
         "PSExtractionBulkhead": 0,
         "PSFlareBox": 0,
         "PSHidingSpot": 0,
+        "PSAccessCardPickup": 0,
+        "PSEscapeDoor": 0,
     }
     for a in actor_sub.get_all_level_actors():
         if not unreal.SystemLibrary.is_valid(a):
@@ -1474,7 +1721,9 @@ def place_gameplay_actors_and_verify(world, nav_sys):
         f"[PropAudit] Breakers={prop_counts['PSBreakerTerminal']}, "
         f"Bulkheads={prop_counts['PSExtractionBulkhead']}, "
         f"FlareBoxes={prop_counts['PSFlareBox']}, "
-        f"HidingSpots={prop_counts['PSHidingSpot']} (target=all 0)"
+        f"HidingSpots={prop_counts['PSHidingSpot']}, "
+        f"PreSpawnedAccessCards={prop_counts['PSAccessCardPickup']} (target=all 0), "
+        f"EscapeDoors={prop_counts['PSEscapeDoor']} (target=1)"
     )
 
     # --- 7. Audit Light Fixture Collision & Upward 60cm Ceiling/Fixture Trace ---
@@ -1595,15 +1844,22 @@ def place_gameplay_actors_and_verify(world, nav_sys):
             "rot": [0.0, -4.0, 180.0],
         },
         "32_SciFiMap_TrueCeilingLights": {
-            "desc": "Season 1 North Hall looking North through Connecting Bridge showing real-fixture-only ceiling lights & Bridge_Ceiling-mounted RotatingBeacon (0 floating lights)",
+            "desc": "Season 1 North Hall looking North through Connecting Bridge showing real-fixture-only ceiling lights, softened 86-deg bridge cones, & Bridge_Ceiling-mounted RotatingBeacon (0 floating lights)",
             "loc": [2390.0, -3950.0, 185.0],
             "rot": [0.0, 6.0, 90.0],
+        },
+        "36_SciFiMap_BloodClaws_Lights_Glass": {
+            "desc": "S2 North Extraction Landing showing APSEscapeDoor, realistic blood splatters & metallic claw marks on floor/walls, and red emergency ceiling lighting",
+            "loc": [3970.0, 5600.0, 165.0],
+            "rot": [0.0, -5.0, 90.0],
         },
     }
 
     return {
         "facility_bounds": compute_facility_bounds(),
         "mission_prop_counts": prop_counts,
+        "escape_door": escape_door_coords,
+        "decals": decal_summary,
         "blocking_light_fixtures_remaining": blocking_light_fixtures,
         "audited_positional_lights": audited_light_count,
         "lights_without_overhead_60cm": lights_without_overhead,

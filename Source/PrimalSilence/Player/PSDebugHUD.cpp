@@ -50,6 +50,8 @@ void APSDebugHUD::DrawHUD()
 	if (MatchState == EPSMatchState::Playing)
 	{
 		DrawCrosshairAndPrompt();
+		DrawFlareCounter();
+		DrawHudNoticeBanner();
 	}
 	else
 	{
@@ -65,6 +67,79 @@ void APSDebugHUD::DrawHUD()
 	}
 }
 
+void APSDebugHUD::DrawFlareCounter()
+{
+	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
+	if (!PlayerChar || !PlayerChar->IsFlareEquipped())
+	{
+		return;
+	}
+
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	FString CounterText = FString::Printf(TEXT("FLARES: %d / %d"), PlayerChar->GetFlareCount(), PlayerChar->GetMaxFlares());
+	if (PlayerChar->IsHoldingLitFlare())
+	{
+		CounterText += FString::Printf(TEXT("  [LIT %.0fs]"), PlayerChar->GetHeldFlareRemainingTime());
+	}
+
+	float TextW = 0.0f;
+	float TextH = 0.0f;
+	GetTextSize(CounterText, TextW, TextH, Font, 1.15f);
+
+	const float PadX = 14.0f;
+	const float PadY = 8.0f;
+	const float BoxW = TextW + PadX * 2.0f;
+	const float BoxH = TextH + PadY * 2.0f;
+	const float X = Canvas->ClipX - BoxW - 24.0f;
+	const float Y = Canvas->ClipY - BoxH - 24.0f;
+
+	const bool bLit = PlayerChar->IsHoldingLitFlare();
+	const FLinearColor AccentColor = bLit
+		? FLinearColor(1.0f, 0.22f, 0.14f, 0.95f)
+		: FLinearColor(0.95f, 0.52f, 0.20f, 0.90f);
+	const FLinearColor TextColor = bLit
+		? FLinearColor(1.0f, 0.78f, 0.72f, 1.0f)
+		: FLinearColor(0.96f, 0.92f, 0.86f, 0.98f);
+
+	DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.72f), X, Y, BoxW, BoxH);
+	DrawRect(AccentColor, X, Y, 4.0f, BoxH);
+	DrawText(CounterText, TextColor, X + PadX, Y + PadY, Font, 1.15f);
+}
+
+void APSDebugHUD::DrawHudNoticeBanner()
+{
+	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
+	if (!PlayerChar)
+	{
+		return;
+	}
+
+	const FString Notice = PlayerChar->GetActiveHudNoticeText();
+	if (Notice.IsEmpty())
+	{
+		return;
+	}
+
+	const float Alpha = PlayerChar->GetHudNoticeAlpha();
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+
+	float TextW = 0.0f;
+	float TextH = 0.0f;
+	GetTextSize(Notice, TextW, TextH, Font, 1.18f);
+
+	const float CenterX = Canvas->ClipX * 0.5f;
+	const float PadX = 18.0f;
+	const float PadY = 9.0f;
+	const float BoxW = TextW + PadX * 2.0f;
+	const float BoxH = TextH + PadY * 2.0f;
+	const float X = CenterX - BoxW * 0.5f;
+	const float Y = 64.0f;
+
+	DrawRect(FLinearColor(0.03f, 0.05f, 0.07f, 0.80f * Alpha), X, Y, BoxW, BoxH);
+	DrawRect(FLinearColor(0.96f, 0.72f, 0.18f, 0.95f * Alpha), X, Y, 4.0f, BoxH);
+	DrawText(Notice, FLinearColor(0.98f, 0.95f, 0.86f, Alpha), X + PadX, Y + PadY, Font, 1.18f);
+}
+
 void APSDebugHUD::DrawGhostModeBanner()
 {
 	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
@@ -74,7 +149,7 @@ void APSDebugHUD::DrawGhostModeBanner()
 	}
 
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
-	const FString BannerText = TEXT("[G] GHOST MODE: INVISIBLE TO DINOSAUR");
+	const FString BannerText = TEXT("[F9] GHOST MODE: INVISIBLE TO DINOSAUR");
 	float TextW = 0.0f;
 	float TextH = 0.0f;
 	GetTextSize(BannerText, TextW, TextH, Font, 1.05f);
@@ -102,9 +177,9 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
 
-	// Diegetic interact prompt when looking at an interactable (or nearby dropped flare pickup)
+	// Diegetic interact prompt when looking at an interactable (or nearby pickup: flare / access card)
 	const FText Prompt = PlayerChar->GetCurrentInteractPrompt();
-	const FText FlarePickupPrompt = PlayerChar->GetDroppedFlarePrompt();
+	const FText PickupPrompt = PlayerChar->GetPickupPrompt();
 	float NextPromptY = CenterY + 28.0f;
 
 	if (!Prompt.IsEmpty())
@@ -122,9 +197,9 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 		NextPromptY += TextH + 14.0f;
 	}
 
-	if (!FlarePickupPrompt.IsEmpty())
+	if (!PickupPrompt.IsEmpty())
 	{
-		const FString PickupStr = FlarePickupPrompt.ToString();
+		const FString PickupStr = PickupPrompt.ToString();
 		float TextW = 0.0f;
 		float TextH = 0.0f;
 		GetTextSize(PickupStr, TextW, TextH, Font, 1.0f);
@@ -268,11 +343,11 @@ void APSDebugHUD::DrawDebugOverlay()
 		if (const UPSVisibilityComponent* VisComp = PlayerChar->GetVisibilityComponent())
 		{
 			const FPSPlayerStealthSnapshot Snap = VisComp->GetStealthSnapshot();
-			Lines.Add(FString::Printf(TEXT("Illumination: %.2f | Hidden: %s | Unseen: %s | MouseDelta: %.2f"),
+			Lines.Add(FString::Printf(TEXT("Illumination: %.2f | Hidden: %s | Peeking: %s | HeadYaw: %+.0f deg"),
 				Snap.IlluminationScore,
 				Snap.bIsHidden ? TEXT("YES") : TEXT("NO"),
-				Snap.bEnteredHideUnseen ? TEXT("YES") : TEXT("NO"),
-				Snap.RecentMouseDelta));
+				Snap.bIsPeeking ? TEXT("YES") : TEXT("NO"),
+				PlayerChar->GetHeadYawOffset()));
 		}
 
 		FString FlareStatus = PlayerChar->IsFlareEquipped() ? TEXT("HELD UNLIT") : TEXT("Holstered");
@@ -285,21 +360,21 @@ void APSDebugHUD::DrawDebugOverlay()
 			FlareStatus = FString::Printf(TEXT("IGNITING %.0f%%"), PlayerChar->GetFlareIgniteProgress() * 100.0f);
 		}
 
-		Lines.Add(FString::Printf(TEXT("Flares [1]: %d / %d (%s) | Tap Chain [LMB]: x%d"),
+		Lines.Add(FString::Printf(TEXT("Flares [1]: %d / %d (%s) | Tap Chain [LMB]: x%d | Card [3]: %s"),
 			PlayerChar->GetFlareCount(),
 			PlayerChar->GetMaxFlares(),
 			*FlareStatus,
-			PlayerChar->GetTapChainCount()));
+			PlayerChar->GetTapChainCount(),
+			PlayerChar->HasAccessCard() ? (PlayerChar->IsAccessCardEquipped() ? TEXT("HELD") : TEXT("OWNED")) : TEXT("NONE")));
 
 		if (const UPSSignalTrackerComponent* Tracker = PlayerChar->GetSignalTrackerComponent())
 		{
-			Lines.Add(FString::Printf(TEXT("Sci-Fi Tablet [2]: %s | Target: %s (%.1fm)%s"),
+			Lines.Add(FString::Printf(TEXT("Sci-Fi Tablet [2]: %s | Range: %.1fm%s"),
 				Tracker->IsTrackerRaised() ? TEXT("EQUIPPED") : TEXT("HOLSTERED"),
-				Tracker->HasTarget() ? (Tracker->IsTrackingExtraction() ? TEXT("EXTRACTION") : TEXT("BREAKER")) : TEXT("NONE"),
 				Tracker->GetTargetDistance() / 100.0f,
 				Tracker->IsInterferenceActive() ? TEXT(" [STATIC!]") : TEXT("")));
 		}
-		Lines.Add(TEXT("Keys: [1]Flare [2]Tablet [I]Ignite [LMB]Tap/Drag [T]Throw [Q]Pickup [E]Use [G]Ghost [B]Light"));
+		Lines.Add(TEXT("Keys: [1]Flare [2]Tablet [3]Card [F]Ignite [T]Throw [LMB]Tap/Drag [I]Use [G]Pickup [Q/E]Peek [F9]Ghost [B]Light"));
 	}
 
 	// Objectives & Extraction

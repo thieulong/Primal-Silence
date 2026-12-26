@@ -18,6 +18,7 @@ class UInputMappingContext;
 class UInputAction;
 class APSRaptorCharacter;
 class APSFlareActor;
+class APSAccessCardPickup;
 struct FInputActionValue;
 
 UCLASS()
@@ -88,6 +89,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Flares")
 	FText GetDroppedFlarePrompt() const;
 
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	FText GetPickupPrompt() const;
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	bool HasAccessCard() const { return bHasAccessCard; }
+
+	UFUNCTION(BlueprintCallable, Category = "Tools")
+	void GrantAccessCard();
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	bool IsAccessCardEquipped() const { return bIsAccessCardEquipped; }
+
+	UFUNCTION(BlueprintCallable, Category = "HUD")
+	void ShowHudNotice(const FString& Message, float Duration = 3.0f);
+
+	UFUNCTION(BlueprintPure, Category = "HUD")
+	FString GetActiveHudNoticeText() const { return (HudNoticeTimeRemaining > 0.0f) ? HudNoticeText : FString(); }
+
+	UFUNCTION(BlueprintPure, Category = "HUD")
+	float GetHudNoticeAlpha() const { return FMath::Clamp(HudNoticeTimeRemaining / 0.5f, 0.0f, 1.0f); }
+
+	UFUNCTION(BlueprintPure, Category = "Camera")
+	bool IsPeeking() const { return FMath::Abs(CurrentPeekAlpha) > 0.25f; }
+
+	UFUNCTION(BlueprintPure, Category = "Camera")
+	float GetCurrentPeekAlpha() const { return CurrentPeekAlpha; }
+
+	UFUNCTION(BlueprintPure, Category = "Camera")
+	float GetHeadYawOffset() const { return HeadYawOffset; }
+
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	float GetStamina() const { return CurrentStamina; }
 
@@ -120,7 +151,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	float MouseLookSensitivity = 0.45f;
 
-	/** Playtest Ghost Mode (toggled via G): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
+	/** Playtest Ghost Mode (toggled via F9): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bGhostModeInvisible = false;
 
@@ -134,12 +165,18 @@ protected:
 	void BuildInputMappings();
 	void RegisterInputMappingContext();
 	void SetupHeldFlareVFX();
+	void SetupAccessCardVisual();
 	void SetFlareEquipped(bool bEquip);
+	void SetAccessCardEquipped(bool bEquip);
 	void UpdateHeldFlareVisibility();
 
 	// Input handlers
 	void HandleMove(const FInputActionValue& Value);
 	void HandleLook(const FInputActionValue& Value);
+	void HandlePeekLeftStart();
+	void HandlePeekLeftStop();
+	void HandlePeekRightStart();
+	void HandlePeekRightStop();
 	void HandleSprintStart();
 	void HandleSprintStop();
 	void HandleCrouchToggle();
@@ -149,6 +186,7 @@ protected:
 	void HandleInteractRelease();
 	void HandleEquipFlare();
 	void HandleEquipTablet();
+	void HandleEquipAccessCard();
 	void HandleIgniteFlare();
 	void HandlePrimaryActionStart();
 	void ThrowHeldFlare();
@@ -165,6 +203,7 @@ protected:
 	void UpdateFlareState(float DeltaTime);
 	void UpdateHeldFlareVFX(float DeltaTime);
 	void UpdateFlareTapState(float DeltaTime);
+	void UpdateHudNotice(float DeltaTime);
 	void UpdateInteractFocus();
 	void UpdateDroppedFlareFocus();
 	void UpdateCameraFeedback(float DeltaTime);
@@ -201,6 +240,12 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> HeldFlareLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> HeldAccessCardPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> HeldAccessCardMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UAIPerceptionStimuliSourceComponent> StimuliSource;
@@ -245,6 +290,15 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> EquipTabletAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> EquipAccessCardAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> PeekLeftAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> PeekRightAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> IgniteFlareAction;
@@ -329,8 +383,28 @@ protected:
 	TWeakObjectPtr<AActor> FocusedInteractableActor;
 	TWeakObjectPtr<AActor> ActiveDragInteractableActor;
 	TWeakObjectPtr<APSFlareActor> FocusedDroppedFlare;
+	TWeakObjectPtr<APSAccessCardPickup> FocusedAccessCard;
 	bool bIsDraggingInteractable = false;
 	FText CurrentInteractPrompt;
+
+	// Access card slot 3 state
+	bool bHasAccessCard = false;
+	bool bIsAccessCardEquipped = false;
+	bool bAccessCardMeshLoaded = false;
+
+	// HUD notice banner state
+	FString HudNoticeText;
+	float HudNoticeTimeRemaining = 0.0f;
+
+	// Body-anchored freelook & corner peeking state
+	float BodyYaw = 0.0f;
+	float HeadYawOffset = 0.0f;
+	float HeadPitch = 0.0f;
+	bool bHoldingPeekLeft = false;
+	bool bHoldingPeekRight = false;
+	float CurrentPeekAlpha = 0.0f;
+	float CurrentPeekRoll = 0.0f;
+	float CurrentShakeRoll = 0.0f;
 
 	// Audio runtime components
 	UPROPERTY(Transient)

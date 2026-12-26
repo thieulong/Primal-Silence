@@ -470,7 +470,7 @@ void APSRaptorCharacter::SetQuadrupedStance(bool bEnableQuadruped)
 {
 	bIsCrouchStalking = bEnableQuadruped;
 	PatrolPostureMode = bEnableQuadruped ? 1 : 2;
-	PatrolPostureTimer = bEnableQuadruped ? FMath::FRandRange(7.5f, 12.0f) : FMath::FRandRange(2.4f, 4.0f);
+	PatrolPostureTimer = bEnableQuadruped ? FMath::FRandRange(7.5f, 12.0f) : FMath::FRandRange(3.6f, 4.5f);
 }
 
 void APSRaptorCharacter::PlaySpotVocal(float Distance)
@@ -480,13 +480,13 @@ void APSRaptorCharacter::PlaySpotVocal(float Distance)
 	{
 		return;
 	}
-	UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), Distance, 2.20f);
+	UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), Distance, 1.85f);
 	VocalJawPulseTimer = 0.85f;
 }
 
 void APSRaptorCharacter::TriggerSneakAmbushHiss()
 {
-	UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 2.35f);
+	UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
 	TriggerJawRoarBurst(1.15f);
 }
 
@@ -516,11 +516,11 @@ void APSRaptorCharacter::TriggerGlassSlamImpact()
 
 	if (DoorRamSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, DoorRamSound, GetActorLocation());
+		UGameplayStatics::PlaySoundAtLocation(this, DoorRamSound, GetActorLocation(), FRotator::ZeroRotator, 1.85f, 1.0f, 0.0f, UPSAudioHelper::GetRaptorSpatialAttenuation());
 	}
 	else
 	{
-		UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::SFX_Raptor_DoorRam, GetActorLocation(), 2.10f, FMath::FRandRange(0.88f, 1.02f));
+		UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::SFX_Raptor_DoorRam, GetActorLocation(), 1.85f, FMath::FRandRange(0.88f, 1.02f));
 	}
 
 	if (UWorld* World = GetWorld())
@@ -547,12 +547,12 @@ void APSRaptorCharacter::TriggerAmbientRoar()
 {
 	RoarPoseDuration = 1.85f;
 	RoarPoseTimer = RoarPoseDuration;
-	UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 2.30f);
+	UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.85f);
 }
 
 void APSRaptorCharacter::SetCurrentPatrolSpeed(float NewSpeed)
 {
-	ActivePatrolSpeed = FMath::Clamp(NewSpeed, 80.f, 400.f);
+	ActivePatrolSpeed = FMath::Clamp(NewSpeed, 80.f, 480.f);
 	if (GetCurrentState() == EPSRaptorState::Patrol && !bIsChaseTelegraphing)
 	{
 		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
@@ -584,7 +584,7 @@ void APSRaptorCharacter::SetBentDownCamp(bool bEnable, FVector LookTarget)
 					DistToPlayer = FVector::Dist(GetActorLocation(), PlayerPawn->GetActorLocation());
 				}
 			}
-			UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), DistToPlayer, 2.20f);
+			UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), DistToPlayer, 1.85f);
 		}
 	}
 }
@@ -645,31 +645,31 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 	case 1: // Quadruped Patrol
 		bPreferQuadruped = true;
 		SetQuadrupedStance(true);
-		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.85f);
+		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.55f);
 		VocalJawPulseTimer = 0.75f;
 		break;
 
 	case 2: // Biped Patrol
 		bPreferQuadruped = false;
 		SetQuadrupedStance(false);
-		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.85f);
+		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.55f);
 		VocalJawPulseTimer = 0.75f;
 		break;
 
 	case 3: // Biped Chase Run
 		SetQuadrupedStance(false);
 		TriggerJawRoarBurst(1.25f);
-		UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 2.30f);
+		UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.85f);
 		break;
 
 	case 4: // Attack Top-Down Bite Lunge
 		SetQuadrupedStance(false);
-		UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 2.35f);
+		UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
 		break;
 
 	case 5: // Search Scan + Growl
 		SetQuadrupedStance(true);
-		UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.95f);
+		UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
 		VocalJawPulseTimer = 0.85f;
 		break;
 
@@ -681,7 +681,7 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 		SetQuadrupedStance(false);
 		RoarPoseDuration = 1.85f;
 		RoarPoseTimer = RoarPoseDuration;
-		UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 2.35f);
+		UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.85f);
 		break;
 
 	case 8: // Curious Head-Tilt + Alert Upward Tail
@@ -700,12 +700,12 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 
 	case 0: // Stand Up Tall Bipedal Scan
 		SetQuadrupedStance(false);
-		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.85f);
+		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.55f);
 		break;
 
 	case 10: // Disappointed Head Shake (fast 2-shake over ~0.8s)
 		TriggerDisappointedHeadShake();
-		UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.95f);
+		UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
 		break;
 
 	case 11: // Glass-Door Slam + Immediate Disappointed Head Shake
@@ -1008,8 +1008,8 @@ void APSRaptorCharacter::OnFootPlant(bool bIsRightFoot)
 		: (State == EPSRaptorState::Chase);
 	const bool bIsRunning = bChasing || (!bShowcaseMode && RealSpeed2D > 380.f);
 
-	// Boosted heavy predator footsteps: 2.1f walk/patrol, 2.8f running/sprinting
-	const float StepVolume = bIsRunning ? 2.8f : 2.1f;
+	// Balanced 3D spatial predator footsteps: 1.65f walk/patrol, 2.15f running/sprinting
+	const float StepVolume = bIsRunning ? 2.15f : 1.65f;
 
 	const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 148.f;
 	const FVector FootOffset = GetActorRightVector() * (bIsRightFoot ? 34.f : -34.f) - FVector(0.f, 0.f, CapsuleHalfHeight);
@@ -1083,11 +1083,11 @@ void APSRaptorCharacter::UpdateAmbientVocalizations(float DeltaTime, EPSRaptorSt
 		AmbientVocalTimer = FMath::FRandRange(5.0f, 10.0f);
 		if (State == EPSRaptorState::Patrol)
 		{
-			UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.85f);
+			UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.55f);
 		}
 		else
 		{
-			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.95f);
+			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
 		}
 		VocalJawPulseTimer = 0.85f;
 	}
@@ -1136,10 +1136,14 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 			{
 				BreathAudioComp->bAllowSpatialization = true;
 				BreathAudioComp->bOverrideAttenuation = true;
+				BreathAudioComp->AttenuationOverrides.bAttenuate = true;
 				BreathAudioComp->AttenuationOverrides.bSpatialize = true;
-				BreathAudioComp->AttenuationOverrides.bEnableOcclusion = true;
-				BreathAudioComp->AttenuationOverrides.AttenuationShapeExtents = FVector(260.f, 0.f, 0.f);
+				BreathAudioComp->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
+				BreathAudioComp->AttenuationOverrides.AttenuationShape = EAttenuationShape::Sphere;
+				BreathAudioComp->AttenuationOverrides.AttenuationShapeExtents = FVector(350.f, 0.f, 0.f);
 				BreathAudioComp->AttenuationOverrides.FalloffDistance = 1350.f;
+				BreathAudioComp->AttenuationOverrides.dBAttenuationAtMax = -42.f;
+				BreathAudioComp->AttenuationOverrides.bEnableOcclusion = false;
 				LastAppliedBreathVolume = TargetVolume;
 			}
 		}
@@ -2432,17 +2436,20 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				break;
 
 			case 3: // Biped Chase Run
+			{
 				DesiredPitch = -11.f + (bMoving ? -FMath::Max(0.f, FMath::Sin(2.f * GaitCycleTime + 0.35f)) * 2.8f : 0.f);
 				DesiredCrouch = -13.f;
 				DesiredSpinePitch = -22.f;
 				DesiredNeckPitch = -16.f;
 				DesiredHeadLevelCompPitch = 16.f;
 				DesiredHeadRoll = 0.f;
-				DesiredJawOpen = 8.f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 3.8f)) * 4.f;
+				const float StrideJawBounce = 0.5f + 0.5f * FMath::Sin(GaitCycleTime * 2.f + IdleBreathTime * 1.4f);
+				DesiredJawOpen = FMath::Lerp(34.f, 42.f, StrideJawBounce);
 				DesiredArmSprintPumpAlpha = 1.0f;
 				DesiredTailPitchBias = -10.f;
 				TailAmpDeg = 2.8f;
 				break;
+			}
 
 			case 4: // Attack Top-Down Bite Lunge
 				ApplyTopDownBiteCurve(ShowcaseActionElapsed, true);
@@ -2559,7 +2566,11 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredNeckPitch = -16.f;
 			DesiredHeadLevelCompPitch = 16.f;
 			DesiredHeadRoll = 0.f;
-			DesiredJawOpen = 7.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 3.8f)) * 3.5f;
+			// Wide predatory open mouth (34-42 deg) with subtle stride-synced breathing bounce while running at high speed
+			const float SpeedJawAlpha = FMath::Clamp((EffectiveSpeed2D - 220.f) / 300.f, 0.f, 1.f);
+			const float StrideJawBounce = 0.5f + 0.5f * FMath::Sin(GaitCycleTime * 2.f + IdleBreathTime * 1.4f);
+			const float RunningJawDeg = FMath::Lerp(34.f, 42.f, StrideJawBounce);
+			DesiredJawOpen = FMath::Lerp(14.f, RunningJawDeg, SpeedJawAlpha);
 			DesiredArmSprintPumpAlpha = 1.0f;
 			DesiredTailPitchBias = -10.f;
 			TailAmpDeg = 2.8f;
@@ -3098,7 +3109,7 @@ void APSRaptorCharacter::CheckCaptureOverlap()
 				BreathAudioComp->Stop();
 			}
 
-			UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 2.35f);
+			UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
 
 			if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(PlayerPawn))
 			{
@@ -3272,7 +3283,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 		}
 		if (HissSound)
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetHeadAudioLocation());
+			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetHeadAudioLocation(), FRotator::ZeroRotator, 1.85f, 1.0f, 0.0f, UPSAudioHelper::GetRaptorSpatialAttenuation());
 		}
 		else if (OldState != NewState)
 		{
@@ -3314,7 +3325,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 						DistToPlayer = FVector::Dist(GetActorLocation(), PlayerPawn->GetActorLocation());
 					}
 				}
-				UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), DistToPlayer, 2.25f);
+				UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), DistToPlayer, 1.85f);
 				VocalJawPulseTimer = 0.75f;
 			}
 		}
@@ -3335,7 +3346,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 		}
 		if (OldState != NewState)
 		{
-			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.95f);
+			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
 			VocalJawPulseTimer = 0.85f;
 		}
 	}
@@ -3366,11 +3377,11 @@ void APSRaptorCharacter::PlayDoorRamFeedback()
 	DoorRamPulseTimer = 0.25f;
 	if (DoorRamSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, DoorRamSound, GetActorLocation());
+		UGameplayStatics::PlaySoundAtLocation(this, DoorRamSound, GetActorLocation(), FRotator::ZeroRotator, 1.75f, 1.0f, 0.0f, UPSAudioHelper::GetRaptorSpatialAttenuation());
 	}
 	else
 	{
-		UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::SFX_Raptor_DoorRam, GetActorLocation(), 2.0f, FMath::FRandRange(0.92f, 1.06f));
+		UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::SFX_Raptor_DoorRam, GetActorLocation(), 1.75f, FMath::FRandRange(0.92f, 1.06f));
 	}
 
 	if (UWorld* World = GetWorld())

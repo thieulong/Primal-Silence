@@ -68,7 +68,9 @@ protected:
 	void RelocateToRandomSafeSpawn();
 	bool IsWaypointInZone1OrAirlock(const APSPatrolWaypoint* Waypoint) const;
 	APSPatrolWaypoint* PickNextPatrolWaypoint();
-	void AdvancePatrolWaypoint();
+	APSPatrolWaypoint* PickDistantZonePatrolWaypoint(const FVector& AvoidLocation, float MinDist2D = 2500.f, bool bPreferOppositeFromPlayer = false);
+	void LeaveToDistantZonePatrol(const FVector& AvoidLocation, float MinDist2D = 2500.f, float OverrideSpeed = -1.f, bool bPreferOppositeFromPlayer = false);
+	void AdvancePatrolWaypoint(bool bKeepCurrentBurstSpeed = false);
 	void ApplyOrganicPatrolSpeed(bool bForceTrotBurst = false);
 	void StartPatrolLookAroundPause();
 	void RecordVisitedWaypoint(int32 WaypointIdx);
@@ -102,7 +104,8 @@ protected:
 		AActor*& OutBlockingGlassActor,
 		FVector& OutGlassHitLocation) const;
 	void CheckNearbyFlares();
-	void BeginFlareDistraction(APSFlareActor* Flare);
+	void BeginFlareDistraction(APSFlareActor* Flare, bool bIsLit);
+	void BeginUnlitFlareDistraction(const FVector& DropLocation, APSFlareActor* UnlitFlare);
 	void TickFlareDistraction(float DeltaTime, APSRaptorCharacter* Raptor);
 	bool IsLocationFromIgnoredFlare(const FVector& Location, float Tolerance = 260.f) const;
 	void CheckAndPushNearbyDoors(float DeltaTime);
@@ -151,6 +154,10 @@ protected:
 	float PatrolCurrentSpeed = 165.f;
 	float PatrolTrotBurstRemaining = 0.f;
 	float PatrolNextBurstCheckTimer = 5.f;
+	float PatrolStandUpScanTimer = 18.f;
+	bool bPatrolStandingUpScan = false;
+	int32 ForcedPatrolWaypointIndex = INDEX_NONE;
+	float ForcedPatrolOverrideSpeed = -1.f;
 	float PatrolAmbientRoarTimer = 42.f;
 	float DoorTraversalCheckTimer = 0.f;
 
@@ -169,20 +176,31 @@ protected:
 	// Investigate state tracking
 	bool bReachedInvestigatePoint = false;
 	bool bDidDoubleBack = false;
+	bool bInvestigateFastSprint = false;
 	float InvestigateScanTimer = 0.f;
 	float InvestigateScanDuration = 2.5f;
 	FVector InvestigateOriginLocation = FVector::ZeroVector;
 
-	// SuspiciousLockOn state tracking
+	// SuspiciousLockOn (Darkness Curious) state tracking
 	float LockOnTimer = 0.f;
 	int32 LockOnStepsTaken = 0;
 	FVector LockOnPlayerAnchorPos = FVector::ZeroVector;
 	float SuspiciousDismissCooldown = 0.f;
+	bool bCuriousApproachPhase = false;
+	float CuriousApproachLostSightTimer = 0.f;
+	float CuriousApproachRepathTimer = 0.f;
 
-	// Flare distraction state (one-time per flare: 1.85s Roar + 0.8s Disappointed Head Shake -> 10m Search)
+	// Flare distraction state (lit: 10s investigate, <300 cm alert; unlit FlareDrop: 5s investigate, <500 cm alert)
 	TSet<TWeakObjectPtr<APSFlareActor>> IgnoredFlares;
+	TWeakObjectPtr<APSFlareActor> ActiveDistractionFlare;
 	bool bIsFlareDistracted = false;
+	bool bFlareDistractionIsLit = false;
+	bool bReachedDistractionFlare = false;
 	float FlareDistractionTimer = 0.f;
+	float FlareDistractionDuration = 10.0f;
+	float FlareAlertRadius = 300.f;
+	float FlareMoveTimeout = 0.f;
+	float FlareCircleStepTimer = 0.f;
 	bool bFlareDisappointedShakeTriggered = false;
 	FVector ActiveFlareLocation = FVector::ZeroVector;
 	bool bFlareInterruptedChase = false;
@@ -195,14 +213,17 @@ protected:
 	bool bReachedAmbushSpot = false;
 	bool bIsBentDownCamping = false;
 	bool bPendingBentDownCamp = false;
+	bool bPostSearchBendDownCamp = false;
+	bool bPendingPostSearchCamp = false;
 	float AmbushCampDuration = 13.5f;
 	float AmbushCampElapsed = 0.f;
 	float AmbushLostSightTimer = 0.f;
 
-	// Search state tracking
+	// Search state tracking (20-40s slow local patrol investigation)
 	TArray<FVector> SearchSweepPoints;
 	int32 CurrentSearchPointIdx = 0;
 	float SearchPointPauseTimer = 0.f;
+	float SearchDuration = 30.f;
 	bool bCheckingHidingSpot = false;
 	bool bSearchStandingUpScan = false;
 
@@ -210,6 +231,9 @@ protected:
 	float ChaseTelegraphTimer = 0.f;
 	bool bSkipNextChaseTelegraph = false;
 	float LostSightTimer = 0.f;
+	int32 ChaseLostSightCount = 0;
+	float ChaseContinuousSightTime = 0.f;
+	bool bPrevChaseSawPlayer = false;
 	float ChaseRepathTimer = 0.f;
 	bool bChaseMoveFailed = false;
 	TWeakObjectPtr<APSSlamDoor> ActiveBlockingDoor;
@@ -333,10 +357,37 @@ protected:
 	float DeepShadowIlluminationThreshold = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LockOnMinDistance = 1000.f;
+	float LockOnMinDistance = 500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LockOnDuration = 4.5f;
+	float LockOnDuration = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float CuriousDismissCooldownDuration = 8.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PeekingMaxDetectRange = 1000.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float SurfaceTapSprintSpeed = 460.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LitFlarePatrolDetectRange = 900.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LitFlareMidChaseDetectRange = 600.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LitFlareInvestigateDuration = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float LitFlarePlayerAlertRange = 300.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float UnlitFlareInvestigateDuration = 5.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float UnlitFlarePlayerAlertRange = 500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float StillnessMaxMoveSpeed = 25.f;
@@ -363,13 +414,13 @@ protected:
 	float PatrolMoveRetryInterval = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolPauseChance = 0.25f;
+	float PatrolPauseChance = 0.35f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolMinSpeed = 150.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolMaxSpeed = 320.f;
+	float PatrolMaxSpeed = 460.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolCrouchStalkChance = 0.25f;

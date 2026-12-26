@@ -79,9 +79,9 @@ USoundAttenuation* UPSAudioHelper::GetRaptorSpatialAttenuation()
 		Settings.bSpatialize = true;
 		Settings.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
 		Settings.AttenuationShape = EAttenuationShape::Sphere;
-		Settings.AttenuationShapeExtents = FVector(520.f, 0.f, 0.f);
+		Settings.AttenuationShapeExtents = FVector(350.f, 0.f, 0.f);
 		Settings.FalloffDistance = 4200.f;
-		Settings.dBAttenuationAtMax = -38.f;
+		Settings.dBAttenuationAtMax = -42.f;
 		Settings.bEnableOcclusion = false;
 		CachedRaptorAttenuation = Attenuation;
 	}
@@ -241,7 +241,7 @@ void UPSAudioHelper::PlayRandomRaptorFootstep(
 
 	const float ResolvedVolume = (VolumeMultiplier > 0.0f)
 		? VolumeMultiplier
-		: (bIsRunning ? 2.8f : 2.1f);
+		: (bIsRunning ? 2.15f : 1.65f);
 
 	const float Pitch = bIsRunning
 		? FMath::FRandRange(1.00f, 1.08f)
@@ -336,44 +336,44 @@ void UPSAudioHelper::PlayRaptorAudioCueByIndex(
 	{
 	case 0:
 		OutCueName = TEXT("Raptor Footstep (Walk)");
-		PlayRandomRaptorFootstep(WorldContext, Location, false, 2.1f);
+		PlayRandomRaptorFootstep(WorldContext, Location, false, 1.65f);
 		break;
 	case 1:
 		OutCueName = TEXT("Raptor Footstep (Run 1.00-1.08x Pitch)");
-		PlayRandomRaptorFootstep(WorldContext, Location, true, 2.8f);
+		PlayRandomRaptorFootstep(WorldContext, Location, true, 2.15f);
 		break;
 	case 2:
 		OutCueName = TEXT("Raptor Rumble (Patrol / Distant Spot)");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Rumble, Location, 1.95f, 1.0f);
+		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Rumble, Location, 1.55f, 1.0f);
 		break;
 	case 3:
 		OutCueName = TEXT("Raptor Soft Growl (Patrol / Search)");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Soft_Growl, Location, 1.90f, 1.0f);
+		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Soft_Growl, Location, 1.55f, 1.0f);
 		break;
 	case 4:
 		OutCueName = TEXT("Raptor Growl (Close Spot / Search)");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Growl, Location, 2.15f, 1.0f);
+		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Growl, Location, 1.85f, 1.0f);
 		break;
 	case 5:
 		OutCueName = TEXT("Raptor Groan");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Groan, Location, 1.95f, 1.0f);
+		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Groan, Location, 1.55f, 1.0f);
 		break;
 	case 6:
 		OutCueName = TEXT("Raptor Squeal");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Squeal, Location, 2.00f, 1.0f);
+		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Squeal, Location, 1.65f, 1.0f);
 		break;
 	case 7:
 		OutCueName = TEXT("Raptor Scream (Chase)");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Scream, Location, 2.30f, 1.0f);
+		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Scream, Location, 1.85f, 1.0f);
 		break;
 	case 8:
 		OutCueName = TEXT("Raptor Screech (Chase)");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Screech, Location, 2.30f, 1.0f);
+		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Screech, Location, 1.85f, 1.0f);
 		break;
 	case 9:
 	default:
 		OutCueName = TEXT("Raptor Attack Hiss (Sneak Ambush)");
-		PlayRaptorAttackHiss(WorldContext, Location, 2.35f);
+		PlayRaptorAttackHiss(WorldContext, Location, 1.85f);
 		break;
 	}
 }
@@ -585,4 +585,60 @@ void UPSAudioHelper::PlaySurfaceTapClang(
 	const float ClampedVolume = FMath::Clamp(VolumeMultiplier, 0.65f, 1.0f);
 	const float CrispPitch = (PitchMultiplier > 0.0f) ? PitchMultiplier : FMath::FRandRange(1.22f, 1.34f);
 	PlaySpatialSound(WorldContext, Path, Location, ClampedVolume, CrispPitch);
+}
+
+void UPSAudioHelper::PlayFlareDropSound(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	if (!WorldContext)
+	{
+		return;
+	}
+
+	if (LoadSound(PSAudioPaths::Player_Flare_Drop))
+	{
+		PlaySpatialSound(WorldContext, PSAudioPaths::Player_Flare_Drop, Location, VolumeMultiplier, PitchMultiplier);
+		return;
+	}
+
+	PlaySurfaceTapClang(WorldContext, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayFlareTapSurfaceSound(
+	UObject* WorldContext,
+	const FVector& Location,
+	uint8 SurfaceType,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	if (!WorldContext)
+	{
+		return;
+	}
+
+	const TCHAR* Path = PSAudioPaths::Player_Flare_Tap_Object;
+	switch (SurfaceType)
+	{
+	case 0:
+		Path = PSAudioPaths::Player_Flare_Tap_Metal;
+		break;
+	case 1:
+		Path = PSAudioPaths::Player_Flare_Tap_Ground;
+		break;
+	case 2:
+	default:
+		Path = PSAudioPaths::Player_Flare_Tap_Object;
+		break;
+	}
+
+	if (LoadSound(Path))
+	{
+		PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+		return;
+	}
+
+	PlaySurfaceTapClang(WorldContext, Location, VolumeMultiplier, PitchMultiplier);
 }
