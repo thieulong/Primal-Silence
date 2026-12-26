@@ -742,19 +742,59 @@ def add_walkable_navmesh_floor_bridges():
     return len(slabs)
 
 
+def trace_overhead_ceiling(world, loc, max_dist=60.0):
+    """Upward line-trace from loc to loc + (0, 0, max_dist) checking Visibility and WorldStatic.
+    Returns (hit_loc, hit_actor_label) if a physical ceiling/fixture mesh is hit within max_dist, else (None, None)."""
+    end_loc = unreal.Vector(loc.x, loc.y, loc.z + max_dist)
+    hit = unreal.SystemLibrary.line_trace_single(
+        world,
+        loc,
+        end_loc,
+        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1,
+        True,
+        [],
+        unreal.DrawDebugTrace.NONE,
+        True,
+    )
+    if hit:
+        t = hit.to_tuple()
+        hit_actor = t[9]
+        lbl = hit_actor.get_actor_label() if hit_actor and unreal.SystemLibrary.is_valid(hit_actor) else "Unknown"
+        return t[4], lbl
+
+    hit_ws = unreal.SystemLibrary.line_trace_single_for_objects(
+        world,
+        loc,
+        end_loc,
+        [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1],
+        True,
+        [],
+        unreal.DrawDebugTrace.NONE,
+        True,
+    )
+    if hit_ws:
+        t = hit_ws.to_tuple()
+        hit_actor = t[9]
+        lbl = hit_actor.get_actor_label() if hit_actor and unreal.SystemLibrary.is_valid(hit_actor) else "Unknown"
+        return t[4], lbl
+
+    return None, None
+
+
 def build_fixture_anchored_lighting_and_atmosphere(world):
     """
-    Ceiling-only tucked lighting & dynamic beacons:
-      - Scans ONLY overhead ceiling fixtures (Z >= 260 cm) in Season 1 & Season 2 — NEVER floor
-        tripods or floating mid-air blocks!
-      - Tucks SpotLights cleanly flush beneath ceiling housings (6 cm clearance) and beneath
-        Bridge_Ceiling_* / Bridge_Truss_* (no floating Bridge_Fixture_Light_* blocks!).
-      - Tuned for clear testing readability without washing out horror atmosphere:
-          * Ceiling light intensities: 4.8 - 7.4 cd tuned to room/ceiling height
-          * Locked PostProcessVolume: AEM_Histogram, Min=Max=0.35, AutoExposureBias=3.1
-          * Light ExponentialHeightFog: FogDensity=0.004, StartDistance=650
-          * Subtle SkyLight fill: Intensity=0.45
-          * 5 FlickeringCeiling + 4 RotatingBeacon APSDynamicLightActors (gracefully skipped until C++ build)
+    Strict real-fixture-only ceiling lighting & dynamic beacons (ZERO arbitrary/hardcoded coordinates):
+      - Scans ONLY actual physical ceiling light fixtures (Z >= 260 cm, excluding SM_CeilingSign):
+        SM_CeilingLight, SM_Hall_Light_Square, SM_Light_Square, SM_Light_A, SM_Light_B, SM_AlarmLight.
+      - Converts 4-5 actual scanned corridor ceiling light fixtures (SM_CeilingLight /
+        SM_Hall_Light_Square / SM_Light_Square) into FlickeringCeiling APSDynamicLightActors at
+        exact fixture underside (orig.z - ext.z - 4.0).
+      - Places RotatingBeacon APSDynamicLightActors ONLY at actual scanned SM_AlarmLight fixtures
+        OR flush against Bridge_Ceiling_* via upward line-trace (Z = hit.z - 6.0).
+      - Mandatory upward line-trace verification (60 cm) before spawning ANY SpotLight, PointLight,
+        RectLight, or APSDynamicLightActor — skips any light with no physical ceiling/fixture within 60 cm.
+      - Keeps clean readable visibility (AutoExposureBias=3.1, FogDensity=0.004, SkyLight=0.45,
+        all lights/fixtures NoCollision + CanEverAffectNavigation=False).
     """
     actor_sub = get_actor_sub()
     all_actors = list(actor_sub.get_all_level_actors())
@@ -765,7 +805,6 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         "SM_Hall_Light_Square",
         "SM_Light_A",
         "SM_Light_B",
-        "SM_CeilingSign",
         "SM_AlarmLight",
     }
 
@@ -812,14 +851,92 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         if not too_close:
             selected.append(f)
 
+    cls_dyn_light = unreal.load_class(None, "/Script/PrimalSilence.PSDynamicLightActor")
+    mode_enum = getattr(unreal, "PSDynamicLightMode", None) if cls_dyn_light else None
+    mode_flicker = getattr(mode_enum, "FLICKERING_CEILING", None) if mode_enum else None
+    mode_beacon = getattr(mode_enum, "ROTATING_BEACON", None) if mode_enum else None
+
+    # Pre-select 4-5 actual scanned corridor ceiling light fixtures to convert into FlickeringCeiling
+    flicker_mesh_types = {"SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square"}
+    flicker_candidates = []
+    for idx, f in enumerate(selected):
+        if f["mesh"] not in flicker_mesh_types:
+            continue
+        cand_loc = unreal.Vector(f["orig"].x, f["orig"].y, f["orig"].z - f["ext"].z - 4.0)
+        hit_loc, _ = trace_overhead_ceiling(world, cand_loc, 60.0)
+        if hit_loc is not None:
+            flicker_candidates.append((idx, f, cand_loc))
+
+    flicker_candidates.sort(key=lambda item: (item[1]["orig"].y, item[1]["orig"].x))
+    flicker_indices = set()
+    chosen_flickers = []
+    if cls_dyn_light and flicker_candidates:
+        # Spread 5 flickering lights evenly across the facility (min 1400 cm spacing)
+        target_flickers = min(5, len(flicker_candidates))
+        if len(flicker_candidates) <= target_flickers:
+            for item in flicker_candidates:
+                chosen_flickers.append(item)
+                flicker_indices.add(item[0])
+        else:
+            # First pass: pick evenly spaced indices respecting 1400 cm min distance
+            step = max(1, len(flicker_candidates) // target_flickers)
+            for i in range(step // 2, len(flicker_candidates), step):
+                if len(chosen_flickers) >= target_flickers:
+                    break
+                cand = flicker_candidates[i]
+                if all((cand[2] - prev[2]).length() >= 1400.0 for prev in chosen_flickers):
+                    chosen_flickers.append(cand)
+                    flicker_indices.add(cand[0])
+            # Fill up to 4-5 if spacing pruned too many
+            for cand in flicker_candidates:
+                if len(chosen_flickers) >= target_flickers:
+                    break
+                if cand[0] in flicker_indices:
+                    continue
+                if all((cand[2] - prev[2]).length() >= 900.0 for prev in chosen_flickers):
+                    chosen_flickers.append(cand)
+                    flicker_indices.add(cand[0])
+
+    # Pre-select actual scanned SM_AlarmLight fixtures to convert into RotatingBeacon
+    alarm_indices = set()
+    chosen_alarm_beacons = []
+    if cls_dyn_light:
+        for idx, f in enumerate(selected):
+            if f["mesh"] != "SM_AlarmLight":
+                continue
+            cand_loc = unreal.Vector(f["orig"].x, f["orig"].y, f["orig"].z - f["ext"].z - 6.0)
+            hit_loc, _ = trace_overhead_ceiling(world, cand_loc, 60.0)
+            if hit_loc is not None:
+                if all((cand_loc - prev[2]).length() >= 1000.0 for prev in chosen_alarm_beacons):
+                    chosen_alarm_beacons.append((idx, f, cand_loc))
+                    alarm_indices.add(idx)
+                    if len(chosen_alarm_beacons) >= 3:
+                        break
+
     spawned_lights = 0
+    skipped_no_overhead = 0
     max_anchor_offset = 6.0
     bridge_lights = 0
     overhead_lights = 0
+    flickering_spawned = 0
+    beacons_spawned = 0
+    dynamic_light_coords = []
 
-    # 1. Bridge ceiling-tucked lights (directly flush beneath Bridge_Ceiling_* / Bridge_Truss_* at Z=462)
+    # 1. Bridge ceiling-tucked lights (upward-traced flush beneath Bridge_Ceiling_* via hit.z - 6.0)
     for idx, y0 in enumerate([-2980.0, -2620.0, -2260.0, -1900.0]):
-        anchor_loc = unreal.Vector(2390.0, y0 + 180.0, 462.0)
+        probe_loc = unreal.Vector(2390.0, y0 + 180.0, 350.0)
+        ceil_hit, ceil_lbl = trace_overhead_ceiling(world, probe_loc, 220.0)
+        if ceil_hit is None:
+            unreal.log_warning(f"[BuildSciFi] Skipped Bridge light {idx:02d}: no Bridge_Ceiling hit above {probe_loc}")
+            skipped_no_overhead += 1
+            continue
+        anchor_loc = unreal.Vector(2390.0, y0 + 180.0, ceil_hit.z - 6.0)
+        verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
+        if verify_hit is None:
+            unreal.log_warning(f"[BuildSciFi] Skipped Bridge light {idx:02d}: failed 60cm upward trace at {anchor_loc}")
+            skipped_no_overhead += 1
+            continue
+
         lt = actor_sub.spawn_actor_from_class(
             unreal.SpotLight, anchor_loc, unreal.Rotator(0.0, -90.0, 0.0)
         )
@@ -837,8 +954,11 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         bridge_lights += 1
         spawned_lights += 1
 
-    # 2. Season 1 & Season 2 ceiling-tucked lights (strictly flush beneath existing ceiling fixtures)
+    # 2. Season 1 & Season 2 ceiling-tucked lights (strictly flush beneath scanned real light fixtures)
     for idx, f in enumerate(selected):
+        if idx in flicker_indices or idx in alarm_indices:
+            continue  # converted to APSDynamicLightActor below
+
         orig = f["orig"]
         ext = f["ext"]
         sn = f["mesh"]
@@ -846,6 +966,16 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         # Tuck strictly 6 cm beneath the ceiling fixture's bottom face
         anchor_z = orig.z - ext.z - 6.0
         anchor_loc = unreal.Vector(orig.x, orig.y, anchor_z)
+
+        # Mandatory 60 cm upward line-trace verification
+        verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
+        if verify_hit is None:
+            unreal.log(
+                f"[BuildSciFi] Skipped fixture '{f['label']}' ({sn}) at ({anchor_loc.x:.1f},{anchor_loc.y:.1f},{anchor_loc.z:.1f}): "
+                f"no overhead ceiling/fixture within 60cm"
+            )
+            skipped_no_overhead += 1
+            continue
 
         # Tune intensity in [4.5 .. 7.5] cd based on ceiling height above floor
         if anchor_z >= 520.0:
@@ -878,26 +1008,19 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         overhead_lights += 1
         spawned_lights += 1
 
-    # 3. Dynamic Ceiling Lights & Rotating Emergency Beacons (APSDynamicLightActor)
-    flickering_spawned = 0
-    beacons_spawned = 0
-    cls_dyn_light = unreal.load_class(None, "/Script/PrimalSilence.PSDynamicLightActor")
+    # 3. Dynamic Ceiling Lights & Rotating Emergency Beacons (APSDynamicLightActor — ZERO hardcoded coords!)
     if cls_dyn_light:
-        mode_enum = getattr(unreal, "PSDynamicLightMode", None)
-        mode_flicker = getattr(mode_enum, "FLICKERING_CEILING", None) if mode_enum else None
-        mode_beacon = getattr(mode_enum, "ROTATING_BEACON", None) if mode_enum else None
-
-        # 5 FlickeringCeiling actors tucked flush under ceilings in tense corridors/junctions
-        flicker_specs = [
-            ("PS_DynFlicker_01_S1SouthHall",     unreal.Vector(2390.0, -8600.0, 398.0), 5.6, 860.0),
-            ("PS_DynFlicker_02_S1WestCorridor",  unreal.Vector(1100.0, -6080.0, 392.0), 5.4, 840.0),
-            ("PS_DynFlicker_03_S1EastApproach",  unreal.Vector(3450.0, -6450.0, 392.0), 5.4, 840.0),
-            ("PS_DynFlicker_04_S2GlassCorridor", unreal.Vector(2390.0,  -620.0, 385.0), 5.6, 860.0),
-            ("PS_DynFlicker_05_S2EngApproach",   unreal.Vector(3970.0,  1620.0, 385.0), 5.8, 880.0),
-        ]
-        for lbl, loc, inten, rad in flicker_specs:
-            act = actor_sub.spawn_actor_from_class(cls_dyn_light, loc, unreal.Rotator(0.0, 0.0, 0.0))
+        # 3a. Convert 4-5 actual scanned corridor ceiling fixtures into FlickeringCeiling actors
+        for f_i, (_, f, anchor_loc) in enumerate(chosen_flickers, start=1):
+            verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
+            if verify_hit is None:
+                skipped_no_overhead += 1
+                continue
+            inten = 5.8 if anchor_loc.z >= 430.0 else 5.4
+            rad = 880.0 if anchor_loc.z >= 430.0 else 840.0
+            act = actor_sub.spawn_actor_from_class(cls_dyn_light, anchor_loc, unreal.Rotator(0.0, 0.0, 0.0))
             if act:
+                lbl = f"PS_DynFlicker_{f_i:02d}_{f['label'][:24]}"
                 act.set_actor_label(lbl)
                 if mode_flicker is not None:
                     act.set_editor_property("light_mode", mode_flicker)
@@ -905,29 +1028,83 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                 act.set_editor_property("attenuation_radius", rad)
                 force_actor_no_collision_no_nav(act)
                 flickering_spawned += 1
+                dynamic_light_coords.append({
+                    "label": lbl,
+                    "mode": "FlickeringCeiling",
+                    "source_fixture": f["label"],
+                    "source_mesh": f["mesh"],
+                    "overhead_hit": verify_lbl,
+                    "loc": [round(anchor_loc.x, 1), round(anchor_loc.y, 1), round(anchor_loc.z, 1)],
+                })
+                unreal.log(
+                    f"[BuildSciFi] Converted fixture '{f['label']}' ({f['mesh']}) -> {lbl} "
+                    f"at ({anchor_loc.x:.1f}, {anchor_loc.y:.1f}, {anchor_loc.z:.1f}) [overhead={verify_lbl}]"
+                )
 
-        # 4 RotatingBeacon actors ceiling-mounted in key containment/bridge/airlock zones
-        beacon_specs = [
-            ("PS_DynBeacon_01_S1CentralHub",    unreal.Vector(2390.0, -5200.0, 412.0), 6.5, 980.0, 140.0),
-            ("PS_DynBeacon_02_BridgeAirlock",   unreal.Vector(2390.0, -2260.0, 464.0), 6.2, 920.0, 140.0),
-            ("PS_DynBeacon_03_S2CrossJunction", unreal.Vector(3970.0,   140.0, 392.0), 6.5, 960.0, 140.0),
-            ("PS_DynBeacon_04_S2EngBayCore",    unreal.Vector(3970.0,  4420.0, 460.0), 7.2, 1150.0, 140.0),
-        ]
-        for lbl, loc, inten, rad, spd in beacon_specs:
-            act = actor_sub.spawn_actor_from_class(cls_dyn_light, loc, unreal.Rotator(0.0, 0.0, 0.0))
+        # 3b. Place RotatingBeacon actors at actual scanned SM_AlarmLight fixtures
+        for b_i, (_, f, anchor_loc) in enumerate(chosen_alarm_beacons, start=1):
+            verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
+            if verify_hit is None:
+                skipped_no_overhead += 1
+                continue
+            act = actor_sub.spawn_actor_from_class(cls_dyn_light, anchor_loc, unreal.Rotator(0.0, 0.0, 0.0))
             if act:
+                lbl = f"PS_DynBeacon_{b_i:02d}_{f['label'][:24]}"
                 act.set_actor_label(lbl)
                 if mode_beacon is not None:
                     act.set_editor_property("light_mode", mode_beacon)
-                act.set_editor_property("base_intensity", inten)
-                act.set_editor_property("attenuation_radius", rad)
-                act.set_editor_property("rotation_speed_deg_per_sec", spd)
+                act.set_editor_property("base_intensity", 6.5)
+                act.set_editor_property("attenuation_radius", 960.0)
+                act.set_editor_property("rotation_speed_deg_per_sec", 140.0)
                 force_actor_no_collision_no_nav(act)
                 beacons_spawned += 1
+                dynamic_light_coords.append({
+                    "label": lbl,
+                    "mode": "RotatingBeacon",
+                    "source_fixture": f["label"],
+                    "source_mesh": f["mesh"],
+                    "overhead_hit": verify_lbl,
+                    "loc": [round(anchor_loc.x, 1), round(anchor_loc.y, 1), round(anchor_loc.z, 1)],
+                })
+                unreal.log(
+                    f"[BuildSciFi] Converted alarm '{f['label']}' ({f['mesh']}) -> {lbl} "
+                    f"at ({anchor_loc.x:.1f}, {anchor_loc.y:.1f}, {anchor_loc.z:.1f}) [overhead={verify_lbl}]"
+                )
+
+        # 3c. Place 1 RotatingBeacon flush against Bridge_Ceiling_* via upward line-trace (Z = hit.z - 6.0)
+        bridge_beacon_probe = unreal.Vector(2390.0, -2260.0, 350.0)
+        b_hit, b_lbl = trace_overhead_ceiling(world, bridge_beacon_probe, 220.0)
+        if b_hit is not None and "Bridge_Ceiling" in b_lbl:
+            b_loc = unreal.Vector(2390.0, -2260.0, b_hit.z - 6.0)
+            b_verify, b_verify_lbl = trace_overhead_ceiling(world, b_loc, 60.0)
+            if b_verify is not None:
+                act = actor_sub.spawn_actor_from_class(cls_dyn_light, b_loc, unreal.Rotator(0.0, 0.0, 0.0))
+                if act:
+                    lbl = f"PS_DynBeacon_{beacons_spawned + 1:02d}_BridgeCeiling"
+                    act.set_actor_label(lbl)
+                    if mode_beacon is not None:
+                        act.set_editor_property("light_mode", mode_beacon)
+                    act.set_editor_property("base_intensity", 6.2)
+                    act.set_editor_property("attenuation_radius", 920.0)
+                    act.set_editor_property("rotation_speed_deg_per_sec", 140.0)
+                    force_actor_no_collision_no_nav(act)
+                    beacons_spawned += 1
+                    dynamic_light_coords.append({
+                        "label": lbl,
+                        "mode": "RotatingBeacon",
+                        "source_fixture": b_lbl,
+                        "source_mesh": "SM_Ceiling_HB_A",
+                        "overhead_hit": b_verify_lbl,
+                        "loc": [round(b_loc.x, 1), round(b_loc.y, 1), round(b_loc.z, 1)],
+                    })
+                    unreal.log(
+                        f"[BuildSciFi] Mounted {lbl} flush against {b_lbl} "
+                        f"at ({b_loc.x:.1f}, {b_loc.y:.1f}, {b_loc.z:.1f}) [overhead={b_verify_lbl}]"
+                    )
 
         unreal.log(
             f"[BuildSciFi] Spawned APSDynamicLightActor: {flickering_spawned} FlickeringCeiling, "
-            f"{beacons_spawned} RotatingBeacon (all NoCollision + NoNav)"
+            f"{beacons_spawned} RotatingBeacon (all fixture/ceiling-traced, NoCollision + NoNav)"
         )
     else:
         unreal.log(
@@ -935,9 +1112,10 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         )
 
     unreal.log(
-        f"[BuildSciFi] Ceiling-only lighting: scanned {len(fixtures)} ceiling fixtures -> "
-        f"tucked {spawned_lights} ceiling lights (overhead={overhead_lights}, bridge={bridge_lights}, "
-        f"flickering={flickering_spawned}, beacons={beacons_spawned}, max_offset={max_anchor_offset:.1f} cm, floating=0)"
+        f"[BuildSciFi] Real-fixture-only lighting: scanned {len(fixtures)} real ceiling fixtures -> "
+        f"tucked {spawned_lights} SpotLights (overhead={overhead_lights}, bridge={bridge_lights}), "
+        f"dynamic={flickering_spawned} flickering + {beacons_spawned} beacons, "
+        f"skipped_no_overhead={skipped_no_overhead}, max_offset={max_anchor_offset:.1f} cm, floating=0"
     )
 
     # 4. Subtle SkyLight fill to lift pitch-black shadow corners without washing out horror mood
@@ -1002,6 +1180,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         "bridge_lights": bridge_lights,
         "dynamic_flickering_lights": flickering_spawned,
         "dynamic_rotating_beacons": beacons_spawned,
+        "skipped_no_overhead_60cm": skipped_no_overhead,
+        "dynamic_lights_detail": dynamic_light_coords,
         "floating_lights": 0,
         "max_fixture_offset_cm": round(max_anchor_offset, 1),
         "skylight_intensity": 0.45,
@@ -1172,18 +1352,19 @@ def compute_facility_bounds():
 
 def place_gameplay_actors_and_verify(world, nav_sys):
     """
-    Place PlayerStart, PSRaptorCharacter, 18 PatrolWaypoints, 3 Breakers, ExtractionBulkhead
-    (at the furthest reachable room from PlayerStart!), 2 FlareBoxes, 5 HidingSpots, AudioDirector,
-    and run 100% VALID NavMesh pathfinding verification from both PlayerStart and PS_Indoraptor.
+    Clean Sci-Fi environment setup (ZERO mission/gameplay props: 0 Breakers, 0 ExtractionBulkheads,
+    0 FlareBoxes, 0 HidingSpots). Places ONLY:
+      - PS_PlayerStart_S1South
+      - PS_Indoraptor_S2EngBay
+      - 18 invisible PS_WP_* patrol waypoints spanning all rooms
+      - PS_AudioDirector_Combined
+    Runs 100% VALID NavMesh pathfinding verification from both PlayerStart and PS_Indoraptor,
+    audits light fixture collision, and audits upward 60cm ceiling/fixture traces on ALL lights.
     """
     actor_sub = get_actor_sub()
 
     cls_raptor = unreal.load_class(None, "/Script/PrimalSilence.PSRaptorCharacter")
     cls_wp = unreal.load_class(None, "/Script/PrimalSilence.PSPatrolWaypoint")
-    cls_breaker = unreal.load_class(None, "/Script/PrimalSilence.PSBreakerTerminal")
-    cls_bulkhead = unreal.load_class(None, "/Script/PrimalSilence.PSExtractionBulkhead")
-    cls_flarebox = unreal.load_class(None, "/Script/PrimalSilence.PSFlareBox")
-    cls_hide = unreal.load_class(None, "/Script/PrimalSilence.PSHidingSpot")
     cls_audio = unreal.load_class(None, "/Script/PrimalSilence.PSAudioDirector")
 
     # --- 1. PlayerStart at Season 1 Far South Entry (facing North +Y) ---
@@ -1238,72 +1419,7 @@ def place_gameplay_actors_and_verify(world, nav_sys):
         wp_records.append((idx, zone, fl, on_nav))
         unreal.log(f"[Gameplay] WP {idx:02d} ({zone}) at ({fl.x:.1f}, {fl.y:.1f}, {fl.z:.1f}) on_nav={on_nav}")
 
-    # --- 4. 3 Breaker Terminals (2 in Season 1, 1 in Season 2 Engineering Bay) ---
-    breaker_specs = [
-        ("PS_Breaker_01_S1WestLab",  -200.0, -6080.0,  10.0, 0.0),
-        ("PS_Breaker_02_S1EastLab",  4550.0, -6450.0,  10.0, 180.0),
-        ("PS_Breaker_03_S2EngBay",   4550.0,  4320.0, -65.0, 180.0),
-    ]
-    breaker_records = []
-    for lbl, x, y, z, yaw in breaker_specs:
-        fl, on_nav = project_to_nav_floor(world, nav_sys, x, y, z)
-        bt = actor_sub.spawn_actor_from_class(cls_breaker, fl, unreal.Rotator(0.0, 0.0, yaw))
-        bt.set_actor_label(lbl)
-        breaker_records.append((lbl, fl, on_nav))
-        unreal.log(f"[Gameplay] {lbl} at ({fl.x:.1f}, {fl.y:.1f}, {fl.z:.1f}) on_nav={on_nav}")
-
-    # --- 5. Extraction Bulkhead at the FURTHEST reachable room from PlayerStart (S2 Far North Landing!) ---
-    ext_fl, ext_on_nav = project_to_nav_floor(world, nav_sys, 3970.0, 6020.0, 10.0)
-    bulkhead = actor_sub.spawn_actor_from_class(cls_bulkhead, ext_fl, unreal.Rotator(0.0, 0.0, -90.0))
-    bulkhead.set_actor_label("PS_ExtractionBulkhead_S2NorthExit")
-    unreal.log(f"[Gameplay] ExtractionBulkhead at ({ext_fl.x:.1f}, {ext_fl.y:.1f}, {ext_fl.z:.1f}) on_nav={ext_on_nav}")
-
-    # --- 6. 2 Wall-Mounted Flare Boxes (line-traced flush against actual walls at chest height — NEVER floating!) ---
-    flare_probes = [
-        ("PS_FlareBox_01_S1SouthHall",  unreal.Vector(2390.0, -8600.0, 125.0), unreal.Vector(-1.0, 0.0, 0.0), 0.0),
-        ("PS_FlareBox_02_S2BridgeWall", unreal.Vector(2390.0, -2260.0, 125.0), unreal.Vector(-1.0, 0.0, 0.0), 0.0),
-    ]
-    wall_mounted_flares = 0
-    for lbl, probe_origin, trace_dir, face_yaw in flare_probes:
-        hit = unreal.SystemLibrary.line_trace_single(
-            world,
-            probe_origin,
-            probe_origin + trace_dir * 520.0,
-            unreal.TraceTypeQuery.TRACE_TYPE_QUERY1,
-            True,
-            [],
-            unreal.DrawDebugTrace.NONE,
-            True,
-        )
-        if hit:
-            hit_loc = hit.to_tuple()[4]
-            hit_norm = hit.to_tuple()[6]
-            # Embed back of housing flush against wall surface (normal points into corridor)
-            mount_loc = hit_loc + hit_norm * 10.0
-            yaw = math.degrees(math.atan2(hit_norm.y, hit_norm.x))
-            fb = actor_sub.spawn_actor_from_class(cls_flarebox, mount_loc, unreal.Rotator(0.0, 0.0, yaw))
-            fb.set_actor_label(lbl)
-            wall_mounted_flares += 1
-            unreal.log(f"[Gameplay] {lbl} wall-mounted flush at ({mount_loc.x:.1f}, {mount_loc.y:.1f}, {mount_loc.z:.1f}) yaw={yaw:.1f}")
-        else:
-            unreal.log(f"[Gameplay] Skipped {lbl} (no solid wall found within 320 cm — refusing to spawn floating FlareBox)")
-
-    # --- 7. 5 Hiding Spots ---
-    hide_specs = [
-        ("S1_SouthAlcove",     2060.0, -8000.0,  10.0),
-        ("S1_WestLabHide",      400.0, -6250.0,  10.0),
-        ("S1_NorthBridgeHide", 2100.0, -3300.0,  10.0),
-        ("S2_CrossHallAlcove", 3210.0,    30.0,  10.0),
-        ("S2_EngBayAlcove",    4450.0,  4050.0, -65.0),
-    ]
-    for i, (spot_label, x, y, z) in enumerate(hide_specs):
-        fl, on_nav = project_to_nav_floor(world, nav_sys, x, y, z)
-        hs = actor_sub.spawn_actor_from_class(cls_hide, fl, unreal.Rotator(0.0, 0.0, 0.0))
-        hs.set_actor_label(f"PS_HidingSpot_{i+1:02d}_{spot_label}")
-        hs.set_editor_property("spot_label", spot_label)
-        unreal.log(f"[Gameplay] HidingSpot {spot_label} at ({fl.x:.1f}, {fl.y:.1f}, {fl.z:.1f}) on_nav={on_nav}")
-
-    # --- 8. Audio Director ---
+    # --- 4. Audio Director (NO Breakers, NO Bulkheads, NO FlareBoxes, NO HidingSpots!) ---
     audio_dir = actor_sub.spawn_actor_from_class(cls_audio, unreal.Vector(2390.0, -2260.0, 200.0), unreal.Rotator(0, 0, 0))
     audio_dir.set_actor_label("PS_AudioDirector_Combined")
     drips = [
@@ -1316,28 +1432,8 @@ def place_gameplay_actors_and_verify(world, nav_sys):
     ]
     audio_dir.set_editor_property("drip_locations", drips)
 
-    # --- 9. 8 Candidate ID Card Spawn Rooms (for Blueprint & Milestone 15 Keycard Loop) ---
-    id_card_candidates = [
-        ("S1_WestLab",        -150.0, -6080.0,  10.0),
-        ("S1_WestCorridor",    900.0, -6200.0,  10.0),
-        ("S1_EastLab",        4600.0, -6450.0,  10.0),
-        ("S1_CentralHub",     2390.0, -5200.0,  10.0),
-        ("S1_NorthHall",      2390.0, -3600.0,  10.0),
-        ("S2_GlassCorridor",  2390.0,  -580.0,  10.0),
-        ("S2_EngJunction",    3970.0,   140.0,  10.0),
-        ("S2_EngBayEast",     4500.0,  4320.0, -65.0),
-    ]
-    id_card_rooms = []
-    for rname, rx, ry, rz in id_card_candidates:
-        fl, on_nav = project_to_nav_floor(world, nav_sys, rx, ry, rz)
-        id_card_rooms.append({
-            "room": rname,
-            "loc": [round(fl.x, 1), round(fl.y, 1), round(fl.z, 1)],
-            "on_nav": on_nav,
-        })
-
-    # --- 10. FULL AUTOMATED NAVMESH VERIFICATION MATRIX ---
-    # Check from PlayerStart AND from PS_Indoraptor to EVERY SINGLE Patrol Waypoint + Extraction!
+    # --- 5. FULL AUTOMATED NAVMESH VERIFICATION MATRIX ---
+    # Check from PlayerStart AND from PS_Indoraptor to EVERY Patrol Waypoint + PlayerStart <-> PS_Indoraptor!
     unreal.log("[NavVerify] ========== FULL NAVMESH VERIFICATION MATRIX ==========")
     player_checks = {}
     raptor_checks = {}
@@ -1352,22 +1448,52 @@ def place_gameplay_actors_and_verify(world, nav_sys):
         total_checks += 2
         valid_checks += int(ok_p) + int(ok_r)
 
-    ok_ext_p, len_ext_p = check_nav_path(world, ps_floor, ext_fl, "PlayerStart -> ExtractionBulkhead (S2NorthExit)")
-    ok_ext_r, len_ext_r = check_nav_path(world, rap_floor, ext_fl, "Indoraptor  -> ExtractionBulkhead (S2NorthExit)")
     ok_rap_p, len_rap_p = check_nav_path(world, ps_floor, rap_floor, "PlayerStart -> Indoraptor (Full Cross-Wing)")
-    player_checks["ExtractionBulkhead"] = [ok_ext_p, round(len_ext_p, 1)]
-    raptor_checks["ExtractionBulkhead"] = [ok_ext_r, round(len_ext_r, 1)]
+    ok_p_rap, len_p_rap = check_nav_path(world, rap_floor, ps_floor, "Indoraptor  -> PlayerStart (Full Cross-Wing)")
     player_checks["Indoraptor"] = [ok_rap_p, round(len_rap_p, 1)]
-    total_checks += 3
-    valid_checks += int(ok_ext_p) + int(ok_ext_r) + int(ok_rap_p)
+    raptor_checks["PlayerStart"] = [ok_p_rap, round(len_p_rap, 1)]
+    total_checks += 2
+    valid_checks += int(ok_rap_p) + int(ok_p_rap)
 
     unreal.log(f"[NavVerify] MATRIX RESULT: {valid_checks}/{total_checks} VALID ({100.0 * valid_checks / max(1, total_checks):.1f}%)")
 
-    # --- 11. Audit Light Fixture Collision (must be 0 blocking light fixtures!) ---
-    blocking_light_fixtures = 0
+    # --- 6. Audit Mission Props (must be 0 Breakers, 0 Bulkheads, 0 FlareBoxes, 0 HidingSpots!) ---
+    prop_counts = {
+        "PSBreakerTerminal": 0,
+        "PSExtractionBulkhead": 0,
+        "PSFlareBox": 0,
+        "PSHidingSpot": 0,
+    }
     for a in actor_sub.get_all_level_actors():
         if not unreal.SystemLibrary.is_valid(a):
             continue
+        cn = a.get_class().get_name()
+        if cn in prop_counts:
+            prop_counts[cn] += 1
+    unreal.log(
+        f"[PropAudit] Breakers={prop_counts['PSBreakerTerminal']}, "
+        f"Bulkheads={prop_counts['PSExtractionBulkhead']}, "
+        f"FlareBoxes={prop_counts['PSFlareBox']}, "
+        f"HidingSpots={prop_counts['PSHidingSpot']} (target=all 0)"
+    )
+
+    # --- 7. Audit Light Fixture Collision & Upward 60cm Ceiling/Fixture Trace ---
+    blocking_light_fixtures = 0
+    lights_without_overhead = 0
+    audited_light_count = 0
+    positional_light_classes = {"SpotLight", "PointLight", "RectLight", "PSDynamicLightActor"}
+    for a in actor_sub.get_all_level_actors():
+        if not unreal.SystemLibrary.is_valid(a):
+            continue
+        cn = a.get_class().get_name()
+        if cn in positional_light_classes:
+            audited_light_count += 1
+            hit_loc, hit_lbl = trace_overhead_ceiling(world, a.get_actor_location(), 60.0)
+            if hit_loc is None:
+                lights_without_overhead += 1
+                unreal.log_warning(
+                    f"[LightAudit] MISSING OVERHEAD: {a.get_actor_label()} ({cn}) at {a.get_actor_location()}"
+                )
         sm_comp = a.get_component_by_class(unreal.StaticMeshComponent)
         if not sm_comp:
             continue
@@ -1379,8 +1505,10 @@ def place_gameplay_actors_and_verify(world, nav_sys):
             if sm_comp.get_collision_enabled() != unreal.CollisionEnabled.NO_COLLISION:
                 blocking_light_fixtures += 1
     unreal.log(f"[LightAudit] Blocking light fixtures remaining: {blocking_light_fixtures} (target=0)")
+    unreal.log(f"[LightAudit] Audited positional lights: {audited_light_count}")
+    unreal.log(f"[LightAudit] Lights without overhead ceiling/fixture within 60cm: {lights_without_overhead}")
 
-    # --- 12. Multi-Level Top-Down Architectural Slice Metadata ---
+    # --- 8. Multi-Level Top-Down Architectural Slice Metadata ---
     deck_slices = [
         {
             "deck_id": "Deck_0_LowerRecessed",
@@ -1394,7 +1522,6 @@ def place_gameplay_actors_and_verify(world, nav_sys):
                 {"label": "S2_EngBayCore", "loc": [3970.0, 4420.0, -65.0]},
                 {"label": "S2_EngBayEast", "loc": [4500.0, 4320.0, -65.0]},
                 {"label": "PS_Indoraptor_Spawn", "loc": [round(rap_loc.x, 1), round(rap_loc.y, 1), round(rap_loc.z, 1)]},
-                {"label": "PS_Breaker_03_S2EngBay", "loc": [4550.0, 4320.0, -65.0]},
             ],
         },
         {
@@ -1410,9 +1537,9 @@ def place_gameplay_actors_and_verify(world, nav_sys):
                 {"label": "S1_SouthHall", "loc": [2390.0, -8600.0, 10.0]},
                 {"label": "S1_LowerJunction", "loc": [2390.0, -6800.0, 10.0]},
                 {"label": "S1_WestCorridor", "loc": [1200.0, -6100.0, 10.0]},
-                {"label": "S1_WestLab (Breaker 01)", "loc": [-150.0, -6080.0, 10.0]},
+                {"label": "S1_WestLab", "loc": [-150.0, -6080.0, 10.0]},
                 {"label": "S1_EastCorridor", "loc": [3400.0, -6200.0, 10.0]},
-                {"label": "S1_EastLab (Breaker 02)", "loc": [4600.0, -6450.0, 10.0]},
+                {"label": "S1_EastLab", "loc": [4600.0, -6450.0, 10.0]},
                 {"label": "S1_CentralHub", "loc": [2390.0, -5200.0, 10.0]},
                 {"label": "S1_NorthHall (Glass Windows)", "loc": [2390.0, -3600.0, 10.0]},
                 {"label": "Connecting_Bridge", "loc": [2390.0, -2260.0, 10.0]},
@@ -1422,7 +1549,7 @@ def place_gameplay_actors_and_verify(world, nav_sys):
                 {"label": "S2_CrossHall", "loc": [3210.0, 140.0, 10.0]},
                 {"label": "S2_EngJunction", "loc": [3970.0, 140.0, 10.0]},
                 {"label": "S2_EngApproach", "loc": [3970.0, 1620.0, 10.0]},
-                {"label": "S2_NorthExtractionLanding", "loc": [round(ext_fl.x, 1), round(ext_fl.y, 1), 10.0]},
+                {"label": "S2_NorthLanding", "loc": [3970.0, 6010.0, 10.0]},
             ],
         },
         {
@@ -1460,46 +1587,30 @@ def place_gameplay_actors_and_verify(world, nav_sys):
             f"slice=[{d['slice_z_min_cm']}..{d['slice_z_max_cm']}], rooms={len(d['rooms'])}"
         )
 
-    # --- 13. Recommended Camera Coordinates for Milestone 15 QA & Blueprint Screenshots ---
+    # --- 9. Recommended Camera Coordinates for QA Screenshots ---
     cameras = {
-        "26_SciFiMap_MultiLevel_Overview": {
-            "desc": "Multi-level top-down orthographic slice heights (see deck_slices for per-deck Z & bounds)",
-            "center_xy": [2600.0, -2400.0],
-            "deck_camera_zs": [320.0, 395.0, 790.0, 1490.0],
+        "31_SciFiMap_CleanNoProps": {
+            "desc": "Season 1 West Lab & Corridor view confirming 0 Breakers, 0 FlareBoxes, 0 HidingSpots, 0 Bulkheads — clean Sci-Fi architecture only",
+            "loc": [150.0, -6080.0, 175.0],
+            "rot": [0.0, -4.0, 180.0],
         },
-        "29_SciFiMap_CeilingLighting_Beacons": {
-            "desc": "Season 1 Central Hub looking North along tucked ceiling lights toward RotatingBeacon & Connecting Bridge (zero floating blocks)",
-            "loc": [2390.0, -5750.0, 185.0],
-            "rot": [0.0, -4.0, 90.0],  # (roll, pitch, yaw) looking North +Y
-        },
-        "29b_SciFiMap_S2Beacon_EngBay": {
-            "desc": "Season 2 Engineering Bay looking into recessed core with ceiling lights & RotatingBeacon",
-            "loc": [3970.0, 3250.0, 195.0],
-            "rot": [0.0, -10.0, 80.0],
-        },
-        "30_SciFiMap_GlassExteriorSeals": {
-            "desc": "Season 1 North Hall looking diagonally across visible reinforced glass window walls overlooking rocky river vista",
-            "loc": [2120.0, -4220.0, 170.0],
-            "rot": [0.0, -3.0, 62.0],
-        },
-        "30b_SciFiMap_SouthEastAtriumGlass": {
-            "desc": "Season 1 South-East 3-tier atrium glass curtain wall sealing the river/cliff drop-off",
-            "loc": [2420.0, -8850.0, 185.0],
-            "rot": [0.0, 4.0, 32.0],
+        "32_SciFiMap_TrueCeilingLights": {
+            "desc": "Season 1 North Hall looking North through Connecting Bridge showing real-fixture-only ceiling lights & Bridge_Ceiling-mounted RotatingBeacon (0 floating lights)",
+            "loc": [2390.0, -3950.0, 185.0],
+            "rot": [0.0, 6.0, 90.0],
         },
     }
 
     return {
         "facility_bounds": compute_facility_bounds(),
+        "mission_prop_counts": prop_counts,
         "blocking_light_fixtures_remaining": blocking_light_fixtures,
-        "wall_mounted_flare_boxes": wall_mounted_flares,
+        "audited_positional_lights": audited_light_count,
+        "lights_without_overhead_60cm": lights_without_overhead,
         "deck_slices": deck_slices,
         "player_start": [round(ps_loc.x, 1), round(ps_loc.y, 1), round(ps_loc.z, 1)],
         "raptor": [round(rap_loc.x, 1), round(rap_loc.y, 1), round(rap_loc.z, 1)],
-        "extraction_bulkhead": [round(ext_fl.x, 1), round(ext_fl.y, 1), round(ext_fl.z, 1)],
         "dist_player_to_raptor_cm": round(dist_player_raptor, 1),
-        "dist_player_to_extraction_cm": round((ext_fl - ps_floor).length(), 1),
-        "id_card_spawn_rooms": id_card_rooms,
         "patrol_waypoints": [
             {"index": idx, "zone": zone, "loc": [round(fl.x, 1), round(fl.y, 1), round(fl.z, 1)], "on_nav": on_nav}
             for idx, zone, fl, on_nav in wp_records

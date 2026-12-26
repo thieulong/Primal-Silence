@@ -255,7 +255,7 @@ protected:
 
 	// Tuning parameters
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SightMaxRange = 3800.f;
+	float SightMaxRange = 6500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float SightHalfAngleDeg = 110.f; // 220 deg total FOV (front, left, right — NOT directly behind)
@@ -343,6 +343,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float LostSightDuration = 7.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float ChaseUnreachableTimeout = 18.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float StillnessMaxMouseDelta = 1.5f;
