@@ -44,6 +44,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|Movement")
 	bool IsQuadrupedStance() const { return CurrentCrouchStalkAlpha > 0.5f; }
 
+	/** Returns the true live world location of the Indoraptor's head/jaws (for spatial audio & jumpscare camera lock-on). */
+	UFUNCTION(BlueprintPure, Category = "Raptor|Audio")
+	FVector GetHeadAudioLocation() const;
+
 	/** Plays distance-aware spot vocalization (growl <= 1200 cm, rumble > 1200 cm). */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
 	void PlaySpotVocal(float Distance);
@@ -144,9 +148,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewRoarRecoveryPose();
 
-	/** Capture distance threshold during Chase/SneakAttack. */
+	/** Capture distance threshold during Chase/SneakAttack (scaled for +20% Indoraptor snout reach). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
-	float CaptureRadius = 160.f;
+	float CaptureRadius = 300.f;
 
 	/** Default to 4-legged posture (~75-80%) when not chasing. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Raptor|Movement")
@@ -207,13 +211,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float GlassSlamShakeRadius = 1400.f;
 
-	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (2.83 -> ~3.61m tall heavy presence). */
+	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (3.40 -> +20% larger ~4.33m tall apex presence). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 2.83f;
+	float IndoraptorMeshScale = 3.40f;
 
-	/** Non-uniform actor-space scale for a broader, more muscular silhouette (X=length 2.86, Y=lateral bulk 3.22, Z=height 2.83). */
+	/** Non-uniform actor-space scale for a broader, more muscular silhouette (X=length 3.43, Y=lateral bulk 3.86, Z=height 3.40). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	FVector IndoraptorMeshScale3D = FVector(2.86f, 3.22f, 2.83f);
+	FVector IndoraptorMeshScale3D = FVector(3.43f, 3.86f, 3.40f);
 
 protected:
 	struct FPSRaptorBonePoseParams
@@ -280,6 +284,7 @@ protected:
 	void EnsureSkeletonCache();
 	float ComputeGroundZ() const;
 	float ComputeForwardWallPullback() const;
+	void ComputeLateralWallYawLimits(float& OutMinYawDeg, float& OutMaxYawDeg) const;
 	void ResetFootTargets(float GroundZ);
 	void BuildProxyGeometry();
 	void HideProxyGeometry();
@@ -291,7 +296,6 @@ protected:
 	void UpdateAmbientVocalizations(float DeltaTime, EPSRaptorState State);
 	void UpdateBreathAudio(EPSRaptorState State);
 	void CheckCaptureOverlap();
-	FVector GetHeadAudioLocation() const;
 
 	/** Pivot at capsule bottom (Actor +X Forward, +Y Right, +Z Up) driving the real Indoraptor mesh. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
@@ -454,7 +458,7 @@ protected:
 	float DisappointedShakeTimer = 0.f;
 	float DisappointedShakeDuration = 0.8f;
 
-	// Forward wall-clip pullback (6-ray fan up to -115 cm so snout/head/arms never clip walls or glass doors)
+	// Forward wall-clip pullback (multi-height 14-ray fan up to -190 cm so snout/head/arms never clip walls or glass doors)
 	float CurrentWallPullbackX = 0.f;
 
 	// Showcase Gym mode state

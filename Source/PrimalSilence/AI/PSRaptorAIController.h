@@ -408,7 +408,7 @@ protected:
 	float SearchHidingSpotRadius = 900.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SafeSpawnMinDistFromPlayer = 2500.f;
+	float SafeSpawnMinDistFromPlayer = 7000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolMoveRetryInterval = 0.25f;

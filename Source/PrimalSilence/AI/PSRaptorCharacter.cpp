@@ -898,47 +898,59 @@ float APSRaptorCharacter::ComputeForwardWallPullback() const
 
 	const FVector ActorLoc = GetActorLocation();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
-	const FVector Right = GetActorRightVector().GetSafeNormal2D();
 	if (Forward.IsNearlyZero())
 	{
 		return 0.f;
 	}
 
-	// 6-ray fan: center + left/right +/-35 cm shoulder offsets at BOTH eye height (Z + 110) and chest height (Z + 65)
-	static constexpr float Heights[2] = { 110.f, 65.f };
-	static constexpr float LateralOffsets[3] = { 0.f, -35.f, 35.f };
-	static constexpr float SweepDistance = 195.f;
-	static constexpr float MaxPullbackCm = 115.f;
+	// Multi-height, multi-angle fan scaled for +20% Indoraptor (3.40f):
+	// Yaw angles 0, +/-18, +/-36, +/-55 deg at BOTH head/snout height (Z + 180) and chest height (Z + 95)
+	static constexpr float Heights[2] = { 180.f, 95.f };
+	static constexpr float YawAngles[7] = { 0.f, -18.f, 18.f, -36.f, 36.f, -55.f, 55.f };
+	static constexpr float SweepDistance = 310.f;
+	static constexpr float MaxPullbackCm = 190.f;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RaptorWallClipFan), false, this);
-	FCollisionObjectQueryParams ObjParams;
-	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
-	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
-	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(24.f);
+	FCollisionObjectQueryParams StaticObjParams;
+	StaticObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(20.f);
 
 	float MinHitDistance = SweepDistance;
 	bool bAnyHit = false;
 
+	auto EvaluateHit = [&](const FHitResult& Hit)
+	{
+		if (Hit.GetActor() && Hit.GetActor()->IsA<APawn>())
+		{
+			return;
+		}
+		// Ignore walkable horizontal floors/ramps so floors never trigger wall pullback
+		if (Hit.ImpactNormal.Z > 0.65f)
+		{
+			return;
+		}
+		bAnyHit = true;
+		MinHitDistance = FMath::Min(MinHitDistance, Hit.Distance);
+	};
+
 	for (int32 h = 0; h < 2; ++h)
 	{
-		for (int32 l = 0; l < 3; ++l)
+		const FVector Start = ActorLoc + FVector(0.f, 0.f, Heights[h]);
+		for (int32 a = 0; a < 7; ++a)
 		{
-			const FVector Start = ActorLoc + Right * LateralOffsets[l] + FVector(0.f, 0.f, Heights[h]);
-			const FVector End = Start + Forward * SweepDistance;
-			FHitResult Hit;
-			if (World->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, ObjParams, SphereShape, Params))
+			const FVector RayDir = Forward.RotateAngleAxis(YawAngles[a], FVector::UpVector).GetSafeNormal2D();
+			const FVector End = Start + RayDir * SweepDistance;
+
+			FHitResult StaticHit;
+			if (World->SweepSingleByObjectType(StaticHit, Start, End, FQuat::Identity, StaticObjParams, SphereShape, Params))
 			{
-				if (Hit.GetActor() && Hit.GetActor()->IsA<APawn>())
-				{
-					continue;
-				}
-				// Ignore walkable horizontal floors/ramps so floors never trigger wall pullback
-				if (Hit.ImpactNormal.Z > 0.65f)
-				{
-					continue;
-				}
-				bAnyHit = true;
-				MinHitDistance = FMath::Min(MinHitDistance, Hit.Distance);
+				EvaluateHit(StaticHit);
+			}
+
+			FHitResult VisHit;
+			if (World->SweepSingleByChannel(VisHit, Start, End, FQuat::Identity, ECC_Visibility, SphereShape, Params))
+			{
+				EvaluateHit(VisHit);
 			}
 		}
 	}
@@ -950,6 +962,78 @@ float APSRaptorCharacter::ComputeForwardWallPullback() const
 
 	const float PenetrationAlpha = FMath::Clamp(1.f - (MinHitDistance / SweepDistance), 0.f, 1.f);
 	return FMath::Clamp(-MaxPullbackCm * PenetrationAlpha, -MaxPullbackCm, 0.f);
+}
+
+void APSRaptorCharacter::ComputeLateralWallYawLimits(float& OutMinYawDeg, float& OutMaxYawDeg) const
+{
+	OutMinYawDeg = -70.f;
+	OutMaxYawDeg = 70.f;
+
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const FVector ActorLoc = GetActorLocation();
+	const FVector Right = GetActorRightVector().GetSafeNormal2D();
+	if (Right.IsNearlyZero())
+	{
+		return;
+	}
+
+	// Short left/right lateral wall checks (+/-90 deg, 160 cm) at head/snout & chest heights
+	static constexpr float Heights[2] = { 180.f, 95.f };
+	static constexpr float LateralCheckDist = 160.f;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RaptorLateralWallCheck), false, this);
+	FCollisionObjectQueryParams StaticObjParams;
+	StaticObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(18.f);
+
+	auto CheckSideMinDist = [&](const FVector& SideDir) -> float
+	{
+		float MinDist = LateralCheckDist;
+		for (int32 h = 0; h < 2; ++h)
+		{
+			const FVector Start = ActorLoc + FVector(0.f, 0.f, Heights[h]);
+			const FVector End = Start + SideDir * LateralCheckDist;
+
+			FHitResult StaticHit;
+			if (World->SweepSingleByObjectType(StaticHit, Start, End, FQuat::Identity, StaticObjParams, SphereShape, Params))
+			{
+				if ((!StaticHit.GetActor() || !StaticHit.GetActor()->IsA<APawn>()) && StaticHit.ImpactNormal.Z <= 0.65f)
+				{
+					MinDist = FMath::Min(MinDist, StaticHit.Distance);
+				}
+			}
+
+			FHitResult VisHit;
+			if (World->SweepSingleByChannel(VisHit, Start, End, FQuat::Identity, ECC_Visibility, SphereShape, Params))
+			{
+				if ((!VisHit.GetActor() || !VisHit.GetActor()->IsA<APawn>()) && VisHit.ImpactNormal.Z <= 0.65f)
+				{
+					MinDist = FMath::Min(MinDist, VisHit.Distance);
+				}
+			}
+		}
+		return MinDist;
+	};
+
+	// +Yaw turns head RIGHT (+Right); -Yaw turns head LEFT (-Right)
+	const float RightWallDist = CheckSideMinDist(Right);
+	if (RightWallDist < LateralCheckDist)
+	{
+		const float ClearAlpha = FMath::Clamp((RightWallDist - 60.f) / (LateralCheckDist - 60.f), 0.f, 1.f);
+		OutMaxYawDeg = FMath::Lerp(0.f, 70.f, ClearAlpha);
+	}
+
+	const float LeftWallDist = CheckSideMinDist(-Right);
+	if (LeftWallDist < LateralCheckDist)
+	{
+		const float ClearAlpha = FMath::Clamp((LeftWallDist - 60.f) / (LateralCheckDist - 60.f), 0.f, 1.f);
+		OutMinYawDeg = -FMath::Lerp(0.f, 70.f, ClearAlpha);
+	}
 }
 
 void APSRaptorCharacter::ResetFootTargets(float GroundZ)
@@ -972,6 +1056,27 @@ void APSRaptorCharacter::ResetFootTargets(float GroundZ)
 
 FVector APSRaptorCharacter::GetHeadAudioLocation() const
 {
+	if (bHasIndoraptorMesh && IndoraptorPoseableMesh && IndoraptorPoseableMesh->GetSkinnedAsset())
+	{
+		static const FName JawBoneName(TEXT("head-jaw_016"));
+		static const FName HeadBoneName(TEXT("head-neck-upper_015"));
+		if (IndoraptorPoseableMesh->GetBoneIndex(JawBoneName) != INDEX_NONE)
+		{
+			const FVector JawWorld = IndoraptorPoseableMesh->GetSocketLocation(JawBoneName);
+			if (!JawWorld.IsNearlyZero())
+			{
+				return JawWorld + GetAnimatedHeadForwardVector() * (8.f * IndoraptorMeshScale);
+			}
+		}
+		if (IndoraptorPoseableMesh->GetBoneIndex(HeadBoneName) != INDEX_NONE)
+		{
+			const FVector HeadWorld = IndoraptorPoseableMesh->GetSocketLocation(HeadBoneName);
+			if (!HeadWorld.IsNearlyZero())
+			{
+				return HeadWorld;
+			}
+		}
+	}
 	if (bHasIndoraptorMesh && IndoraptorPivot)
 	{
 		return IndoraptorPivot->GetComponentTransform().TransformPosition(
@@ -1030,13 +1135,13 @@ void APSRaptorCharacter::OnFootPlant(bool bIsRightFoot)
 			if (bIsRunning && DistToPlayer <= FootstepShakeRadius)
 			{
 				const float DistAlpha = FMath::Clamp(DistToPlayer / FootstepShakeRadius, 0.f, 1.f);
-				const float ShakeIntensity = FMath::Lerp(0.42f, 0.08f, DistAlpha);
+				const float ShakeIntensity = FMath::Lerp(0.42f, 0.08f, DistAlpha) * 0.80f;
 				PlayerChar->TriggerCameraShake(ShakeIntensity, 0.16f);
 			}
 			else if (!bIsRunning && DistToPlayer <= 900.f)
 			{
 				const float DistAlpha = FMath::Clamp(1.f - (DistToPlayer / 900.f), 0.f, 1.f);
-				const float ShakeIntensity = 0.14f * FMath::Pow(DistAlpha, 1.25f);
+				const float ShakeIntensity = 0.14f * FMath::Pow(DistAlpha, 1.25f) * 0.80f;
 				if (ShakeIntensity > 0.02f)
 				{
 					PlayerChar->TriggerCameraShake(ShakeIntensity, 0.14f);
@@ -1470,7 +1575,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 	//     (prevents sideways jaw twist/detachment at ANY head roll/yaw/pitch angle!)
 	const int32 HeadUpperIdx = IndoraptorPoseableMesh->GetBoneIndex(TEXT("head-neck-upper_015"));
 	const int32 JawIdx = IndoraptorPoseableMesh->GetBoneIndex(TEXT("head-jaw_016"));
-	const float ClampedJawOpenDeg = FMath::Clamp(Pose.JawOpenDeg, 0.f, 52.f);
+	const float ClampedJawOpenDeg = FMath::Clamp(Pose.JawOpenDeg, 0.f, 56.f);
 	if (HeadUpperIdx >= 0 && JawIdx >= 0 && CachedRefPoseCS.Num() == NumBones && !FMath::IsNearlyZero(ClampedJawOpenDeg))
 	{
 		const FQuat HeadDeltaQuat = (CurrentCS[HeadUpperIdx].GetRotation() * CachedRefPoseCS[HeadUpperIdx].GetRotation().Inverse()).GetNormalized();
@@ -1579,7 +1684,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				RecomputeSubtree(Chain.Thigh);
 				SolveOnce(BaseAnkleTargetWorld + FVector(0.f, 0.f, LiftCorrectionZ));
 			}
-			else if (bIsPlanted && MinToeWorldZ > Pose.GroundZ + 5.5f && MinToeWorldZ < Pose.GroundZ + 35.f)
+			else if (bIsPlanted && MinToeWorldZ > Pose.GroundZ + 5.5f && MinToeWorldZ < Pose.GroundZ + 45.f)
 			{
 				// Seat planted foot firmly onto GroundZ so there is zero floating/hovering off the floor
 				const float DropCorrectionZ = MinAllowedToeZ - MinToeWorldZ;
@@ -1745,7 +1850,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 
 			if (MinPalmWorldZ < MinAllowedPalmZ)
 			{
-				const float LiftZ = FMath::Clamp(MinAllowedPalmZ - MinPalmWorldZ, 0.f, 26.f);
+				const float LiftZ = FMath::Clamp(MinAllowedPalmZ - MinPalmWorldZ, 0.f, 34.f);
 				CurrentWristTargetZ = FMath::Min(BaseWristTargetWorld.Z + LiftZ, MaxWristZ);
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
@@ -1753,10 +1858,10 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				RecomputeSubtree(Arm.Shoulder2);
 				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, CurrentWristTargetZ));
 			}
-			else if (TotalHandLift < 2.5f && MinPalmWorldZ > Pose.GroundZ + 0.8f && MinPalmWorldZ < Pose.GroundZ + 55.f)
+			else if (TotalHandLift < 2.5f && MinPalmWorldZ > Pose.GroundZ + 0.8f && MinPalmWorldZ < Pose.GroundZ + 68.f)
 			{
 				// Seat planted palm flush onto GroundZ (same floor plane as hind feet) with zero hovering
-				const float DropZ = FMath::Clamp(MinAllowedPalmZ - MinPalmWorldZ, -45.f, 0.f);
+				const float DropZ = FMath::Clamp(MinAllowedPalmZ - MinPalmWorldZ, -55.f, 0.f);
 				CurrentWristTargetZ = FMath::Max(BaseWristTargetWorld.Z + DropZ, Pose.GroundZ + 0.5f);
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
@@ -1882,8 +1987,9 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	if (IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 148.f;
+		const float QuadDropCm = 48.f * (IndoraptorMeshScale / 2.83f);
 		// 1:1 Gym & gameplay 4-legged shoulder reach so stance palms seat flush on GroundZ even mid-stride
-		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - 48.f));
+		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - QuadDropCm));
 		IndoraptorPivot->SetRelativeRotation(FRotator(-21.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
@@ -1943,7 +2049,8 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	if (IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 148.f;
-		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - 48.f));
+		const float QuadDropCm = 48.f * (IndoraptorMeshScale / 2.83f);
+		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - QuadDropCm));
 		IndoraptorPivot->SetRelativeRotation(FRotator(-21.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
@@ -2623,7 +2730,52 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		}
 		else if (bCaptureTriggered)
 		{
-			ApplyTopDownBiteCurve(CaptureElapsed, false);
+			// Terrifying face-to-face jumpscare:
+			// 0.00-0.45s: fling both upper/lower jaws wide open (48-55 deg + upward skull lift) & lunge head/neck sharply toward camera
+			// 0.45-0.65s: snap jaws violently shut in a bite
+			bFastHeadResponse = true;
+			DesiredHeadRoll = 0.f;
+			DesiredNeckYaw = 0.f;
+			DesiredTailPitchBias = -12.f;
+			TailAmpDeg = 3.5f;
+			const float Scale283 = IndoraptorMeshScale / 2.83f;
+
+			if (CaptureElapsed < 0.45f)
+			{
+				const float OpenAlpha = FMath::SmoothStep(0.f, 0.20f, CaptureElapsed);
+				const float LungeAlpha = FMath::SmoothStep(0.f, 0.45f, CaptureElapsed);
+				DesiredCrouch = FMath::Lerp(-10.f, -20.f, LungeAlpha) * Scale283;
+				DesiredPitch = FMath::Lerp(-6.f, -14.f, LungeAlpha);
+				DesiredSpinePitch = FMath::Lerp(-10.f, -22.f, LungeAlpha);
+				DesiredNeckPitch = FMath::Lerp(6.f, -14.f, LungeAlpha);
+				DesiredHeadLevelCompPitch = FMath::Lerp(14.f, 26.f, OpenAlpha); // Upward skull/upper-jaw lift
+				DesiredLungeX = FMath::Lerp(4.f, 44.f, LungeAlpha);
+				DesiredJawOpen = FMath::Lerp(28.f, 54.f, OpenAlpha);            // Wide 48-55 deg lower jaw drop
+				DesiredArmSprintPumpAlpha = FMath::Lerp(0.75f, 1.0f, LungeAlpha);
+			}
+			else if (CaptureElapsed < 0.65f)
+			{
+				const float BiteAlpha = FMath::SmoothStep(0.45f, 0.65f, CaptureElapsed);
+				DesiredCrouch = -20.f * Scale283;
+				DesiredPitch = FMath::Lerp(-14.f, -18.f, BiteAlpha);
+				DesiredSpinePitch = FMath::Lerp(-22.f, -26.f, BiteAlpha);
+				DesiredNeckPitch = FMath::Lerp(-14.f, -22.f, BiteAlpha);
+				DesiredHeadLevelCompPitch = FMath::Lerp(26.f, -4.f, BiteAlpha);
+				DesiredLungeX = FMath::Lerp(44.f, 54.f, BiteAlpha);
+				DesiredJawOpen = FMath::Lerp(54.f, 4.f, BiteAlpha);             // Violent snap-bite shut
+				DesiredArmSprintPumpAlpha = 1.0f;
+			}
+			else
+			{
+				DesiredCrouch = -20.f * Scale283;
+				DesiredPitch = -18.f;
+				DesiredSpinePitch = -26.f;
+				DesiredNeckPitch = -22.f;
+				DesiredHeadLevelCompPitch = -4.f;
+				DesiredLungeX = 54.f;
+				DesiredJawOpen = 4.f + FMath::Sin(CaptureElapsed * 28.f) * 1.5f;
+				DesiredArmSprintPumpAlpha = 1.0f;
+			}
 		}
 		else if (bIsBentDownCamping)
 		{
@@ -2815,7 +2967,8 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		// while head is lowered forward and angled UPWARD looking menacingly ahead!
 		if (CurrentCrouchStalkAlpha > 0.01f)
 		{
-			DesiredCrouch = FMath::Lerp(DesiredCrouch, -48.f, CurrentCrouchStalkAlpha);
+			const float QuadDropCm = 48.f * (IndoraptorMeshScale / 2.83f);
+			DesiredCrouch = FMath::Lerp(DesiredCrouch, -QuadDropCm, CurrentCrouchStalkAlpha);
 			DesiredPitch = FMath::Lerp(DesiredPitch, -21.f, CurrentCrouchStalkAlpha);
 			DesiredSpinePitch = FMath::Lerp(DesiredSpinePitch, -26.f, CurrentCrouchStalkAlpha);
 			// Preserve alert upward tail during Curious/SuspiciousLockOn!
@@ -2888,10 +3041,16 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredRoll = FMath::Clamp(DesiredRoll, -3.5f, 3.5f);
 		}
 
-		// Permanent Forward Wall-Clip Sweep: pull pivot X back up to -85 cm & clamp forward lunge if wall/door is ahead
+		// Permanent Forward Wall-Clip Sweep (14-ray multi-height fan up to -190 cm) & Lateral Wall Head-Yaw Clamp
 		const float TargetWallPullbackX = ComputeForwardWallPullback();
-		const float PullbackInterpSpeed = (TargetWallPullbackX < CurrentWallPullbackX) ? 18.f : 8.f;
+		const float PullbackInterpSpeed = (TargetWallPullbackX < CurrentWallPullbackX) ? 28.f : 8.f;
 		CurrentWallPullbackX = FMath::FInterpTo(CurrentWallPullbackX, TargetWallPullbackX, DeltaTime, PullbackInterpSpeed);
+
+		float MinSafeHeadYaw = -70.f;
+		float MaxSafeHeadYaw = 70.f;
+		ComputeLateralWallYawLimits(MinSafeHeadYaw, MaxSafeHeadYaw);
+		PatrolLookTargetYaw = FMath::Clamp(PatrolLookTargetYaw, MinSafeHeadYaw, MaxSafeHeadYaw);
+		DesiredNeckYaw = FMath::Clamp(DesiredNeckYaw, MinSafeHeadYaw, MaxSafeHeadYaw);
 
 		const float HeadInterpSpeed = bFastHeadResponse ? 24.f : 7.f;
 		const float BodyPitchInterpSpeed = bFastHeadResponse ? 16.f : 8.f;
@@ -2911,7 +3070,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredHeadRoll, DeltaTime, bFastHeadResponse ? 16.f : 6.f);
 		CurrentHeadYaw = FMath::FInterpTo(CurrentHeadYaw, DesiredNeckYaw, DeltaTime, HeadInterpSpeed);
 		CurrentHeadPitch = FMath::FInterpTo(CurrentHeadPitch, DesiredNeckPitch, DeltaTime, HeadInterpSpeed);
-		CurrentJawOpen = bChaseSnapBiteActive
+		CurrentJawOpen = (bChaseSnapBiteActive || bCaptureTriggered)
 			? DesiredJawOpen
 			: FMath::FInterpTo(CurrentJawOpen, DesiredJawOpen, DeltaTime, bForceClosedJaw ? 18.f : 14.f);
 		CurrentArmSprintPumpAlpha = FMath::FInterpTo(CurrentArmSprintPumpAlpha, DesiredArmSprintPumpAlpha, DeltaTime, 7.f);
@@ -3213,12 +3372,57 @@ void APSRaptorCharacter::CheckCaptureOverlap()
 			bCaptureTriggered = true;
 			CaptureElapsed = 0.f;
 
+			// Immediately halt AI locomotion & zero velocity so the raptor NEVER passes through the player
+			if (AController* Ctrl = GetController())
+			{
+				Ctrl->StopMovement();
+			}
+			if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+			{
+				MoveComp->StopMovementImmediately();
+				MoveComp->Velocity = FVector::ZeroVector;
+				MoveComp->MaxWalkSpeed = 0.f;
+			}
+
+			// Enforce minimum horizontal stand-off (250-280 cm) and snap yaw directly toward the player
+			// so the player's camera is strictly in front of the open jaws, NEVER inside the raptor's body
+			const FVector PlayerLoc = PlayerPawn->GetActorLocation();
+			FVector RaptorLoc = GetActorLocation();
+			const float Dist2D = FVector::Dist2D(RaptorLoc, PlayerLoc);
+			if (Dist2D < 255.f)
+			{
+				FVector BackDir = (RaptorLoc - PlayerLoc).GetSafeNormal2D();
+				if (BackDir.IsNearlyZero())
+				{
+					BackDir = -GetActorForwardVector().GetSafeNormal2D();
+					if (BackDir.IsNearlyZero())
+					{
+						BackDir = FVector(-1.f, 0.f, 0.f);
+					}
+				}
+				const FVector StandOffLoc(
+					PlayerLoc.X + BackDir.X * 265.f,
+					PlayerLoc.Y + BackDir.Y * 265.f,
+					RaptorLoc.Z);
+				SetActorLocation(StandOffLoc, false, nullptr, ETeleportType::TeleportPhysics);
+				RaptorLoc = GetActorLocation();
+			}
+
+			const FVector ToPlayerDir = (PlayerLoc - RaptorLoc).GetSafeNormal2D();
+			if (!ToPlayerDir.IsNearlyZero())
+			{
+				SetActorRotation(FRotator(0.f, ToPlayerDir.Rotation().Yaw, 0.f), ETeleportType::TeleportPhysics);
+			}
+
 			if (BreathAudioComp && BreathAudioComp->IsPlaying())
 			{
 				BreathAudioComp->Stop();
 			}
 
-			UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
+			const FVector JawAudioLoc = GetHeadAudioLocation();
+			UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::SFX_Raptor_CaptureJumpScare, JawAudioLoc, 2.2f, 1.0f);
+			UPSAudioHelper::PlaySound2D(this, PSAudioPaths::SFX_Raptor_CaptureJumpScare, 1.35f, 1.0f);
+			UPSAudioHelper::PlayRaptorAttackHiss(this, JawAudioLoc, 1.85f);
 
 			if (APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(PlayerPawn))
 			{

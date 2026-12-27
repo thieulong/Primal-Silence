@@ -64,7 +64,7 @@ void APSPlayerController::BuildControllerInputMappings()
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::Tab);
-	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::F9);
+	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::X);
 	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::B);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
 }
@@ -102,7 +102,7 @@ void APSPlayerController::HandleToggleGhostMode()
 
 	PlayerChar->ToggleGhostMode();
 	const bool bNowGhost = PlayerChar->IsGhostModeInvisible();
-	UE_LOG(LogTemp, Log, TEXT("[Player] [F9] Ghost Mode: %s"), bNowGhost ? TEXT("ENABLED (Invisible to Dinosaur)") : TEXT("DISABLED"));
+	UE_LOG(LogTemp, Log, TEXT("[Player] [X] Ghost Mode: %s"), bNowGhost ? TEXT("ENABLED (Invisible to Dinosaur)") : TEXT("DISABLED"));
 
 	if (bNowGhost && GetWorld())
 	{
@@ -111,7 +111,10 @@ void APSPlayerController::HandleToggleGhostMode()
 			if (APSRaptorAIController* RaptorAI = *It)
 			{
 				const EPSRaptorState State = RaptorAI->GetCurrentState();
-				if (State == EPSRaptorState::Chase || State == EPSRaptorState::SuspiciousLockOn)
+				if (State == EPSRaptorState::Chase ||
+					State == EPSRaptorState::SuspiciousLockOn ||
+					State == EPSRaptorState::StalkAmbush ||
+					State == EPSRaptorState::SneakAttack)
 				{
 					RaptorAI->TransitionToState(EPSRaptorState::Patrol);
 				}

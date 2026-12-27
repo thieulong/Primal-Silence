@@ -244,13 +244,22 @@ void APSRaptorAIController::RelocateToRandomSafeSpawn()
 		}
 	}
 
-	const TArray<int32>& Pool = (SafeCandidates.Num() > 0) ? SafeCandidates : FallbackNonZone1Candidates;
+	TArray<int32> Pool = (SafeCandidates.Num() > 0) ? SafeCandidates : FallbackNonZone1Candidates;
 	if (Pool.Num() == 0)
 	{
 		return;
 	}
 
-	const int32 ChosenIdx = Pool[FMath::RandRange(0, Pool.Num() - 1)];
+	// Sort valid candidates by 2D distance from PlayerStart descending and pick randomly from the furthest 50%
+	Pool.Sort([&](int32 A, int32 B)
+	{
+		const float DistSqA = FVector::DistSquared2D(PatrolWaypoints[A]->GetActorLocation(), PlayerSpawnLoc);
+		const float DistSqB = FVector::DistSquared2D(PatrolWaypoints[B]->GetActorLocation(), PlayerSpawnLoc);
+		return DistSqA > DistSqB;
+	});
+
+	const int32 FurthestHalfCount = FMath::Max(1, FMath::CeilToInt(Pool.Num() * 0.5f));
+	const int32 ChosenIdx = Pool[FMath::RandRange(0, FurthestHalfCount - 1)];
 	const APSPatrolWaypoint* ChosenWP = PatrolWaypoints[ChosenIdx];
 	if (!ChosenWP)
 	{

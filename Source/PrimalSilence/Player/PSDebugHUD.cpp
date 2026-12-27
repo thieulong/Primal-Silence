@@ -149,7 +149,7 @@ void APSDebugHUD::DrawGhostModeBanner()
 	}
 
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
-	const FString BannerText = TEXT("[F9] GHOST MODE: INVISIBLE TO DINOSAUR");
+	const FString BannerText = TEXT("[X] GHOST MODE: INVISIBLE TO DINOSAUR");
 	float TextW = 0.0f;
 	float TextH = 0.0f;
 	GetTextSize(BannerText, TextW, TextH, Font, 1.05f);
@@ -374,7 +374,7 @@ void APSDebugHUD::DrawDebugOverlay()
 				Tracker->GetTargetDistance() / 100.0f,
 				Tracker->IsInterferenceActive() ? TEXT(" [STATIC!]") : TEXT("")));
 		}
-		Lines.Add(TEXT("Keys: [1]Flare [2]Tablet [3]Card [F]Ignite [T]Throw [LMB]Tap/Drag [I]Use [G]Pickup [Q/E]Peek [F9]Ghost [B]Light"));
+		Lines.Add(TEXT("Keys: [1]Flare [2]Tablet [3]Card [F]Ignite [T]Throw [LMB]Tap/Drag [I]Use [G]Pickup [Q/E]Peek [X] Ghost Mode [B]Light"));
 	}
 
 	// Objectives & Extraction

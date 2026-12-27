@@ -151,7 +151,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	float MouseLookSensitivity = 0.45f;
 
-	/** Playtest Ghost Mode (toggled via F9): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
+	/** Playtest Ghost Mode (toggled via X): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bGhostModeInvisible = false;
 
@@ -425,8 +425,9 @@ protected:
 	float CameraShakeSeed = 0.0f;
 	float LastAppliedCameraRoll = 0.0f;
 
-	bool bCaptureJumpScareActive = false;
-	float CaptureJumpScareTimer = 0.0f;
+	bool bIsCapturedJumpScare = false;
+	float DefaultCameraFOV = 90.0f;
+	float JumpScareCameraFOV = 68.0f;
 	TWeakObjectPtr<AActor> CaptureTargetActor;
 
 	// Flare surface-tap runtime state

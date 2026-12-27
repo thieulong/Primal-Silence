@@ -55,6 +55,7 @@ APSPlayerCharacter::APSPlayerCharacter()
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
 	FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, StandingCameraHeight));
+	FirstPersonCamera->SetFieldOfView(DefaultCameraFOV);
 	FirstPersonCamera->bUsePawnControlRotation = true;
 
 	VisibilityComponent = CreateDefaultSubobject<UPSVisibilityComponent>(TEXT("VisibilityComponent"));
@@ -614,6 +615,11 @@ void APSPlayerCharacter::UpdateHeldFlareVisibility()
 
 void APSPlayerCharacter::HandleMove(const FInputActionValue& Value)
 {
+	if (bIsCapturedJumpScare)
+	{
+		return;
+	}
+
 	const FVector2D MoveAxis = Value.Get<FVector2D>();
 	if (!Controller || MoveAxis.IsNearlyZero())
 	{
@@ -631,7 +637,7 @@ void APSPlayerCharacter::HandleMove(const FInputActionValue& Value)
 
 void APSPlayerCharacter::HandleLook(const FInputActionValue& Value)
 {
-	if (bCaptureJumpScareActive)
+	if (bIsCapturedJumpScare)
 	{
 		return;
 	}
@@ -662,6 +668,10 @@ void APSPlayerCharacter::HandleLook(const FInputActionValue& Value)
 
 void APSPlayerCharacter::HandlePeekLeftStart()
 {
+	if (bIsCapturedJumpScare)
+	{
+		return;
+	}
 	bHoldingPeekLeft = true;
 }
 
@@ -672,6 +682,10 @@ void APSPlayerCharacter::HandlePeekLeftStop()
 
 void APSPlayerCharacter::HandlePeekRightStart()
 {
+	if (bIsCapturedJumpScare)
+	{
+		return;
+	}
 	bHoldingPeekRight = true;
 }
 
@@ -682,6 +696,10 @@ void APSPlayerCharacter::HandlePeekRightStop()
 
 void APSPlayerCharacter::HandleSprintStart()
 {
+	if (bIsCapturedJumpScare)
+	{
+		return;
+	}
 	bWantsSprint = true;
 }
 
@@ -692,6 +710,11 @@ void APSPlayerCharacter::HandleSprintStop()
 
 void APSPlayerCharacter::HandleCrouchToggle()
 {
+	if (bIsCapturedJumpScare)
+	{
+		return;
+	}
+
 	if (bIsCrouched)
 	{
 		UnCrouch();
@@ -705,7 +728,7 @@ void APSPlayerCharacter::HandleCrouchToggle()
 
 void APSPlayerCharacter::HandleJumpStart()
 {
-	if (bCaptureJumpScareActive || bIsCrouched)
+	if (bIsCapturedJumpScare || bIsCrouched)
 	{
 		return;
 	}
@@ -744,6 +767,11 @@ void APSPlayerCharacter::Landed(const FHitResult& Hit)
 
 void APSPlayerCharacter::HandleInteractStart()
 {
+	if (bIsCapturedJumpScare)
+	{
+		return;
+	}
+
 	UpdateInteractFocus();
 
 	if (!FocusedInteractableActor.IsValid())
@@ -778,7 +806,7 @@ void APSPlayerCharacter::HandleInteractRelease()
 
 void APSPlayerCharacter::HandleEquipFlare()
 {
-	if (bCaptureJumpScareActive)
+	if (bIsCapturedJumpScare)
 	{
 		return;
 	}
@@ -795,7 +823,7 @@ void APSPlayerCharacter::HandleEquipFlare()
 
 void APSPlayerCharacter::HandleEquipTablet()
 {
-	if (bCaptureJumpScareActive || !SignalTrackerComponent)
+	if (bIsCapturedJumpScare || !SignalTrackerComponent)
 	{
 		return;
 	}
@@ -817,7 +845,7 @@ void APSPlayerCharacter::HandleEquipTablet()
 
 void APSPlayerCharacter::HandleEquipAccessCard()
 {
-	if (bCaptureJumpScareActive || !bHasAccessCard)
+	if (bIsCapturedJumpScare || !bHasAccessCard)
 	{
 		return;
 	}
@@ -827,7 +855,7 @@ void APSPlayerCharacter::HandleEquipAccessCard()
 
 void APSPlayerCharacter::HandleIgniteFlare()
 {
-	if (bCaptureJumpScareActive)
+	if (bIsCapturedJumpScare)
 	{
 		return;
 	}
@@ -851,6 +879,11 @@ void APSPlayerCharacter::HandleIgniteFlare()
 
 void APSPlayerCharacter::HandlePrimaryActionStart()
 {
+	if (bIsCapturedJumpScare)
+	{
+		return;
+	}
+
 	UpdateInteractFocus();
 
 	// Priority 1: Hold LMB + Drag Metal Shutter (never interrupted by flare tap)
@@ -878,7 +911,7 @@ void APSPlayerCharacter::HandlePrimaryActionStart()
 
 void APSPlayerCharacter::ThrowHeldFlare()
 {
-	if (bCaptureJumpScareActive || !bIsFlareEquipped || bIsIgnitingFlare || !FirstPersonCamera || !GetWorld())
+	if (bIsCapturedJumpScare || !bIsFlareEquipped || bIsIgnitingFlare || !FirstPersonCamera || !GetWorld())
 	{
 		return;
 	}
@@ -920,7 +953,7 @@ void APSPlayerCharacter::ThrowHeldFlare()
 
 void APSPlayerCharacter::HandlePickupFlare()
 {
-	if (bCaptureJumpScareActive)
+	if (bIsCapturedJumpScare)
 	{
 		return;
 	}
@@ -992,7 +1025,7 @@ void APSPlayerCharacter::HandlePickupFlare()
 
 void APSPlayerCharacter::HandleTapSurface()
 {
-	if (bCaptureJumpScareActive || !FirstPersonCamera || !bIsFlareEquipped)
+	if (bIsCapturedJumpScare || !FirstPersonCamera || !bIsFlareEquipped)
 	{
 		return;
 	}
@@ -1759,7 +1792,7 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 	CurrentCameraEyeZ = FMath::FInterpTo(CurrentCameraEyeZ, TargetEyeZ, DeltaTime, 12.0f);
 
 	// Corner Peeking (Hold Q = Left -1, Hold E = Right +1) with sphere-sweep anti-clip
-	const float TargetPeek = bCaptureJumpScareActive
+	const float TargetPeek = bIsCapturedJumpScare
 		? 0.0f
 		: ((bHoldingPeekRight ? 1.0f : 0.0f) - (bHoldingPeekLeft ? 1.0f : 0.0f));
 	CurrentPeekAlpha = FMath::FInterpTo(CurrentPeekAlpha, TargetPeek, DeltaTime, 10.0f);
@@ -1799,7 +1832,7 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 	// Gentle walk/sprint head-bob (zero when crouched or still)
 	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	const float Speed2D = GetVelocity().Size2D();
-	const bool bShouldBob = MoveComp && MoveComp->IsMovingOnGround() && !bIsCrouched && Speed2D > 35.0f && !bCaptureJumpScareActive;
+	const bool bShouldBob = MoveComp && MoveComp->IsMovingOnGround() && !bIsCrouched && Speed2D > 35.0f && !bIsCapturedJumpScare;
 
 	FVector TargetBobOffset = FVector::ZeroVector;
 	if (bShouldBob)
@@ -1817,7 +1850,7 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 	}
 	CurrentHeadBobOffset = FMath::VInterpTo(CurrentHeadBobOffset, TargetBobOffset, DeltaTime, 10.0f);
 
-	// Procedural decaying camera shake (offset + roll)
+	// Procedural decaying camera shake (offset + roll; high-frequency during capture jumpscare)
 	FVector ShakeOffset = FVector::ZeroVector;
 	CurrentShakeRoll = 0.0f;
 	if (CameraShakeTimeRemaining > 0.0f && CameraShakeDuration > KINDA_SMALL_NUMBER)
@@ -1825,7 +1858,8 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 		CameraShakeTimeRemaining = FMath::Max(0.0f, CameraShakeTimeRemaining - DeltaTime);
 		const float Alpha = CameraShakeTimeRemaining / CameraShakeDuration;
 		const float Decay = Alpha * Alpha;
-		const float TimeVal = (CameraShakeDuration - CameraShakeTimeRemaining) * 38.0f + CameraShakeSeed;
+		const float FreqMult = bIsCapturedJumpScare ? 78.0f : 38.0f;
+		const float TimeVal = (CameraShakeDuration - CameraShakeTimeRemaining) * FreqMult + CameraShakeSeed;
 
 		ShakeOffset.Y = FMath::Sin(TimeVal * 1.13f) * CameraShakeIntensity * 4.5f * Decay;
 		ShakeOffset.Z = FMath::Cos(TimeVal * 1.47f) * CameraShakeIntensity * 4.5f * Decay;
@@ -1836,12 +1870,20 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
-		if (bCaptureJumpScareActive)
+		if (bIsCapturedJumpScare)
 		{
-			CaptureJumpScareTimer -= DeltaTime;
 			if (CaptureTargetActor.IsValid() && FirstPersonCamera)
 			{
-				const FVector TargetLoc = CaptureTargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+				FVector TargetLoc = FVector::ZeroVector;
+				if (const APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(CaptureTargetActor.Get()))
+				{
+					TargetLoc = Raptor->GetHeadAudioLocation();
+				}
+				else
+				{
+					TargetLoc = CaptureTargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 165.0f);
+				}
+
 				const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
 				FRotator CtrlRot = PC->GetControlRotation();
 				CtrlRot.Roll -= LastAppliedCameraRoll;
@@ -1849,10 +1891,6 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 				CtrlRot.Roll += TargetCameraRoll;
 				PC->SetControlRotation(CtrlRot);
 				LastAppliedCameraRoll = TargetCameraRoll;
-			}
-			if (CaptureJumpScareTimer <= 0.0f)
-			{
-				bCaptureJumpScareActive = false;
 			}
 		}
 		else if (!FMath::IsNearlyEqual(TargetCameraRoll, LastAppliedCameraRoll, KINDA_SMALL_NUMBER))
@@ -1870,6 +1908,11 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 			0.0f,
 			EffectiveLateralOffset + CurrentHeadBobOffset.Y + ShakeOffset.Y,
 			CurrentCameraEyeZ + CurrentHeadBobOffset.Z + ShakeOffset.Z));
+
+		const float TargetFOV = bIsCapturedJumpScare ? JumpScareCameraFOV : DefaultCameraFOV;
+		const float FOVInterpSpeed = bIsCapturedJumpScare ? 14.0f : 8.0f;
+		const float NewFOV = FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFOV, DeltaTime, FOVInterpSpeed);
+		FirstPersonCamera->SetFieldOfView(NewFOV);
 	}
 }
 
@@ -1951,15 +1994,38 @@ void APSPlayerCharacter::TriggerCameraShake(float Intensity, float Duration)
 
 void APSPlayerCharacter::TriggerCaptureJumpScare(AActor* CaptorActor)
 {
-	bCaptureJumpScareActive = true;
-	CaptureJumpScareTimer = 0.50f;
+	bIsCapturedJumpScare = true;
 	CaptureTargetActor = CaptorActor;
+
+	// Immediately lock player movement, stop sprint/peek, and release any active drag
+	bWantsSprint = false;
+	bIsSprinting = false;
+	bHoldingPeekLeft = false;
+	bHoldingPeekRight = false;
+	if (bIsDraggingInteractable)
+	{
+		HandleInteractRelease();
+	}
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->StopMovementImmediately();
+		MoveComp->DisableMovement();
+	}
 
 	if (CaptorActor && FirstPersonCamera)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
-			const FVector TargetLoc = CaptorActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+			FVector TargetLoc = FVector::ZeroVector;
+			if (const APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(CaptorActor))
+			{
+				TargetLoc = Raptor->GetHeadAudioLocation();
+			}
+			else
+			{
+				TargetLoc = CaptorActor->GetActorLocation() + FVector(0.0f, 0.0f, 165.0f);
+			}
+
 			const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
 
 			FRotator CtrlRot = PC->GetControlRotation();
@@ -1973,7 +2039,7 @@ void APSPlayerCharacter::TriggerCaptureJumpScare(AActor* CaptorActor)
 		}
 	}
 
-	TriggerCameraShake(2.2f, 0.55f);
+	TriggerCameraShake(3.2f, 0.85f);
 
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
