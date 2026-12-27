@@ -66,13 +66,10 @@ protected:
 	TObjectPtr<USceneComponent> FlareTipAnchor;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> FlameCoreMesh;
+	TObjectPtr<UStaticMeshComponent> FlameCoreQuad;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> FlameConeMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> FlameHaloMesh;
+	TObjectPtr<UStaticMeshComponent> FlameHaloQuad;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> FlareLight;
@@ -91,9 +88,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> FlameCoreMaterial;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> FlameConeMaterial;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> FlameHaloMaterial;
@@ -116,10 +110,13 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> BurnLoopAudioComp;
 
-	static constexpr int32 NumSmokePuffs = 14;
+	static constexpr int32 NumSmokePuffs = 18;
 	TArray<float> SmokePuffPhases;
 	TArray<FVector2D> SmokePuffDriftDirs;
 	TArray<float> SmokePuffRadialFracs;
+	TArray<float> SmokePuffAngles;
+	TArray<float> SmokePuffSpinRates;
+	TArray<float> SmokePuffSizeScales;
 
 	float RemainingBurnTime = 60.0f;
 	float NoiseTimer = 0.0f;

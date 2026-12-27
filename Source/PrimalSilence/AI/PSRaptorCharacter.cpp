@@ -639,6 +639,8 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 	bGlassSlamImpactPlayed = false;
 	bGlassSlamShakeQueued = false;
 	JawRoarBurstTimer = 0.f;
+	ChaseSnapBiteElapsed = -1.f;
+	ChaseSnapBiteCooldown = 1.35f;
 
 	switch (ActionIndex)
 	{
@@ -658,6 +660,8 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 
 	case 3: // Biped Chase Run
 		SetQuadrupedStance(false);
+		ChaseSnapBiteElapsed = -1.f;
+		ChaseSnapBiteCooldown = 0.90f;
 		TriggerJawRoarBurst(1.25f);
 		UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.85f);
 		break;
@@ -1241,14 +1245,17 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 	const float StrideW = Pose.StrideWeight;
 	const float CrouchA = FMath::Clamp(Pose.CrouchStalkAlpha, 0.f, 1.f);
 	const float SprintPumpA = FMath::Clamp(Pose.ArmSprintPumpAlpha, 0.f, 1.f);
+	const float RunStableA = FMath::Clamp(FMath::Max(SprintPumpA, Pose.RunStabilityAlpha), 0.f, 1.f);
+	const float RunRollDamp = FMath::Lerp(1.0f, 0.20f, RunStableA);   // ~80% reduction in side-to-side roll/sway during running
+	const float RunYawDamp = FMath::Lerp(1.0f, 0.30f, RunStableA);    // Keep pelvis & spine locked straight forward while sprinting
 	const float SinGait = FMath::Sin(GaitRad);
 	const float CosGait = FMath::Cos(GaitRad);
 	const float BreathWave = FMath::Sin(IdleBreathTime);
 
-	// 1. Pelvis weight shift & grounded lean over the planted leg + turn banking (~40% reduced sway for heavy stability)
+	// 1. Pelvis weight shift & grounded vertical compression (anti-waddle: ~80% slashed roll/sway when running)
 	const float PelvisPitch = -Pose.SpinePitchDeg * 0.16f - FMath::Max(0.f, FMath::Sin(2.f * GaitRad + 0.35f)) * 2.8f * StrideW;
-	const float PelvisYaw = -CosGait * 6.5f * StrideW + Pose.SpineYawDeg * 0.2f;
-	const float PelvisRoll = (-SinGait * 3.5f * StrideW) - Pose.TurnBankDeg * 0.28f;
+	const float PelvisYaw = (-CosGait * 6.5f * StrideW * RunYawDamp) + Pose.SpineYawDeg * 0.2f;
+	const float PelvisRoll = ((-SinGait * 3.5f * StrideW) - Pose.TurnBankDeg * 0.28f) * RunRollDamp;
 	SetBoneDelta(TEXT("pelvis_01"), PelvisPitch, PelvisYaw, PelvisRoll);
 
 	// 2. Fallback FK leg stride (only used if 2-bone Foot IK is disabled or chains unavailable)
@@ -1292,9 +1299,9 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 		SetBoneDelta(TailBones[k], SegPitch, SegYaw, 0.f);
 	}
 
-	// 4. Expressive Spine, Neck & Head (aggressive horizontal sprint line + head-leveling eye lock; ~40% reduced roll sway)
-	const float SpineCounterYaw = CosGait * 4.5f * StrideW + Pose.SpineYawDeg;
-	const float SpineStepRoll = (SinGait * 1.4f * StrideW) - Pose.TurnBankDeg * 0.09f;
+	// 4. Expressive Spine, Neck & Head (aggressive horizontal sprint line + head-leveling eye lock; ~80% slashed roll sway when running)
+	const float SpineCounterYaw = (CosGait * 4.5f * StrideW * RunYawDamp) + Pose.SpineYawDeg;
+	const float SpineStepRoll = ((SinGait * 1.4f * StrideW) - Pose.TurnBankDeg * 0.09f) * RunRollDamp;
 	SetBoneDelta(TEXT("spine-lower_04"), Pose.SpinePitchDeg * 0.25f + BreathWave * 0.7f, SpineCounterYaw * 0.35f, SpineStepRoll);
 	SetBoneDelta(TEXT("spine-middle-1_05"), Pose.SpinePitchDeg * 0.25f + BreathWave * 0.8f, SpineCounterYaw * 0.30f, SpineStepRoll);
 	SetBoneDelta(TEXT("spine-middle-2_06"), Pose.SpinePitchDeg * 0.25f + BreathWave * 0.6f, SpineCounterYaw * 0.20f, SpineStepRoll * 0.8f);
@@ -1805,7 +1812,7 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 	const float ScaleRatio = IndoraptorMeshScale / 2.18f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
 	const float ImpactCompZ = -FMath::Max(0.f, FMath::Sin(2.f * PhaseRad + 0.35f)) * (5.0f * ScaleRatio);
-	const float LateralShiftY = FMath::Sin(PhaseRad) * (3.3f * ScaleRatio);
+	const float LateralShiftY = FMath::Sin(PhaseRad) * (0.7f * ScaleRatio);
 	const float GroundZ = ComputeGroundZ();
 	const float WallPullbackX = ComputeForwardWallPullback();
 
@@ -1813,9 +1820,9 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 148.f;
 		const float ForwardX = (WallPullbackX < -0.5f) ? WallPullbackX : 8.f;
-		// Heavy grounded 2-legged sprint with ~40% reduced sway, inward tucked arms, zero floating & wall-clip pullback
+		// Straight predatory anti-waddle 2-legged sprint (slashed lateral sway/roll, heavy vertical stride bounce)
 		IndoraptorPivot->SetRelativeLocation(FVector(ForwardX, LateralShiftY, -CapsuleHalfHeight - 13.f + ImpactCompZ));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-11.f, 0.f, 2.4f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-11.f, 0.f, 0.5f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -1833,19 +1840,20 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 	FPSRaptorBonePoseParams Pose;
 	Pose.GaitPhaseRad = PhaseRad;
 	Pose.StrideWeight = 1.18f;
-	Pose.TurnBankDeg = 2.4f;
+	Pose.TurnBankDeg = 0.5f;
 	Pose.TailAmpDeg = 3.0f;                   // Calm, heavy counterbalance tail
 	Pose.TailWavePhaseRad = PhaseRad + 0.55f;
 	Pose.TailPitchBiasDeg = -10.f;
 	Pose.TailTipWiggleWeight = 0.f;
 	Pose.SpinePitchDeg = -22.f;               // Aggressive horizontal sprint spine
-	Pose.SpineYawDeg = 4.f;
+	Pose.SpineYawDeg = 1.f;
 	Pose.NeckPitchDeg = -16.f;                // Lowered forward sprint neck
-	Pose.HeadLevelCompPitchDeg = 16.f;        // Keep head/eyes locked level forward on prey
-	Pose.NeckYawDeg = 4.f;
-	Pose.HeadRollDeg = -2.4f;
-	Pose.JawOpenDeg = bOpenJaw ? 38.f : 6.f;
+	Pose.HeadLevelCompPitchDeg = bOpenJaw ? 31.f : 16.f; // Base 16 deg eye lock + 15 deg upper jaw/skull lift when open
+	Pose.NeckYawDeg = 1.f;
+	Pose.HeadRollDeg = -0.5f;
+	Pose.JawOpenDeg = bOpenJaw ? 44.f : 6.f;  // Wide 44 deg lower jaw drop aligned with lifted upper jaw
 	Pose.ArmSprintPumpAlpha = 1.0f;           // Inward-tucked pumping sprint arms (palms & claws facing inward)
+	Pose.RunStabilityAlpha = 1.0f;            // Anti-waddle pelvis/spine roll lock
 	Pose.CrouchStalkAlpha = 0.f;
 	Pose.bUseFootIK = true;
 	Pose.GroundZ = GroundZ;
@@ -2303,10 +2311,78 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		const float TailFreq = bCuriousTailMode ? 1.2f : (bChasing ? 4.2f : (bMoving ? 2.2f : 1.1f));
 		TailWaveTime += DeltaTime * TailFreq;
 
-		// Dynamic body banking into left/right turns (~40% reduced for heavy, stable bipedal sprint)
-		const float BankScale = bChasing ? 0.050f : (bMoving ? 0.018f : 0.f);
-		const float TurnBankDeg = FMath::Clamp(SmoothedYawRate * BankScale, -9.5f, 9.5f);
-		const float TurnLeadYaw = bMoving ? FMath::Clamp(SmoothedYawRate * (bChasing ? 0.070f : 0.038f), -16.f, 16.f) : 0.f;
+		// Dynamic body banking into left/right turns (~78% slashed during running to eliminate chicken-like leaning!)
+		const float BankScale = bChasing
+			? 0.011f
+			: (bMoving ? FMath::Lerp(0.018f, 0.011f, SprintAlpha) : 0.f);
+		const float MaxBankDeg = (bChasing || SprintAlpha > 0.35f) ? 2.2f : 5.0f;
+		const float TurnBankDeg = FMath::Clamp(SmoothedYawRate * BankScale, -MaxBankDeg, MaxBankDeg);
+		const float TurnLeadYaw = bMoving ? FMath::Clamp(SmoothedYawRate * (bChasing ? 0.055f : 0.038f), -14.f, 14.f) : 0.f;
+
+		// Periodic Chase snap-bite state machine (0.00-0.14s snap 44->4 deg, 0.14-0.20s clench 4 deg, 0.20-0.32s fling 4->44 deg)
+		const bool bCanChaseSnapBite = !IsFlinching() && !bCaptureTriggered && !bIsBentDownCamping
+			&& !bIsChaseTelegraphing && RoarPoseTimer <= 0.f && GlassSlamTimer <= 0.f
+			&& (bShowcaseMode ? (ActiveShowcaseAction == 3) : (bChasing && EffectiveSpeed2D > 180.f));
+		bool bChaseSnapBiteActive = false;
+		float SnapBiteJawDeg = 44.f;
+		float SnapBiteUpperLiftDeg = 15.f;
+		if (bCanChaseSnapBite)
+		{
+			if (ChaseSnapBiteElapsed >= 0.f)
+			{
+				ChaseSnapBiteElapsed += DeltaTime;
+				if (ChaseSnapBiteElapsed >= ChaseSnapBiteDuration)
+				{
+					ChaseSnapBiteElapsed = -1.f;
+					bool bPlayerClose = bShowcaseMode;
+					if (!bShowcaseMode)
+					{
+						if (const UWorld* World = GetWorld())
+						{
+							if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
+							{
+								bPlayerClose = (FVector::Dist(CurrLoc, PlayerPawn->GetActorLocation()) <= 1200.f);
+							}
+						}
+					}
+					ChaseSnapBiteCooldown = bPlayerClose ? FMath::FRandRange(1.1f, 1.55f) : FMath::FRandRange(1.45f, 1.8f);
+				}
+			}
+			else
+			{
+				ChaseSnapBiteCooldown -= DeltaTime;
+				if (ChaseSnapBiteCooldown <= 0.f)
+				{
+					ChaseSnapBiteElapsed = 0.f;
+				}
+			}
+
+			if (ChaseSnapBiteElapsed >= 0.f)
+			{
+				bChaseSnapBiteActive = true;
+				if (ChaseSnapBiteElapsed < 0.14f)
+				{
+					const float CloseAlpha = FMath::Clamp(ChaseSnapBiteElapsed / 0.14f, 0.f, 1.f);
+					SnapBiteJawDeg = FMath::InterpEaseIn(44.f, 4.f, CloseAlpha, 1.6f);
+					SnapBiteUpperLiftDeg = FMath::InterpEaseIn(15.f, 2.f, CloseAlpha, 1.6f);
+				}
+				else if (ChaseSnapBiteElapsed < 0.20f)
+				{
+					SnapBiteJawDeg = 4.f;
+					SnapBiteUpperLiftDeg = 2.f;
+				}
+				else
+				{
+					const float OpenAlpha = FMath::Clamp((ChaseSnapBiteElapsed - 0.20f) / 0.12f, 0.f, 1.f);
+					SnapBiteJawDeg = FMath::InterpEaseOut(4.f, 44.f, OpenAlpha, 1.8f);
+					SnapBiteUpperLiftDeg = FMath::InterpEaseOut(2.f, 15.f, OpenAlpha, 1.8f);
+				}
+			}
+		}
+		else
+		{
+			ChaseSnapBiteElapsed = -1.f;
+		}
 
 		float DesiredCrouch = 0.f;
 		float DesiredPitch = FMath::Sin(IdleBreathTime) * 0.9f;
@@ -2441,10 +2517,19 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				DesiredCrouch = -13.f;
 				DesiredSpinePitch = -22.f;
 				DesiredNeckPitch = -16.f;
-				DesiredHeadLevelCompPitch = 16.f;
 				DesiredHeadRoll = 0.f;
 				const float StrideJawBounce = 0.5f + 0.5f * FMath::Sin(GaitCycleTime * 2.f + IdleBreathTime * 1.4f);
-				DesiredJawOpen = FMath::Lerp(34.f, 42.f, StrideJawBounce);
+				const float UpperJawLiftDeg = bChaseSnapBiteActive
+					? SnapBiteUpperLiftDeg
+					: FMath::Lerp(13.f, 17.f, StrideJawBounce);
+				DesiredHeadLevelCompPitch = 16.f + UpperJawLiftDeg;
+				DesiredJawOpen = bChaseSnapBiteActive
+					? SnapBiteJawDeg
+					: FMath::Lerp(41.f, 47.f, StrideJawBounce);
+				if (bChaseSnapBiteActive)
+				{
+					bFastHeadResponse = true;
+				}
 				DesiredArmSprintPumpAlpha = 1.0f;
 				DesiredTailPitchBias = -10.f;
 				TailAmpDeg = 2.8f;
@@ -2559,18 +2644,28 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		}
 		else if (bChasing)
 		{
-			// Heavy grounded bipedal sprint: aggressive horizontal spine/neck line, level head (Roll=0), calm heavy tail, inward pumping arms
+			// Heavy grounded bipedal sprint: aggressive horizontal spine/neck line, level head (Roll=0), wide upper+lower jaw & periodic snap-bite
 			DesiredPitch = -11.f + (bMoving ? -FMath::Max(0.f, FMath::Sin(2.f * GaitCycleTime + 0.35f)) * 2.8f : 0.f);
 			DesiredCrouch = -13.f;
 			DesiredSpinePitch = -22.f;
 			DesiredNeckPitch = -16.f;
-			DesiredHeadLevelCompPitch = 16.f;
 			DesiredHeadRoll = 0.f;
-			// Wide predatory open mouth (34-42 deg) with subtle stride-synced breathing bounce while running at high speed
-			const float SpeedJawAlpha = FMath::Clamp((EffectiveSpeed2D - 220.f) / 300.f, 0.f, 1.f);
+			const float SpeedJawAlpha = FMath::Clamp((EffectiveSpeed2D - 180.f) / 260.f, 0.f, 1.f);
 			const float StrideJawBounce = 0.5f + 0.5f * FMath::Sin(GaitCycleTime * 2.f + IdleBreathTime * 1.4f);
-			const float RunningJawDeg = FMath::Lerp(34.f, 42.f, StrideJawBounce);
-			DesiredJawOpen = FMath::Lerp(14.f, RunningJawDeg, SpeedJawAlpha);
+			const float RunningUpperLiftDeg = bChaseSnapBiteActive
+				? SnapBiteUpperLiftDeg
+				: FMath::Lerp(13.f, 17.f, StrideJawBounce);
+			const float RunningJawDeg = bChaseSnapBiteActive
+				? SnapBiteJawDeg
+				: FMath::Lerp(41.f, 47.f, StrideJawBounce);
+			DesiredHeadLevelCompPitch = 16.f + (RunningUpperLiftDeg * SpeedJawAlpha);
+			DesiredJawOpen = bChaseSnapBiteActive
+				? SnapBiteJawDeg
+				: FMath::Lerp(16.f, RunningJawDeg, SpeedJawAlpha);
+			if (bChaseSnapBiteActive)
+			{
+				bFastHeadResponse = true;
+			}
 			DesiredArmSprintPumpAlpha = 1.0f;
 			DesiredTailPitchBias = -10.f;
 			TailAmpDeg = 2.8f;
@@ -2752,8 +2847,8 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredNeckPitch -= 3.f * Envelope;
 		}
 
-		// Smooth intermittent jaw-roar burst envelope (suppressed when jaw is forced closed in Bent-Down Camp)
-		if (!bForceClosedJaw)
+		// Smooth intermittent jaw-roar burst envelope (suppressed when jaw is forced closed or mid Chase snap-bite!)
+		if (!bForceClosedJaw && !bChaseSnapBiteActive)
 		{
 			if (JawRoarBurstTimer > 0.f && JawRoarBurstDuration > KINDA_SMALL_NUMBER)
 			{
@@ -2773,18 +2868,24 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				DesiredJawOpen = FMath::Max(DesiredJawOpen, 4.f + OrganicJawClickDeg);
 			}
 		}
-		else
+		else if (bForceClosedJaw)
 		{
 			DesiredJawOpen = 0.f;
 		}
 
 		if (bMoving)
 		{
-			// ~40% reduced roll sway for heavy, stable bipedal running
-			const float StrideRollAmp = bChasing ? 3.0f : 1.3f;
-			const float StrideYawAmp = bChasing ? 2.6f : 1.4f;
+			// Anti-waddle: ~80% slashed roll sway during running (zero chicken-like left/right leaning!)
+			const float StrideRollAmp = bChasing ? 0.60f : FMath::Lerp(1.3f, 0.60f, SprintAlpha);
+			const float StrideYawAmp = bChasing ? 0.90f : FMath::Lerp(1.4f, 0.90f, SprintAlpha);
 			DesiredRoll += FMath::Sin(GaitCycleTime) * StrideRollAmp;
 			DesiredYaw += FMath::Cos(GaitCycleTime) * StrideYawAmp;
+		}
+
+		// Strictly clamp running DesiredRoll to [-3.5, +3.5] deg
+		if (bChasing || SprintAlpha > 0.35f)
+		{
+			DesiredRoll = FMath::Clamp(DesiredRoll, -3.5f, 3.5f);
 		}
 
 		// Permanent Forward Wall-Clip Sweep: pull pivot X back up to -85 cm & clamp forward lunge if wall/door is ahead
@@ -2792,12 +2893,16 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		const float PullbackInterpSpeed = (TargetWallPullbackX < CurrentWallPullbackX) ? 18.f : 8.f;
 		CurrentWallPullbackX = FMath::FInterpTo(CurrentWallPullbackX, TargetWallPullbackX, DeltaTime, PullbackInterpSpeed);
 
-		const float HeadInterpSpeed = bFastHeadResponse ? 20.f : 7.f;
+		const float HeadInterpSpeed = bFastHeadResponse ? 24.f : 7.f;
 		const float BodyPitchInterpSpeed = bFastHeadResponse ? 16.f : 8.f;
 
 		CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouch, DeltaTime, 7.f);
 		CurrentBodyPitch = FMath::FInterpTo(CurrentBodyPitch, DesiredPitch, DeltaTime, BodyPitchInterpSpeed);
-		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 7.f);
+		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 9.f);
+		if (bChasing || SprintAlpha > 0.35f)
+		{
+			CurrentBodyRoll = FMath::Clamp(CurrentBodyRoll, -3.5f, 3.5f);
+		}
 		CurrentBodyYaw = FMath::FInterpTo(CurrentBodyYaw, DesiredYaw, DeltaTime, 7.f);
 		CurrentSpinePitch = FMath::FInterpTo(CurrentSpinePitch, DesiredSpinePitch, DeltaTime, BodyPitchInterpSpeed);
 		CurrentSpineYaw = FMath::FInterpTo(CurrentSpineYaw, DesiredSpineYaw, DeltaTime, 7.f);
@@ -2806,7 +2911,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredHeadRoll, DeltaTime, bFastHeadResponse ? 16.f : 6.f);
 		CurrentHeadYaw = FMath::FInterpTo(CurrentHeadYaw, DesiredNeckYaw, DeltaTime, HeadInterpSpeed);
 		CurrentHeadPitch = FMath::FInterpTo(CurrentHeadPitch, DesiredNeckPitch, DeltaTime, HeadInterpSpeed);
-		CurrentJawOpen = FMath::FInterpTo(CurrentJawOpen, DesiredJawOpen, DeltaTime, bForceClosedJaw ? 18.f : 14.f);
+		CurrentJawOpen = bChaseSnapBiteActive
+			? DesiredJawOpen
+			: FMath::FInterpTo(CurrentJawOpen, DesiredJawOpen, DeltaTime, bForceClosedJaw ? 18.f : 14.f);
 		CurrentArmSprintPumpAlpha = FMath::FInterpTo(CurrentArmSprintPumpAlpha, DesiredArmSprintPumpAlpha, DeltaTime, 7.f);
 		CurrentTailPitchBias = FMath::FInterpTo(CurrentTailPitchBias, DesiredTailPitchBias, DeltaTime, 5.f);
 
@@ -2816,8 +2923,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		const float PelvisBounceZ = bMoving
 			? (-ImpactWave * ImpactAmp)
 			: (FMath::Sin(IdleBreathTime) * 0.8f);
+		// Anti-waddle: ~80% slashed lateral shift during running (4.5 cm -> 0.9 cm)
 		const float LateralShiftY = bMoving
-			? (FMath::Sin(GaitCycleTime) * (bChasing ? 4.5f : 2.0f))
+			? (FMath::Sin(GaitCycleTime) * (bChasing ? 0.9f : FMath::Lerp(2.0f, 0.9f, SprintAlpha)))
 			: 0.f;
 		const float RamKickX = (DoorRamPulseTimer > 0.f) ? FMath::Sin(DoorRamPulseTimer * 25.f) * 14.f : 0.f;
 
@@ -2969,6 +3077,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		Pose.HeadRollDeg = (bChasing && DisappointedShakeTimer <= 0.f) ? -CurrentBodyRoll : CurrentHeadRoll;
 		Pose.JawOpenDeg = CurrentJawOpen;
 		Pose.ArmSprintPumpAlpha = CurrentArmSprintPumpAlpha;
+		Pose.RunStabilityAlpha = SprintAlpha;
 		Pose.ArmOrganicPhase = ArmOrganicTime;
 		Pose.CrouchStalkAlpha = CurrentCrouchStalkAlpha;
 		Pose.bUseFootIK = true;
@@ -3240,11 +3349,17 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 	if (NewState != EPSRaptorState::Chase)
 	{
 		bIsChaseTelegraphing = false;
+		ChaseSnapBiteElapsed = -1.f;
 	}
 	else
 	{
 		bIsCrouchStalking = false;
 		bIsBentDownCamping = false;
+		if (OldState != EPSRaptorState::Chase)
+		{
+			ChaseSnapBiteElapsed = -1.f;
+			ChaseSnapBiteCooldown = FMath::FRandRange(1.1f, 1.5f);
+		}
 	}
 	if (NewState != EPSRaptorState::Search)
 	{

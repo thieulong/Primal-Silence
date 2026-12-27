@@ -117,7 +117,7 @@ public:
 	float GetCurrentPeekAlpha() const { return CurrentPeekAlpha; }
 
 	UFUNCTION(BlueprintPure, Category = "Camera")
-	float GetHeadYawOffset() const { return HeadYawOffset; }
+	float GetHeadYawOffset() const { return 0.0f; }
 
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	float GetStamina() const { return CurrentStamina; }
@@ -230,13 +230,10 @@ protected:
 	TObjectPtr<USceneComponent> HeldFlareTipAnchor;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> HeldFlameCoreMesh;
+	TObjectPtr<UStaticMeshComponent> HeldFlameCoreQuad;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> HeldFlameConeMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> HeldFlameHaloMesh;
+	TObjectPtr<UStaticMeshComponent> HeldFlameHaloQuad;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> HeldFlareLight;
@@ -259,9 +256,12 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> HeldSmokePuffMaterials;
 
-	static constexpr int32 NumHeldSmokePuffs = 5;
+	static constexpr int32 NumHeldSmokePuffs = 8;
 	TArray<float> HeldSmokePuffPhases;
 	TArray<FVector2D> HeldSmokePuffDriftDirs;
+	TArray<float> HeldSmokePuffAngles;
+	TArray<float> HeldSmokePuffSpinRates;
+	TArray<float> HeldSmokePuffSizeScales;
 
 	// Programmatically constructed Enhanced Input assets (zero .uasset required)
 	UPROPERTY(Transient)
@@ -396,10 +396,7 @@ protected:
 	FString HudNoticeText;
 	float HudNoticeTimeRemaining = 0.0f;
 
-	// Body-anchored freelook & corner peeking state
-	float BodyYaw = 0.0f;
-	float HeadYawOffset = 0.0f;
-	float HeadPitch = 0.0f;
+	// Corner peeking state (Hold Q = Left, Hold E = Right)
 	bool bHoldingPeekLeft = false;
 	bool bHoldingPeekRight = false;
 	float CurrentPeekAlpha = 0.0f;
@@ -426,7 +423,7 @@ protected:
 	float CameraShakeDuration = 0.0f;
 	float CameraShakeTimeRemaining = 0.0f;
 	float CameraShakeSeed = 0.0f;
-	float LastAppliedShakeRoll = 0.0f;
+	float LastAppliedCameraRoll = 0.0f;
 
 	bool bCaptureJumpScareActive = false;
 	float CaptureJumpScareTimer = 0.0f;

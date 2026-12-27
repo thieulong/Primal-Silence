@@ -11,6 +11,7 @@ class UMaterialInstanceDynamic;
 class UCanvasRenderTarget2D;
 class UCanvas;
 class APSRaptorCharacter;
+class APSEscapeDoor;
 
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class PRIMALSILENCE_API UPSSignalTrackerComponent : public USceneComponent
@@ -48,6 +49,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Tools")
 	EPSMissionStage GetCurrentMissionStage() const { return CurrentMissionStage; }
 
+	UFUNCTION(BlueprintPure, Category = "Tools")
+	bool IsEscapeDoorProximityActive() const { return bEscapeDoorProximityActive; }
+
 protected:
 	void SetupVisualComponents();
 	void RefreshTarget();
@@ -82,6 +86,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
 	float RaptorInterferenceRange = 1400.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
+	float EscapeDoorProximityRange = 1200.0f;
+
 	bool bIsRaised = false;
 	float RaiseAlpha = 0.0f;
 	float TargetRefreshTimer = 0.0f;
@@ -89,14 +96,18 @@ protected:
 	float RadarSweepAngle = 0.0f;
 	float CanvasUpdateTimer = 0.0f;
 	float SmoothedRelYawDeg = 0.0f;
+	float EscapeDoorBlinkPhase = 0.0f;
 
 	TWeakObjectPtr<AActor> CurrentTargetActor;
 	TWeakObjectPtr<APSRaptorCharacter> CachedRaptor;
+	TWeakObjectPtr<APSEscapeDoor> CachedEscapeDoor;
 	EPSMissionStage CurrentMissionStage = EPSMissionStage::ReachEscapeDoor;
 	bool bUsingMissionStageTarget = false;
 	float CachedTargetDistance = 0.0f;
+	float CachedEscapeDoorDistance = MAX_flt;
 	bool bTrackingExtraction = false;
 	bool bRaptorInterferenceActive = false;
+	bool bEscapeDoorProximityActive = false;
 	float InterferenceIntensity = 0.0f;
 	bool bVisualsInitialized = false;
 };

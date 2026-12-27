@@ -55,7 +55,7 @@ APSPlayerCharacter::APSPlayerCharacter()
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
 	FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, StandingCameraHeight));
-	FirstPersonCamera->bUsePawnControlRotation = false;
+	FirstPersonCamera->bUsePawnControlRotation = true;
 
 	VisibilityComponent = CreateDefaultSubobject<UPSVisibilityComponent>(TEXT("VisibilityComponent"));
 
@@ -97,42 +97,32 @@ APSPlayerCharacter::APSPlayerCharacter()
 	HeldFlareTipAnchor->SetupAttachment(HeldFlareMesh);
 	HeldFlareTipAnchor->SetRelativeLocation(FVector(0.0f, -9.1f, 0.0f));
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMeshFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMeshFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 
-	HeldFlameCoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameCoreMesh"));
-	HeldFlameCoreMesh->SetupAttachment(HeldFlareTipAnchor);
-	HeldFlameCoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	HeldFlameCoreMesh->SetCastShadow(false);
-	HeldFlameCoreMesh->SetRelativeScale3D(FVector(0.032f, 0.048f, 0.032f));
-	HeldFlameCoreMesh->SetVisibility(false);
-	if (SphereMeshFinder.Succeeded())
+	HeldFlameCoreQuad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameCoreQuad"));
+	HeldFlameCoreQuad->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlameCoreQuad->SetUsingAbsoluteRotation(true);
+	HeldFlameCoreQuad->SetUsingAbsoluteScale(true);
+	HeldFlameCoreQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldFlameCoreQuad->SetCastShadow(false);
+	HeldFlameCoreQuad->SetWorldScale3D(FVector(0.11f));
+	HeldFlameCoreQuad->SetVisibility(false);
+	if (PlaneMeshFinder.Succeeded())
 	{
-		HeldFlameCoreMesh->SetStaticMesh(SphereMeshFinder.Object);
+		HeldFlameCoreQuad->SetStaticMesh(PlaneMeshFinder.Object);
 	}
 
-	HeldFlameConeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameConeMesh"));
-	HeldFlameConeMesh->SetupAttachment(HeldFlareTipAnchor);
-	HeldFlameConeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	HeldFlameConeMesh->SetCastShadow(false);
-	HeldFlameConeMesh->SetRelativeLocation(FVector(0.0f, -1.8f, 0.0f));
-	HeldFlameConeMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, -90.0f));
-	HeldFlameConeMesh->SetRelativeScale3D(FVector(0.042f, 0.042f, 0.088f));
-	HeldFlameConeMesh->SetVisibility(false);
-	if (ConeMeshFinder.Succeeded())
+	HeldFlameHaloQuad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameHaloQuad"));
+	HeldFlameHaloQuad->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlameHaloQuad->SetUsingAbsoluteRotation(true);
+	HeldFlameHaloQuad->SetUsingAbsoluteScale(true);
+	HeldFlameHaloQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldFlameHaloQuad->SetCastShadow(false);
+	HeldFlameHaloQuad->SetWorldScale3D(FVector(0.28f));
+	HeldFlameHaloQuad->SetVisibility(false);
+	if (PlaneMeshFinder.Succeeded())
 	{
-		HeldFlameConeMesh->SetStaticMesh(ConeMeshFinder.Object);
-	}
-
-	HeldFlameHaloMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameHaloMesh"));
-	HeldFlameHaloMesh->SetupAttachment(HeldFlareTipAnchor);
-	HeldFlameHaloMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	HeldFlameHaloMesh->SetCastShadow(false);
-	HeldFlameHaloMesh->SetRelativeScale3D(FVector(0.095f, 0.095f, 0.095f));
-	HeldFlameHaloMesh->SetVisibility(false);
-	if (SphereMeshFinder.Succeeded())
-	{
-		HeldFlameHaloMesh->SetStaticMesh(SphereMeshFinder.Object);
+		HeldFlameHaloQuad->SetStaticMesh(PlaneMeshFinder.Object);
 	}
 
 	HeldFlareLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("HeldFlareLight"));
@@ -172,7 +162,7 @@ APSPlayerCharacter::APSPlayerCharacter()
 		MoveComp->AirControl = 0.25f;
 	}
 
-	bUseControllerRotationYaw = false;
+	bUseControllerRotationYaw = true;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
 }
@@ -180,11 +170,6 @@ APSPlayerCharacter::APSPlayerCharacter()
 void APSPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-
-	BodyYaw = FRotator::NormalizeAxis(GetActorRotation().Yaw);
-	HeadYawOffset = 0.0f;
-	HeadPitch = 0.0f;
-	SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
 
 	CurrentStamina = MaxStamina;
 	CurrentCameraEyeZ = StandingCameraHeight;
@@ -211,7 +196,7 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 {
 	UMaterialInterface* FlameMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareFlame.M_PS_FlareFlame"));
 	UMaterialInterface* SmokeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareSmoke.M_PS_FlareSmoke"));
-	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 
 	if (HeldFlareMesh && HeldFlareMesh->GetNumMaterials() > 1)
 	{
@@ -224,40 +209,34 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 
 	if (FlameMat)
 	{
-		if (HeldFlameCoreMesh)
+		if (HeldFlameCoreQuad)
 		{
-			HeldFlameCoreMesh->SetMaterial(0, FlameMat);
-			if (UMaterialInstanceDynamic* CoreMat = HeldFlameCoreMesh->CreateAndSetMaterialInstanceDynamic(0))
+			HeldFlameCoreQuad->SetMaterial(0, FlameMat);
+			if (UMaterialInstanceDynamic* CoreMat = HeldFlameCoreQuad->CreateAndSetMaterialInstanceDynamic(0))
 			{
-				CoreMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.68f, 0.38f, 1.0f));
-				CoreMat->SetScalarParameterValue(TEXT("Intensity"), 22.0f);
+				CoreMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.78f, 0.45f, 1.0f));
+				CoreMat->SetScalarParameterValue(TEXT("Intensity"), 18.0f);
 			}
 		}
-		if (HeldFlameConeMesh)
+		if (HeldFlameHaloQuad)
 		{
-			HeldFlameConeMesh->SetMaterial(0, FlameMat);
-			if (UMaterialInstanceDynamic* ConeMat = HeldFlameConeMesh->CreateAndSetMaterialInstanceDynamic(0))
+			HeldFlameHaloQuad->SetMaterial(0, FlameMat);
+			if (UMaterialInstanceDynamic* HaloMat = HeldFlameHaloQuad->CreateAndSetMaterialInstanceDynamic(0))
 			{
-				ConeMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.14f, 0.03f, 1.0f));
-				ConeMat->SetScalarParameterValue(TEXT("Intensity"), 15.0f);
-			}
-		}
-		if (HeldFlameHaloMesh)
-		{
-			HeldFlameHaloMesh->SetMaterial(0, FlameMat);
-			if (UMaterialInstanceDynamic* HaloMat = HeldFlameHaloMesh->CreateAndSetMaterialInstanceDynamic(0))
-			{
-				HaloMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.04f, 0.02f, 1.0f));
+				HaloMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.10f, 0.03f, 1.0f));
 				HaloMat->SetScalarParameterValue(TEXT("Intensity"), 6.5f);
 			}
 		}
 	}
 
-	// Rising translucent crimson-lit smoke puffs for held lit flare
+	// Rising camera-facing wispy billboard smoke quads for held lit flare
 	HeldSmokePuffMeshes.Reserve(NumHeldSmokePuffs);
 	HeldSmokePuffMaterials.Reserve(NumHeldSmokePuffs);
 	HeldSmokePuffPhases.Reserve(NumHeldSmokePuffs);
 	HeldSmokePuffDriftDirs.Reserve(NumHeldSmokePuffs);
+	HeldSmokePuffAngles.Reserve(NumHeldSmokePuffs);
+	HeldSmokePuffSpinRates.Reserve(NumHeldSmokePuffs);
+	HeldSmokePuffSizeScales.Reserve(NumHeldSmokePuffs);
 
 	for (int32 i = 0; i < NumHeldSmokePuffs; ++i)
 	{
@@ -270,9 +249,9 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 		PuffComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		PuffComp->SetCastShadow(false);
 		PuffComp->SetVisibility(false);
-		if (SphereMesh)
+		if (PlaneMesh)
 		{
-			PuffComp->SetStaticMesh(SphereMesh);
+			PuffComp->SetStaticMesh(PlaneMesh);
 		}
 		PuffComp->RegisterComponent();
 
@@ -286,8 +265,12 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 		HeldSmokePuffMeshes.Add(PuffComp);
 		HeldSmokePuffMaterials.Add(PuffMat);
 		HeldSmokePuffPhases.Add(static_cast<float>(i) / static_cast<float>(NumHeldSmokePuffs));
-		const float Angle = static_cast<float>(i) * 1.25f + FMath::FRandRange(-0.2f, 0.2f);
+		const float Angle = static_cast<float>(i) * 2.399963f + FMath::FRandRange(-0.25f, 0.25f);
 		HeldSmokePuffDriftDirs.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)));
+		HeldSmokePuffAngles.Add(FMath::FRandRange(0.0f, UE_TWO_PI));
+		const float SpinDir = (i % 2 == 0) ? 1.0f : -1.0f;
+		HeldSmokePuffSpinRates.Add(SpinDir * FMath::FRandRange(0.35f, 0.85f));
+		HeldSmokePuffSizeScales.Add(FMath::FRandRange(0.82f, 1.24f));
 	}
 }
 
@@ -604,17 +587,13 @@ void APSPlayerCharacter::UpdateHeldFlareVisibility()
 	{
 		HeldFlareMesh->SetVisibility(bShowMesh);
 	}
-	if (HeldFlameCoreMesh)
+	if (HeldFlameCoreQuad)
 	{
-		HeldFlameCoreMesh->SetVisibility(bShowLitVFX);
+		HeldFlameCoreQuad->SetVisibility(bShowLitVFX);
 	}
-	if (HeldFlameConeMesh)
+	if (HeldFlameHaloQuad)
 	{
-		HeldFlameConeMesh->SetVisibility(bShowLitVFX);
-	}
-	if (HeldFlameHaloMesh)
-	{
-		HeldFlameHaloMesh->SetVisibility(bShowLitVFX);
+		HeldFlameHaloQuad->SetVisibility(bShowLitVFX);
 	}
 	if (HeldFlareLight)
 	{
@@ -636,15 +615,15 @@ void APSPlayerCharacter::UpdateHeldFlareVisibility()
 void APSPlayerCharacter::HandleMove(const FInputActionValue& Value)
 {
 	const FVector2D MoveAxis = Value.Get<FVector2D>();
-	if (MoveAxis.IsNearlyZero())
+	if (!Controller || MoveAxis.IsNearlyZero())
 	{
 		return;
 	}
 
-	// Body-anchored movement: W always moves strictly along BodyYaw forward, never where the head is glancing
-	const FRotator BodyRot(0.0f, BodyYaw, 0.0f);
-	const FVector ForwardDir = FRotationMatrix(BodyRot).GetUnitAxis(EAxis::X);
-	const FVector RightDir = FRotationMatrix(BodyRot).GetUnitAxis(EAxis::Y);
+	const FRotator ControlRot = Controller->GetControlRotation();
+	const FRotator YawRot(0.0f, ControlRot.Yaw, 0.0f);
+	const FVector ForwardDir = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+	const FVector RightDir = FRotationMatrix(YawRot).GetUnitAxis(EAxis::Y);
 
 	AddMovementInput(ForwardDir, MoveAxis.Y);
 	AddMovementInput(RightDir, MoveAxis.X);
@@ -677,24 +656,8 @@ void APSPlayerCharacter::HandleLook(const FInputActionValue& Value)
 		}
 	}
 
-	// Realistic neck-clamped freelook (+-80 deg); overflow smoothly rotates BodyYaw
-	HeadYawOffset += LookAxis.X * MouseLookSensitivity;
-	if (HeadYawOffset > 80.0f)
-	{
-		const float Overflow = HeadYawOffset - 80.0f;
-		HeadYawOffset = 80.0f;
-		BodyYaw = FRotator::NormalizeAxis(BodyYaw + Overflow);
-		SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
-	}
-	else if (HeadYawOffset < -80.0f)
-	{
-		const float Overflow = HeadYawOffset + 80.0f;
-		HeadYawOffset = -80.0f;
-		BodyYaw = FRotator::NormalizeAxis(BodyYaw + Overflow);
-		SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
-	}
-
-	HeadPitch = FMath::Clamp(HeadPitch + LookAxis.Y * MouseLookSensitivity, -75.0f, 75.0f);
+	AddControllerYawInput(LookAxis.X * MouseLookSensitivity);
+	AddControllerPitchInput(-LookAxis.Y * MouseLookSensitivity);
 }
 
 void APSPlayerCharacter::HandlePeekLeftStart()
@@ -1538,34 +1501,44 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 		+ 0.12f * FMath::Sin(HeldFlareFlickerPhase * 2.7f)
 		+ 0.07f * FMath::Sin(HeldFlareFlickerPhase * 6.1f);
 
+	const FVector CamLoc = FirstPersonCamera
+		? FirstPersonCamera->GetComponentLocation()
+		: (GetActorLocation() + FVector(0.0f, 0.0f, CurrentCameraEyeZ));
+	const FVector TipWorldLoc = HeldFlareTipAnchor ? HeldFlareTipAnchor->GetComponentLocation() : GetActorLocation();
+
+	auto MakeBillboardQuat = [&CamLoc](const FVector& QuadLoc, float SpinRad) -> FQuat
+	{
+		const FVector ToCam = (CamLoc - QuadLoc).GetSafeNormal();
+		const FQuat FaceQuat = FRotationMatrix::MakeFromZ(ToCam.IsNearlyZero() ? FVector::ForwardVector : ToCam).ToQuat();
+		return FaceQuat * FQuat(FVector::UpVector, SpinRad);
+	};
+
 	if (HeldFlareLight)
 	{
 		HeldFlareLight->SetIntensity(3800.0f * Sputter * Fade);
 	}
-	if (HeldFlameCoreMesh)
+	if (HeldFlameCoreQuad)
 	{
-		const float CoreS = FMath::Clamp(0.85f + 0.20f * Sputter, 0.7f, 1.3f) * Fade;
-		HeldFlameCoreMesh->SetRelativeScale3D(FVector(0.032f, 0.048f, 0.032f) * CoreS);
+		const float CoreS = FMath::Clamp(0.095f + 0.025f * Sputter, 0.07f, 0.15f) * Fade;
+		HeldFlameCoreQuad->SetWorldScale3D(FVector(CoreS, CoreS * 1.18f, CoreS));
+		HeldFlameCoreQuad->SetWorldRotation(MakeBillboardQuat(TipWorldLoc, HeldFlareFlickerPhase * 0.18f));
 	}
-	if (HeldFlameConeMesh)
+	if (HeldFlameHaloQuad)
 	{
-		const float ConeH = FMath::Clamp(0.8f + 0.32f * Sputter, 0.65f, 1.4f) * Fade;
-		HeldFlameConeMesh->SetRelativeScale3D(FVector(0.042f * Fade, 0.042f * Fade, 0.088f * ConeH));
-		const float Sway = 5.0f * FMath::Sin(HeldFlareFlickerPhase * 1.3f);
-		HeldFlameConeMesh->SetRelativeRotation(FRotator(Sway, 0.0f, -90.0f + Sway * 0.5f));
-	}
-	if (HeldFlameHaloMesh)
-	{
-		const float HaloS = (0.09f + 0.022f * Sputter) * Fade;
-		HeldFlameHaloMesh->SetRelativeScale3D(FVector(HaloS));
+		const float HaloS = (0.26f + 0.05f * Sputter) * Fade;
+		HeldFlameHaloQuad->SetWorldScale3D(FVector(HaloS));
+		HeldFlameHaloQuad->SetWorldRotation(MakeBillboardQuat(TipWorldLoc, -HeldFlareFlickerPhase * 0.09f));
 	}
 	if (HeldFlareTipMaterial)
 	{
 		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 14.0f * Sputter * Fade);
 	}
 
-	// Rising world-up smoke puffs from held flare tip
-	const FVector TipWorldLoc = HeldFlareTipAnchor ? HeldFlareTipAnchor->GetComponentLocation() : GetActorLocation();
+	// Rising camera-facing wispy billboard smoke puffs from held flare tip
+	const float Elapsed = FMath::Clamp(HeldFlareBurnDuration - HeldFlareRemainingTime, 0.0f, HeldFlareBurnDuration);
+	const float ExpansionAlpha = FMath::Clamp(Elapsed / 50.0f, 0.0f, 1.0f);
+	const float BaseOpacity = FMath::Lerp(0.36f, 0.12f, ExpansionAlpha);
+
 	for (int32 i = 0; i < HeldSmokePuffMeshes.Num(); ++i)
 	{
 		UStaticMeshComponent* Puff = HeldSmokePuffMeshes[i];
@@ -1574,28 +1547,36 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 			continue;
 		}
 
-		HeldSmokePuffPhases[i] = FMath::Fmod(HeldSmokePuffPhases[i] + DeltaTime * 0.75f, 1.0f);
+		HeldSmokePuffPhases[i] = FMath::Fmod(HeldSmokePuffPhases[i] + DeltaTime * 0.62f, 1.0f);
 		const float T = HeldSmokePuffPhases[i];
 		const FVector2D Drift = HeldSmokePuffDriftDirs[i];
-		const float RiseZ = T * 54.0f;
-		const float Swirl = FMath::Sin(T * 5.2f + static_cast<float>(i) * 1.9f) * 4.5f * T;
-		Puff->SetWorldLocation(TipWorldLoc + FVector(
-			Drift.X * (10.0f * T) + Swirl,
-			Drift.Y * (10.0f * T) - Swirl * 0.5f,
-			2.0f + RiseZ));
+		const float RiseZ = T * FMath::Lerp(58.0f, 88.0f, ExpansionAlpha);
+		const float Swirl = FMath::Sin(T * 4.8f + static_cast<float>(i) * 1.9f) * (5.5f + 5.0f * ExpansionAlpha) * T;
+		const FVector PuffLoc = TipWorldLoc + FVector(
+			Drift.X * (14.0f * T) + Swirl,
+			Drift.Y * (14.0f * T) - Swirl * 0.55f,
+			3.0f + RiseZ);
+		Puff->SetWorldLocation(PuffLoc);
 
-		const float ScaleCm = FMath::Lerp(0.032f, 0.16f, FMath::Pow(T, 0.75f));
-		Puff->SetWorldScale3D(FVector(ScaleCm, ScaleCm, ScaleCm * 1.15f));
+		if (HeldSmokePuffAngles.IsValidIndex(i) && HeldSmokePuffSpinRates.IsValidIndex(i))
+		{
+			HeldSmokePuffAngles[i] = FMath::Fmod(HeldSmokePuffAngles[i] + HeldSmokePuffSpinRates[i] * DeltaTime, UE_TWO_PI);
+			Puff->SetWorldRotation(MakeBillboardQuat(PuffLoc, HeldSmokePuffAngles[i]));
+		}
+
+		const float SizeJitter = HeldSmokePuffSizeScales.IsValidIndex(i) ? HeldSmokePuffSizeScales[i] : 1.0f;
+		const float ScaleVal = FMath::Lerp(0.14f, 0.62f, FMath::Pow(T, 0.72f)) * SizeJitter;
+		Puff->SetWorldScale3D(FVector(ScaleVal));
 
 		if (UMaterialInstanceDynamic* PuffMat = HeldSmokePuffMaterials[i])
 		{
-			const float EnvAlpha = (T < 0.18f) ? (T / 0.18f) : FMath::Pow(1.0f - (T - 0.18f) / 0.82f, 1.35f);
-			PuffMat->SetScalarParameterValue(TEXT("Opacity"), 0.28f * EnvAlpha * Fade);
+			const float EnvAlpha = (T < 0.20f) ? (T / 0.20f) : FMath::Pow(1.0f - (T - 0.20f) / 0.80f, 1.30f);
+			PuffMat->SetScalarParameterValue(TEXT("SmokeOpacity"), BaseOpacity * EnvAlpha * Fade);
 
 			const FLinearColor SmokeTint = FLinearColor::LerpUsingHSV(
-				FLinearColor(0.85f, 0.13f, 0.07f, 1.0f),
-				FLinearColor(0.16f, 0.06f, 0.06f, 1.0f),
-				FMath::Clamp(T * 1.25f, 0.0f, 1.0f));
+				FLinearColor(0.90f, 0.16f, 0.08f, 1.0f),
+				FLinearColor(0.20f, 0.07f, 0.08f, 1.0f),
+				FMath::Clamp(T * 1.15f, 0.0f, 1.0f));
 			PuffMat->SetVectorParameterValue(TEXT("SmokeColor"), SmokeTint);
 		}
 	}
@@ -1851,28 +1832,35 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 		CurrentShakeRoll = FMath::Sin(TimeVal * 0.89f) * CameraShakeIntensity * 3.2f * Decay;
 	}
 
-	if (bCaptureJumpScareActive)
+	const float TargetCameraRoll = CurrentPeekRoll + CurrentShakeRoll;
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
-		CaptureJumpScareTimer -= DeltaTime;
-		if (CaptureTargetActor.IsValid() && FirstPersonCamera)
+		if (bCaptureJumpScareActive)
 		{
-			const FVector TargetLoc = CaptureTargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
-			const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
-			const float TargetYaw = FRotator::NormalizeAxis(DesiredRot.Yaw);
-			const float CurrentWorldYaw = FRotator::NormalizeAxis(BodyYaw + HeadYawOffset);
-			const float NewWorldYaw = FMath::RInterpTo(
-				FRotator(0.0f, CurrentWorldYaw, 0.0f),
-				FRotator(0.0f, TargetYaw, 0.0f),
-				DeltaTime,
-				24.0f).Yaw;
-			BodyYaw = FRotator::NormalizeAxis(NewWorldYaw);
-			HeadYawOffset = FMath::FInterpTo(HeadYawOffset, 0.0f, DeltaTime, 18.0f);
-			HeadPitch = FMath::FInterpTo(HeadPitch, FMath::Clamp(DesiredRot.Pitch, -75.0f, 75.0f), DeltaTime, 24.0f);
-			SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
+			CaptureJumpScareTimer -= DeltaTime;
+			if (CaptureTargetActor.IsValid() && FirstPersonCamera)
+			{
+				const FVector TargetLoc = CaptureTargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+				const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
+				FRotator CtrlRot = PC->GetControlRotation();
+				CtrlRot.Roll -= LastAppliedCameraRoll;
+				CtrlRot = FMath::RInterpTo(CtrlRot, FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f), DeltaTime, 24.0f);
+				CtrlRot.Roll += TargetCameraRoll;
+				PC->SetControlRotation(CtrlRot);
+				LastAppliedCameraRoll = TargetCameraRoll;
+			}
+			if (CaptureJumpScareTimer <= 0.0f)
+			{
+				bCaptureJumpScareActive = false;
+			}
 		}
-		if (CaptureJumpScareTimer <= 0.0f)
+		else if (!FMath::IsNearlyEqual(TargetCameraRoll, LastAppliedCameraRoll, KINDA_SMALL_NUMBER))
 		{
-			bCaptureJumpScareActive = false;
+			FRotator CtrlRot = PC->GetControlRotation();
+			CtrlRot.Roll += (TargetCameraRoll - LastAppliedCameraRoll);
+			PC->SetControlRotation(CtrlRot);
+			LastAppliedCameraRoll = TargetCameraRoll;
 		}
 	}
 
@@ -1882,16 +1870,6 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 			0.0f,
 			EffectiveLateralOffset + CurrentHeadBobOffset.Y + ShakeOffset.Y,
 			CurrentCameraEyeZ + CurrentHeadBobOffset.Z + ShakeOffset.Z));
-		FirstPersonCamera->SetRelativeRotation(FRotator(
-			HeadPitch,
-			HeadYawOffset,
-			CurrentPeekRoll + CurrentShakeRoll));
-	}
-
-	// Keep controller rotation passively synced for any engine/debug queries
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
-	{
-		PC->SetControlRotation(FRotator(HeadPitch, FRotator::NormalizeAxis(BodyYaw + HeadYawOffset), 0.0f));
 	}
 }
 
@@ -1979,17 +1957,20 @@ void APSPlayerCharacter::TriggerCaptureJumpScare(AActor* CaptorActor)
 
 	if (CaptorActor && FirstPersonCamera)
 	{
-		const FVector TargetLoc = CaptorActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
-		const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			const FVector TargetLoc = CaptorActor->GetActorLocation() + FVector(0.0f, 0.0f, 55.0f);
+			const FRotator DesiredRot = (TargetLoc - FirstPersonCamera->GetComponentLocation()).Rotation();
 
-		const FQuat StartQuat = FRotator(HeadPitch, FRotator::NormalizeAxis(BodyYaw + HeadYawOffset), 0.0f).Quaternion();
-		const FQuat EndQuat = FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f).Quaternion();
-		const FRotator SnappedRot = FQuat::Slerp(StartQuat, EndQuat, 0.65f).Rotator();
+			FRotator CtrlRot = PC->GetControlRotation();
+			CtrlRot.Roll -= LastAppliedCameraRoll;
+			LastAppliedCameraRoll = 0.0f;
 
-		BodyYaw = FRotator::NormalizeAxis(SnappedRot.Yaw);
-		HeadYawOffset = 0.0f;
-		HeadPitch = FMath::Clamp(SnappedRot.Pitch, -75.0f, 75.0f);
-		SetActorRotation(FRotator(0.0f, BodyYaw, 0.0f));
+			const FQuat StartQuat = FRotator(CtrlRot.Pitch, CtrlRot.Yaw, 0.0f).Quaternion();
+			const FQuat EndQuat = FRotator(DesiredRot.Pitch, DesiredRot.Yaw, 0.0f).Quaternion();
+			const FRotator SnappedRot = FQuat::Slerp(StartQuat, EndQuat, 0.65f).Rotator();
+			PC->SetControlRotation(FRotator(SnappedRot.Pitch, SnappedRot.Yaw, 0.0f));
+		}
 	}
 
 	TriggerCameraShake(2.2f, 0.55f);

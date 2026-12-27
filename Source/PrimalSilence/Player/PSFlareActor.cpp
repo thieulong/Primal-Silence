@@ -3,6 +3,7 @@
 #include "Core/PSAudioHelper.h"
 #include "Core/PSTypes.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -11,6 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
@@ -63,39 +65,30 @@ APSFlareActor::APSFlareActor()
 	FlareTipAnchor->SetupAttachment(FlareMesh);
 	FlareTipAnchor->SetRelativeLocation(FVector(0.0f, -9.1f, 0.0f));
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMeshFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMeshFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 
-	FlameCoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlameCoreMesh"));
-	FlameCoreMesh->SetupAttachment(FlareTipAnchor);
-	FlameCoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FlameCoreMesh->SetCastShadow(false);
-	FlameCoreMesh->SetRelativeScale3D(FVector(0.038f, 0.055f, 0.038f));
-	if (SphereMeshFinder.Succeeded())
+	FlameCoreQuad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlameCoreQuad"));
+	FlameCoreQuad->SetupAttachment(FlareTipAnchor);
+	FlameCoreQuad->SetUsingAbsoluteRotation(true);
+	FlameCoreQuad->SetUsingAbsoluteScale(true);
+	FlameCoreQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FlameCoreQuad->SetCastShadow(false);
+	FlameCoreQuad->SetWorldScale3D(FVector(0.14f));
+	if (PlaneMeshFinder.Succeeded())
 	{
-		FlameCoreMesh->SetStaticMesh(SphereMeshFinder.Object);
+		FlameCoreQuad->SetStaticMesh(PlaneMeshFinder.Object);
 	}
 
-	FlameConeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlameConeMesh"));
-	FlameConeMesh->SetupAttachment(FlareTipAnchor);
-	FlameConeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FlameConeMesh->SetCastShadow(false);
-	FlameConeMesh->SetRelativeLocation(FVector(0.0f, -2.0f, 0.0f));
-	FlameConeMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, -90.0f));
-	FlameConeMesh->SetRelativeScale3D(FVector(0.048f, 0.048f, 0.095f));
-	if (ConeMeshFinder.Succeeded())
+	FlameHaloQuad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlameHaloQuad"));
+	FlameHaloQuad->SetupAttachment(FlareTipAnchor);
+	FlameHaloQuad->SetUsingAbsoluteRotation(true);
+	FlameHaloQuad->SetUsingAbsoluteScale(true);
+	FlameHaloQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FlameHaloQuad->SetCastShadow(false);
+	FlameHaloQuad->SetWorldScale3D(FVector(0.38f));
+	if (PlaneMeshFinder.Succeeded())
 	{
-		FlameConeMesh->SetStaticMesh(ConeMeshFinder.Object);
-	}
-
-	FlameHaloMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlameHaloMesh"));
-	FlameHaloMesh->SetupAttachment(FlareTipAnchor);
-	FlameHaloMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FlameHaloMesh->SetCastShadow(false);
-	FlameHaloMesh->SetRelativeScale3D(FVector(0.11f, 0.11f, 0.11f));
-	if (SphereMeshFinder.Succeeded())
-	{
-		FlameHaloMesh->SetStaticMesh(SphereMeshFinder.Object);
+		FlameHaloQuad->SetStaticMesh(PlaneMeshFinder.Object);
 	}
 
 	FlareLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FlareLight"));
@@ -145,7 +138,7 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 {
 	UMaterialInterface* FlameMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareFlame.M_PS_FlareFlame"));
 	UMaterialInterface* SmokeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareSmoke.M_PS_FlareSmoke"));
-	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 
 	if (FlareMesh && FlareMesh->GetNumMaterials() > 1)
 	{
@@ -154,44 +147,37 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 
 	if (FlameMat)
 	{
-		if (FlameCoreMesh)
+		if (FlameCoreQuad)
 		{
-			FlameCoreMesh->SetMaterial(0, FlameMat);
-			FlameCoreMaterial = FlameCoreMesh->CreateAndSetMaterialInstanceDynamic(0);
+			FlameCoreQuad->SetMaterial(0, FlameMat);
+			FlameCoreMaterial = FlameCoreQuad->CreateAndSetMaterialInstanceDynamic(0);
 			if (FlameCoreMaterial)
 			{
-				FlameCoreMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.68f, 0.38f, 1.0f));
-				FlameCoreMaterial->SetScalarParameterValue(TEXT("Intensity"), 24.0f);
+				FlameCoreMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.78f, 0.45f, 1.0f));
+				FlameCoreMaterial->SetScalarParameterValue(TEXT("Intensity"), 20.0f);
 			}
 		}
-		if (FlameConeMesh)
+		if (FlameHaloQuad)
 		{
-			FlameConeMesh->SetMaterial(0, FlameMat);
-			FlameConeMaterial = FlameConeMesh->CreateAndSetMaterialInstanceDynamic(0);
-			if (FlameConeMaterial)
-			{
-				FlameConeMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.14f, 0.03f, 1.0f));
-				FlameConeMaterial->SetScalarParameterValue(TEXT("Intensity"), 16.0f);
-			}
-		}
-		if (FlameHaloMesh)
-		{
-			FlameHaloMesh->SetMaterial(0, FlameMat);
-			FlameHaloMaterial = FlameHaloMesh->CreateAndSetMaterialInstanceDynamic(0);
+			FlameHaloQuad->SetMaterial(0, FlameMat);
+			FlameHaloMaterial = FlameHaloQuad->CreateAndSetMaterialInstanceDynamic(0);
 			if (FlameHaloMaterial)
 			{
-				FlameHaloMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.04f, 0.02f, 1.0f));
+				FlameHaloMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.10f, 0.03f, 1.0f));
 				FlameHaloMaterial->SetScalarParameterValue(TEXT("Intensity"), 7.0f);
 			}
 		}
 	}
 
-	// Dynamic expanding translucent smoke plume pool (200 cm -> 700 cm over 60s burn)
+	// Dynamic expanding camera-facing wispy billboard smoke quads (200 cm -> 700 cm over 60s burn)
 	SmokePuffMeshes.Reserve(NumSmokePuffs);
 	SmokePuffMaterials.Reserve(NumSmokePuffs);
 	SmokePuffPhases.Reserve(NumSmokePuffs);
 	SmokePuffDriftDirs.Reserve(NumSmokePuffs);
 	SmokePuffRadialFracs.Reserve(NumSmokePuffs);
+	SmokePuffAngles.Reserve(NumSmokePuffs);
+	SmokePuffSpinRates.Reserve(NumSmokePuffs);
+	SmokePuffSizeScales.Reserve(NumSmokePuffs);
 
 	for (int32 i = 0; i < NumSmokePuffs; ++i)
 	{
@@ -203,9 +189,9 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 		PuffComp->SetUsingAbsoluteScale(true);
 		PuffComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		PuffComp->SetCastShadow(false);
-		if (SphereMesh)
+		if (PlaneMesh)
 		{
-			PuffComp->SetStaticMesh(SphereMesh);
+			PuffComp->SetStaticMesh(PlaneMesh);
 		}
 		PuffComp->RegisterComponent();
 
@@ -220,13 +206,17 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 		SmokePuffMaterials.Add(PuffMat);
 		SmokePuffPhases.Add(static_cast<float>(i) / static_cast<float>(NumSmokePuffs));
 		// Golden-angle spiral distribution for even radial smoke expansion
-		const float Angle = static_cast<float>(i) * 2.399963f + FMath::FRandRange(-0.18f, 0.18f);
+		const float Angle = static_cast<float>(i) * 2.399963f + FMath::FRandRange(-0.22f, 0.22f);
 		SmokePuffDriftDirs.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)));
-		// Mix inner plume puffs (0.20..0.45) and outer expanding halo puffs (0.50..1.00)
-		const float RadialFrac = (i < 4)
-			? FMath::Lerp(0.12f, 0.38f, static_cast<float>(i) / 3.0f)
-			: FMath::Lerp(0.45f, 1.0f, static_cast<float>(i - 4) / static_cast<float>(FMath::Max(1, NumSmokePuffs - 5)));
+		// Mix inner plume puffs (0.12..0.40) and outer expanding halo puffs (0.45..1.00)
+		const float RadialFrac = (i < 5)
+			? FMath::Lerp(0.10f, 0.38f, static_cast<float>(i) / 4.0f)
+			: FMath::Lerp(0.44f, 1.0f, static_cast<float>(i - 5) / static_cast<float>(FMath::Max(1, NumSmokePuffs - 6)));
 		SmokePuffRadialFracs.Add(RadialFrac);
+		SmokePuffAngles.Add(FMath::FRandRange(0.0f, UE_TWO_PI));
+		const float SpinDir = (i % 2 == 0) ? 1.0f : -1.0f;
+		SmokePuffSpinRates.Add(SpinDir * FMath::FRandRange(0.22f, 0.65f));
+		SmokePuffSizeScales.Add(FMath::FRandRange(0.82f, 1.28f));
 	}
 }
 
@@ -281,17 +271,13 @@ void APSFlareActor::OnFlareHit(
 
 void APSFlareActor::SetLitVisualState(bool bLit)
 {
-	if (FlameCoreMesh)
+	if (FlameCoreQuad)
 	{
-		FlameCoreMesh->SetVisibility(bLit);
+		FlameCoreQuad->SetVisibility(bLit);
 	}
-	if (FlameConeMesh)
+	if (FlameHaloQuad)
 	{
-		FlameConeMesh->SetVisibility(bLit);
-	}
-	if (FlameHaloMesh)
-	{
-		FlameHaloMesh->SetVisibility(bLit);
+		FlameHaloQuad->SetVisibility(bLit);
 	}
 	if (FlareLight)
 	{
@@ -375,29 +361,49 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		+ 0.14f * FMath::Sin(FlickerPhase * 2.37f)
 		+ 0.08f * FMath::Sin(FlickerPhase * 5.9f);
 
+	const FVector TipWorldLoc = FlareTipAnchor ? FlareTipAnchor->GetComponentLocation() : GetActorLocation();
+
+	// Resolve active player camera location for crisp billboard quad orientation
+	FVector CamLoc = TipWorldLoc + FVector(120.0f, 0.0f, 90.0f);
+	if (UWorld* World = GetWorld())
+	{
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (PC->PlayerCameraManager)
+			{
+				CamLoc = PC->PlayerCameraManager->GetCameraLocation();
+			}
+			else if (const APawn* PlayerPawn = PC->GetPawn())
+			{
+				CamLoc = PlayerPawn->GetActorLocation() + FVector(0.0f, 0.0f, 64.0f);
+			}
+		}
+	}
+
+	auto MakeBillboardQuat = [&CamLoc](const FVector& QuadLoc, float SpinRad) -> FQuat
+	{
+		const FVector ToCam = (CamLoc - QuadLoc).GetSafeNormal();
+		const FQuat FaceQuat = FRotationMatrix::MakeFromZ(ToCam.IsNearlyZero() ? FVector::ForwardVector : ToCam).ToQuat();
+		return FaceQuat * FQuat(FVector::UpVector, SpinRad);
+	};
+
 	if (FlareLight)
 	{
 		FlareLight->SetIntensity(BaseLightIntensity * Sputter * Fade);
 	}
 
-	if (FlameCoreMesh)
+	if (FlameCoreQuad)
 	{
-		const float CoreScale = FMath::Clamp(0.85f + 0.22f * Sputter, 0.7f, 1.35f) * Fade;
-		FlameCoreMesh->SetRelativeScale3D(FVector(0.036f, 0.052f, 0.036f) * CoreScale);
+		const float CoreScale = FMath::Clamp(0.11f + 0.032f * Sputter, 0.08f, 0.18f) * Fade;
+		FlameCoreQuad->SetWorldScale3D(FVector(CoreScale, CoreScale * 1.22f, CoreScale));
+		FlameCoreQuad->SetWorldRotation(MakeBillboardQuat(TipWorldLoc, FlickerPhase * 0.20f));
 	}
 
-	if (FlameConeMesh)
+	if (FlameHaloQuad)
 	{
-		const float ConeHeight = FMath::Clamp(0.8f + 0.35f * Sputter, 0.65f, 1.45f) * Fade;
-		FlameConeMesh->SetRelativeScale3D(FVector(0.048f * Fade, 0.048f * Fade, 0.10f * ConeHeight));
-		const float Sway = 6.0f * FMath::Sin(FlickerPhase * 1.4f);
-		FlameConeMesh->SetRelativeRotation(FRotator(Sway, 0.0f, -90.0f + Sway * 0.5f));
-	}
-
-	if (FlameHaloMesh)
-	{
-		const float HaloScale = (0.10f + 0.025f * Sputter) * Fade;
-		FlameHaloMesh->SetRelativeScale3D(FVector(HaloScale));
+		const float HaloScale = (0.34f + 0.075f * Sputter) * Fade;
+		FlameHaloQuad->SetWorldScale3D(FVector(HaloScale));
+		FlameHaloQuad->SetWorldRotation(MakeBillboardQuat(TipWorldLoc, -FlickerPhase * 0.11f));
 	}
 
 	if (TipMaterial)
@@ -405,16 +411,15 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		TipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 14.0f * Sputter * Fade);
 	}
 
-	// Dynamic expanding atmospheric smoke zone:
+	// Dynamic expanding wispy smoke zone:
 	// Starts at 200 cm (2.0 m) radius at Elapsed=0s, expands +100 cm every 10s up to 700 cm at 50-60s,
-	// while smoothly thinning opacity (0.42 -> 0.10) so it spreads realistically without blinding the screen.
+	// while smoothly thinning opacity (0.38 -> 0.08) so puffs blend naturally via DepthFade.
 	const float Elapsed = FMath::Clamp(BurnDuration - RemainingBurnTime, 0.0f, BurnDuration);
 	const float ExpansionAlpha = FMath::Clamp(Elapsed / 50.0f, 0.0f, 1.0f);
 	const float SmokeRadiusCm = GetCurrentSmokeRadiusCm();
-	const float BaseOpacity = FMath::Lerp(0.42f, 0.10f, ExpansionAlpha);
-	const float MaxRiseZ = FMath::Lerp(90.0f, 185.0f, ExpansionAlpha);
+	const float BaseOpacity = FMath::Lerp(0.38f, 0.08f, ExpansionAlpha);
+	const float MaxRiseZ = FMath::Lerp(95.0f, 195.0f, ExpansionAlpha);
 
-	const FVector TipWorldLoc = FlareTipAnchor ? FlareTipAnchor->GetComponentLocation() : GetActorLocation();
 	for (int32 i = 0; i < SmokePuffMeshes.Num(); ++i)
 	{
 		UStaticMeshComponent* Puff = SmokePuffMeshes[i];
@@ -424,39 +429,46 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		}
 
 		// Slower drift as the cloud widens so it feels heavy and atmospheric
-		const float PhaseRate = FMath::Lerp(0.55f, 0.28f, ExpansionAlpha);
+		const float PhaseRate = FMath::Lerp(0.48f, 0.24f, ExpansionAlpha);
 		SmokePuffPhases[i] = FMath::Fmod(SmokePuffPhases[i] + DeltaTime * PhaseRate, 1.0f);
 		const float T = SmokePuffPhases[i];
 
 		const FVector2D Drift = SmokePuffDriftDirs[i];
 		const float RadialFrac = SmokePuffRadialFracs.IsValidIndex(i) ? SmokePuffRadialFracs[i] : 0.65f;
 		const float SpreadDist = SmokeRadiusCm * RadialFrac * FMath::Pow(T, 0.65f);
-		const float RiseZ = T * MaxRiseZ * FMath::Lerp(0.65f, 1.0f, 1.0f - RadialFrac * 0.4f);
-		const float Swirl = FMath::Sin(T * 4.2f + static_cast<float>(i) * 1.7f) * (10.0f + 16.0f * ExpansionAlpha) * T;
+		const float RiseZ = T * MaxRiseZ * FMath::Lerp(0.65f, 1.0f, 1.0f - RadialFrac * 0.35f);
+		const float Swirl = FMath::Sin(T * 4.2f + static_cast<float>(i) * 1.7f) * (12.0f + 18.0f * ExpansionAlpha) * T;
 
 		const FVector PuffLoc = TipWorldLoc + FVector(
 			Drift.X * SpreadDist + Swirl,
 			Drift.Y * SpreadDist - Swirl * 0.6f,
-			6.0f + RiseZ);
+			8.0f + RiseZ);
 		Puff->SetWorldLocation(PuffLoc);
 
-		// Sphere BasicShape has 100 cm diameter (radius 50 cm) at scale 1.0
-		const float MinScale = FMath::Lerp(0.12f, 0.38f, ExpansionAlpha);
-		const float MaxScale = FMath::Lerp(0.55f, 1.65f, ExpansionAlpha);
-		const float ScaleVal = FMath::Lerp(MinScale, MaxScale, FMath::Pow(T, 0.7f));
-		Puff->SetWorldScale3D(FVector(ScaleVal, ScaleVal, ScaleVal * 0.72f));
+		if (SmokePuffAngles.IsValidIndex(i) && SmokePuffSpinRates.IsValidIndex(i))
+		{
+			SmokePuffAngles[i] = FMath::Fmod(SmokePuffAngles[i] + SmokePuffSpinRates[i] * DeltaTime, UE_TWO_PI);
+			Puff->SetWorldRotation(MakeBillboardQuat(PuffLoc, SmokePuffAngles[i]));
+		}
+
+		// Plane BasicShape is 100x100 cm at scale 1.0
+		const float SizeJitter = SmokePuffSizeScales.IsValidIndex(i) ? SmokePuffSizeScales[i] : 1.0f;
+		const float MinScale = FMath::Lerp(0.45f, 0.90f, ExpansionAlpha);
+		const float MaxScale = FMath::Lerp(1.35f, 2.75f, ExpansionAlpha);
+		const float ScaleVal = FMath::Lerp(MinScale, MaxScale, FMath::Pow(T, 0.68f)) * SizeJitter;
+		Puff->SetWorldScale3D(FVector(ScaleVal));
 
 		if (UMaterialInstanceDynamic* PuffMat = SmokePuffMaterials[i])
 		{
 			// Fade in smoothly near tip, dissolve gently as it expands outward
 			const float EnvAlpha = (T < 0.20f) ? (T / 0.20f) : FMath::Pow(1.0f - (T - 0.20f) / 0.80f, 1.25f);
-			PuffMat->SetScalarParameterValue(TEXT("Opacity"), BaseOpacity * EnvAlpha * Fade);
+			PuffMat->SetScalarParameterValue(TEXT("SmokeOpacity"), BaseOpacity * EnvAlpha * Fade);
 
-			// Catch hot crimson flare light near center, cool to smoky dark crimson at outer rim
+			// Catch warm crimson flare light near center, cool to smoky dark crimson-charcoal at outer rim
 			const float ColorT = FMath::Clamp(T * 0.85f + RadialFrac * 0.35f, 0.0f, 1.0f);
 			const FLinearColor SmokeTint = FLinearColor::LerpUsingHSV(
-				FLinearColor(0.88f, 0.14f, 0.08f, 1.0f),
-				FLinearColor(0.18f, 0.06f, 0.07f, 1.0f),
+				FLinearColor(0.92f, 0.16f, 0.08f, 1.0f),
+				FLinearColor(0.20f, 0.07f, 0.08f, 1.0f),
 				ColorT);
 			PuffMat->SetVectorParameterValue(TEXT("SmokeColor"), SmokeTint);
 		}

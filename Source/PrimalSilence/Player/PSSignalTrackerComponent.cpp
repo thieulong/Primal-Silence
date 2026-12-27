@@ -3,6 +3,7 @@
 #include "Core/PSAudioHelper.h"
 #include "Core/PSGameMode.h"
 #include "Interactables/PSBreakerTerminal.h"
+#include "Interactables/PSEscapeDoor.h"
 #include "Interactables/PSExtractionBulkhead.h"
 
 #include "CanvasItem.h"
@@ -83,7 +84,7 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 
 		if (RadarRenderTarget)
 		{
-			RadarRenderTarget->ClearColor = FLinearColor(0.01f, 0.03f, 0.04f, 1.0f);
+			RadarRenderTarget->ClearColor = FLinearColor(0.008f, 0.032f, 0.014f, 1.0f);
 			RadarRenderTarget->OnCanvasRenderTargetUpdate.AddDynamic(this, &UPSSignalTrackerComponent::DrawRadarCanvas);
 
 			// Bind ScreenTexture parameter on the 'screen' slot of SM_PS_SciFiTablet
@@ -116,7 +117,7 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 	ScreenGlowLight = NewObject<UPointLightComponent>(OwnerActor, TEXT("TrackerScreenGlow"));
 	ScreenGlowLight->SetupAttachment(BodyMesh);
 	ScreenGlowLight->SetRelativeLocation(FVector(0.0f, -1.6f, 0.0f));
-	ScreenGlowLight->SetLightColor(FLinearColor(0.12f, 0.90f, 0.82f));
+	ScreenGlowLight->SetLightColor(FLinearColor(0.14f, 0.96f, 0.36f));
 	ScreenGlowLight->SetIntensity(22.0f);
 	ScreenGlowLight->SetAttenuationRadius(52.0f);
 	ScreenGlowLight->SetCastShadows(false);
@@ -163,6 +164,14 @@ void UPSSignalTrackerComponent::RefreshTarget()
 		if (TActorIterator<APSRaptorCharacter> It(World); It)
 		{
 			CachedRaptor = *It;
+		}
+	}
+
+	if (!CachedEscapeDoor.IsValid())
+	{
+		if (TActorIterator<APSEscapeDoor> It(World); It)
+		{
+			CachedEscapeDoor = *It;
 		}
 	}
 
@@ -244,39 +253,29 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	const float W = static_cast<float>(Width);
 	const float H = static_cast<float>(Height);
 
-	// 3-Stage Mission Color & Header Label:
-	//   Stage 1 (ReachEscapeDoor)      : Cyan  | "SIGNAL: EXIT"
-	//   Stage 2 (FindAccessCard)       : Amber | "SIGNAL: ACCESS CARD"
-	//   Stage 3 (ReturnWithAccessCard) : Green | "EXIT - ACCESS GRANTED"
-	FLinearColor PrimaryColor = FLinearColor(0.14f, 0.92f, 0.96f, 1.0f);
+	// Classic tactical phosphor green theme across ALL mission stages
+	FLinearColor PrimaryColor = FLinearColor(0.16f, 0.98f, 0.38f, 1.0f);
 	FString StageHeader = TEXT("SIGNAL: EXIT");
 	if (bUsingMissionStageTarget)
 	{
 		switch (CurrentMissionStage)
 		{
 		case EPSMissionStage::ReachEscapeDoor:
-			PrimaryColor = FLinearColor(0.14f, 0.92f, 0.96f, 1.0f); // Cyan
 			StageHeader = TEXT("SIGNAL: EXIT");
 			break;
 		case EPSMissionStage::FindAccessCard:
-			PrimaryColor = FLinearColor(1.0f, 0.72f, 0.14f, 1.0f); // Amber
 			StageHeader = TEXT("SIGNAL: ACCESS CARD");
 			break;
 		case EPSMissionStage::ReturnWithAccessCard:
-			PrimaryColor = FLinearColor(0.20f, 0.96f, 0.45f, 1.0f); // Green
 			StageHeader = TEXT("EXIT - ACCESS GRANTED");
 			break;
 		case EPSMissionStage::Escaped:
-			PrimaryColor = FLinearColor(0.20f, 0.96f, 0.45f, 1.0f); // Green
 			StageHeader = TEXT("ESCAPED");
 			break;
 		}
 	}
 	else
 	{
-		PrimaryColor = bTrackingExtraction
-			? FLinearColor(0.22f, 0.98f, 0.48f, 1.0f)
-			: FLinearColor(0.14f, 0.92f, 0.86f, 1.0f);
 		StageHeader = bTrackingExtraction
 			? TEXT("SIGNAL: EXIT")
 			: (CurrentTargetActor.IsValid() ? TEXT("SIGNAL: BREAKER") : TEXT("NO SIGNAL"));
@@ -289,12 +288,16 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		PrimaryColor = FLinearColor::LerpUsingHSV(PrimaryColor, FLinearColor(1.0f, 0.16f, 0.12f, 1.0f), 0.75f);
 	}
 
-	const FLinearColor DimColor = PrimaryColor * FLinearColor(0.35f, 0.35f, 0.35f, 0.55f);
-	const FLinearColor GridColor = PrimaryColor * FLinearColor(0.22f, 0.22f, 0.22f, 0.35f);
+	const bool bRedBlinkOn = bEscapeDoorProximityActive && (FMath::Sin(EscapeDoorBlinkPhase) >= 0.0f);
+	const FLinearColor AlertRed(1.0f, 0.14f, 0.10f, 1.0f);
+	const FLinearColor AlertRedDim(0.58f, 0.08f, 0.06f, 0.80f);
 
-	// 1. Dark tactical background
+	const FLinearColor DimColor = PrimaryColor * FLinearColor(0.35f, 0.35f, 0.35f, 0.55f);
+	const FLinearColor GridColor = PrimaryColor * FLinearColor(0.22f, 0.22f, 0.22f, 0.38f);
+
+	// 1. Dark phosphor-green CRT tactical background
 	{
-		FCanvasTileItem BgTile(FVector2D(0.0f, 0.0f), FVector2D(W, H), FLinearColor(0.012f, 0.028f, 0.038f, 1.0f));
+		FCanvasTileItem BgTile(FVector2D(0.0f, 0.0f), FVector2D(W, H), FLinearColor(0.008f, 0.032f, 0.014f, 1.0f));
 		BgTile.BlendMode = SE_BLEND_Opaque;
 		Canvas->DrawItem(BgTile);
 	}
@@ -310,7 +313,7 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 
 	// Top Stage Header Banner across full tablet width
 	{
-		FCanvasTileItem HeaderBg(FVector2D(12.0f, 14.0f), FVector2D(W - 24.0f, 44.0f), FLinearColor(0.02f, 0.05f, 0.07f, 0.90f));
+		FCanvasTileItem HeaderBg(FVector2D(12.0f, 14.0f), FVector2D(W - 24.0f, 44.0f), FLinearColor(0.012f, 0.055f, 0.022f, 0.92f));
 		HeaderBg.BlendMode = SE_BLEND_Translucent;
 		Canvas->DrawItem(HeaderBg);
 		Canvas->K2_DrawLine(FVector2D(12.0f, 58.0f), FVector2D(W - 12.0f, 58.0f), 2.0f, PrimaryColor);
@@ -323,9 +326,9 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		}
 	}
 
-	// 2. Radar disc geometry (left-center so right side holds 5-bar signal meter & telemetry)
-	const FVector2D Center(W * 0.34f, H * 0.58f);
-	const float MaxRadius = H * 0.33f;
+	// 2. Radar disc geometry (left-center so right side holds 5-bar signal meter & telemetry, bottom clear for proximity alert)
+	const FVector2D Center(W * 0.34f, H * 0.54f);
+	const float MaxRadius = H * 0.30f;
 
 	// Concentric range rings (3 rings)
 	constexpr int32 RingSegments = 48;
@@ -392,7 +395,10 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		Canvas->K2_DrawLine(ArrowTip, WingR, 4.0f, PrimaryColor);
 		Canvas->K2_DrawLine(WingL, WingR, 2.2f, PrimaryColor);
 
-		// Pulsing target ring at normalized range
+		// Pulsing target ring + center blip (blinks crisp red at ~2.5 Hz within 12m of Escape Door)
+		const FLinearColor BlipColor = bEscapeDoorProximityActive
+			? (bRedBlinkOn ? AlertRed : AlertRedDim)
+			: PrimaryColor;
 		const float NormDist = FMath::Clamp(CachedTargetDistance / 4500.0f, 0.22f, 0.94f);
 		const FVector2D BlipPos = Center + DirVec * (MaxRadius * NormDist);
 		const float PulseR = 9.0f + 6.0f * (0.5f + 0.5f * FMath::Sin(PulsePhase));
@@ -403,8 +409,12 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 			Canvas->K2_DrawLine(
 				BlipPos + FVector2D(FMath::Cos(A0) * PulseR, FMath::Sin(A0) * PulseR),
 				BlipPos + FVector2D(FMath::Cos(A1) * PulseR, FMath::Sin(A1) * PulseR),
-				2.0f, PrimaryColor);
+				bEscapeDoorProximityActive ? 3.0f : 2.0f,
+				BlipColor);
 		}
+		FCanvasTileItem BlipCore(FVector2D(BlipPos.X - 4.5f, BlipPos.Y - 4.5f), FVector2D(9.0f, 9.0f), BlipColor);
+		BlipCore.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(BlipCore);
 	}
 
 	// 5. Right-side 5-Bar Signal Strength Meter (0-100%) + Range Telemetry
@@ -491,8 +501,33 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		}
 	}
 
-	// Outer tactical bezel border
-	Canvas->K2_DrawBox(FVector2D(8.0f, 8.0f), FVector2D(W - 16.0f, H - 16.0f), 2.0f, DimColor);
+	// Escape Door Proximity Red Blink Alert Banner (<= 1200 cm / 12m of APSEscapeDoor, ~2.5 Hz)
+	if (bEscapeDoorProximityActive)
+	{
+		const FLinearColor BannerFill = bRedBlinkOn
+			? FLinearColor(0.34f, 0.02f, 0.02f, 0.92f)
+			: FLinearColor(0.12f, 0.01f, 0.01f, 0.65f);
+		const FLinearColor BannerCol = bRedBlinkOn ? AlertRed : AlertRedDim;
+
+		FCanvasTileItem AlertBg(FVector2D(18.0f, H - 56.0f), FVector2D(W - 36.0f, 38.0f), BannerFill);
+		AlertBg.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(AlertBg);
+		Canvas->K2_DrawBox(FVector2D(18.0f, H - 56.0f), FVector2D(W - 36.0f, 38.0f), bRedBlinkOn ? 2.5f : 1.5f, BannerCol);
+
+		if (MedFont)
+		{
+			FCanvasTextItem AlertText(FVector2D(36.0f, H - 48.0f), FText::FromString(TEXT("ESCAPE DOOR PROXIMITY")), MedFont, BannerCol);
+			AlertText.Scale = FVector2D(1.38f, 1.38f);
+			Canvas->DrawItem(AlertText);
+		}
+	}
+
+	// Outer tactical bezel border (pulses crisp red at ~2.5 Hz when within 12m of Escape Door)
+	const FLinearColor BorderColor = bEscapeDoorProximityActive
+		? (bRedBlinkOn ? AlertRed : AlertRedDim)
+		: DimColor;
+	const float BorderThickness = (bEscapeDoorProximityActive && bRedBlinkOn) ? 4.5f : 2.0f;
+	Canvas->K2_DrawBox(FVector2D(8.0f, 8.0f), FVector2D(W - 16.0f, H - 16.0f), BorderThickness, BorderColor);
 }
 
 void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -520,8 +555,18 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		RefreshTarget();
 	}
 
-	// Rotate radar sweep smoothly
+	// Rotate radar sweep smoothly & advance Escape Door 2.5 Hz red proximity blink
 	RadarSweepAngle = FMath::Fmod(RadarSweepAngle + DeltaTime * 2.4f, UE_TWO_PI);
+	EscapeDoorBlinkPhase = FMath::Fmod(EscapeDoorBlinkPhase + DeltaTime * 2.5f * UE_TWO_PI, UE_TWO_PI);
+
+	// Check Escape Door proximity (<= 1200 cm / 12m directly to APSEscapeDoor)
+	bEscapeDoorProximityActive = false;
+	CachedEscapeDoorDistance = MAX_flt;
+	if (CachedEscapeDoor.IsValid() && GetOwner())
+	{
+		CachedEscapeDoorDistance = FVector::Dist(GetOwner()->GetActorLocation(), CachedEscapeDoor->GetActorLocation());
+		bEscapeDoorProximityActive = (CachedEscapeDoorDistance <= EscapeDoorProximityRange);
+	}
 
 	// Check Indoraptor proximity interference (< 1400 cm)
 	bRaptorInterferenceActive = false;
@@ -574,25 +619,11 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		if (ScreenGlowLight)
 		{
 			const float PulseBrightness = 0.55f + 0.45f * (0.5f + 0.5f * FMath::Sin(PulsePhase));
-			FLinearColor StageGlowCol = FLinearColor(0.14f, 0.90f, 0.96f);
-			if (bUsingMissionStageTarget)
-			{
-				if (CurrentMissionStage == EPSMissionStage::FindAccessCard)
-				{
-					StageGlowCol = FLinearColor(1.0f, 0.70f, 0.14f);
-				}
-				else if (CurrentMissionStage == EPSMissionStage::ReturnWithAccessCard || CurrentMissionStage == EPSMissionStage::Escaped)
-				{
-					StageGlowCol = FLinearColor(0.18f, 0.96f, 0.45f);
-				}
-			}
-			else if (bTrackingExtraction)
-			{
-				StageGlowCol = FLinearColor(0.18f, 0.96f, 0.45f);
-			}
-			const FLinearColor GlowCol = bRaptorInterferenceActive
-				? FLinearColor(0.95f, 0.18f, 0.14f)
-				: StageGlowCol;
+			const bool bRedBlinkOn = bEscapeDoorProximityActive && (FMath::Sin(EscapeDoorBlinkPhase) >= 0.0f);
+			const FLinearColor TacticalGreen(0.14f, 0.96f, 0.36f);
+			const FLinearColor GlowCol = (bRaptorInterferenceActive || bRedBlinkOn)
+				? FLinearColor(0.98f, 0.16f, 0.12f)
+				: TacticalGreen;
 			ScreenGlowLight->SetLightColor(GlowCol);
 			ScreenGlowLight->SetIntensity(16.0f + 12.0f * PulseBrightness);
 		}

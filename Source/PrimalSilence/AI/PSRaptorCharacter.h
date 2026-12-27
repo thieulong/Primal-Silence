@@ -233,6 +233,7 @@ protected:
 		float HeadRollDeg = 0.f;
 		float JawOpenDeg = 4.f;
 		float ArmSprintPumpAlpha = 0.f;
+		float RunStabilityAlpha = 0.f;
 		float ArmOrganicPhase = 0.f;
 		float CrouchStalkAlpha = 0.f;
 
@@ -469,6 +470,11 @@ protected:
 	float VocalJawPulseTimer = 0.f;
 	float JawRoarBurstTimer = 0.f;
 	float JawRoarBurstDuration = 1.15f;
+
+	// Periodic Chase snap-bite impulse (0.00-0.14s snap closed 44->4 deg, 0.14-0.20s clench at 4 deg, 0.20-0.32s fling open 4->44 deg)
+	float ChaseSnapBiteCooldown = 1.35f;
+	float ChaseSnapBiteElapsed = -1.f;
+	static constexpr float ChaseSnapBiteDuration = 0.32f;
 
 	float ArmOrganicTime = 0.f;
 

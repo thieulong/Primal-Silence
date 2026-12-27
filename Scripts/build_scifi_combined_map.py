@@ -158,6 +158,31 @@ def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True):
     return actor
 
 
+def spawn_opaque_hull_slab(cube_mesh, hull_mat, label, loc, rot, scale):
+    """Spawn a visible two-sided opaque dark hull backing/skirt slab (NoCollision + CanEverAffectNavigation=False).
+    Offset cleanly 18-25 cm outside interior walls/floors so it NEVER intrudes into rooms or touches NavMesh."""
+    actor_sub = get_actor_sub()
+    actor = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
+    actor.set_actor_label(label)
+    actor.set_actor_scale3d(scale)
+    comp = actor.get_component_by_class(unreal.StaticMeshComponent)
+    comp.set_static_mesh(cube_mesh)
+    comp.set_mobility(unreal.ComponentMobility.STATIC)
+    comp.set_collision_profile_name("NoCollision")
+    comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    comp.set_editor_property("generate_overlap_events", False)
+    comp.set_visibility(True, False)
+    comp.set_hidden_in_game(False, False)
+    comp.set_cast_shadow(False)
+    if hull_mat:
+        comp.set_material(0, hull_mat)
+    try:
+        comp.set_editor_property("can_ever_affect_navigation", False)
+    except Exception:
+        pass
+    return actor
+
+
 def extract_season2_descriptors():
     """Load Season 2 alone (read-only) and extract serializable descriptors for every actor to merge."""
     level_sub = get_level_sub()
@@ -684,15 +709,111 @@ def seal_windows_gaps_and_underfloor(world):
         affect_nav=False,
     )
 
+    # 4. Full Opaque Exterior Wall Backing & Under-Floor Hull/Skirt Occlusion (M_PS_OpaqueHullDark)
+    #    Eliminates single-sided modular wall backface X-ray spoiling and under-map void views.
+    #    All slabs are NoCollision + CanEverAffectNavigation=False and offset 18-25 cm outside interior walls.
+    hull_mat = unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_OpaqueHullDark")
+    if not hull_mat:
+        unreal.log_warning("[BuildSciFi] Missing /Game/Materials/M_PS_OpaqueHullDark — run build_blood_and_hull_assets.py first!")
+    else:
+        unreal.log(f"[BuildSciFi] Opaque hull occlusion material: {hull_mat.get_path_name()}")
+
+    wall_backing_slabs = [
+        # Connecting Bridge outer wall backs & transition infill backs
+        ("PS_HullBack_Bridge_West",         unreal.Vector(2188.0, -2260.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.16, 14.8, 5.4)),
+        ("PS_HullBack_Bridge_East",         unreal.Vector(2592.0, -2260.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.16, 14.8, 5.4)),
+        ("PS_HullBack_Bridge_SouthWest",    unreal.Vector(2070.0, -2884.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8,  0.16, 5.4)),
+        ("PS_HullBack_Bridge_SouthEast",    unreal.Vector(2710.0, -2884.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8,  0.16, 5.4)),
+        ("PS_HullBack_Bridge_NorthWest",    unreal.Vector(2070.0, -1516.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8,  0.16, 5.4)),
+        ("PS_HullBack_Bridge_NorthEast",    unreal.Vector(2710.0, -1516.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8,  0.16, 5.4)),
+        # S1 Central Hub & South Hall solid outer wall backs (visible from North Hall / Atrium / Lab windows)
+        ("PS_HullBack_S1CentralHub_West",   unreal.Vector(1930.0, -5000.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 13.0, 4.9)),
+        ("PS_HullBack_S1CentralHub_East",   unreal.Vector(2850.0, -5000.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 13.0, 4.9)),
+        ("PS_HullBack_S1SouthHall_West",    unreal.Vector(1930.0, -9422.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 31.0, 4.9)),
+        ("PS_HullBack_S1SouthJunc_West",    unreal.Vector(1930.0, -7085.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18,  5.8, 4.9)),
+        ("PS_HullBack_S1SouthHall_East",    unreal.Vector(2850.0, -9998.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 19.6, 4.9)),
+        ("PS_HullBack_S1SouthJunc_East",    unreal.Vector(2850.0, -7085.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18,  5.8, 4.9)),
+        # S1 West Corridor outer backs (visible from North/South Hall West windows)
+        ("PS_HullBack_S1WestCorr_North",    unreal.Vector(1015.0, -5780.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(18.5, 0.18, 4.9)),
+        ("PS_HullBack_S1WestCorr_South",    unreal.Vector(1015.0, -6380.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(18.5, 0.18, 4.9)),
+        # S1 East Corridor, East Lab & Upper Mezzanine solid outer backs
+        ("PS_HullBack_S1EastCorr_North",    unreal.Vector(3250.0, -5950.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector( 8.0, 0.18, 4.9)),
+        ("PS_HullBack_S1EastCorr_South",    unreal.Vector(3250.0, -6800.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector( 8.0, 0.18, 4.9)),
+        ("PS_HullBack_S1EastLab_North",     unreal.Vector(4670.0, -6020.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector( 8.0, 0.18, 4.9)),
+        ("PS_HullBack_S1EastLab_South",     unreal.Vector(4670.0, -6840.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector( 8.0, 0.18, 4.9)),
+        ("PS_HullBack_S1EastLab_East",      unreal.Vector(5080.0, -6430.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18,  8.4, 4.9)),
+        ("PS_HullBack_S1UpperMezz_East",    unreal.Vector(7545.0, -5720.0, 760.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18,  8.8, 7.2)),
+        # Season 2 exterior corridor & room outer backs (prevents X-ray into S2 & Indoraptor bay!)
+        ("PS_HullBack_S2SouthCorr_West",    unreal.Vector(2186.0,  -610.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 18.8, 5.2)),
+        ("PS_HullBack_S2SouthCorr_East",    unreal.Vector(2594.0,  -800.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 14.8, 5.2)),
+        ("PS_HullBack_S2Corner_North",      unreal.Vector(2390.0,   344.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.2, 0.18, 5.2)),
+        ("PS_HullBack_S2CrossHall_South",   unreal.Vector(3360.0,   -64.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(16.4, 0.18, 5.2)),
+        ("PS_HullBack_S2CrossHall_North",   unreal.Vector(3170.0,   344.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(12.2, 0.18, 5.2)),
+        ("PS_HullBack_S2EngJunc_East",      unreal.Vector(4174.0,   140.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18,  4.2, 5.2)),
+        ("PS_HullBack_S2EngApp_West",       unreal.Vector(3766.0,  2060.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 35.0, 5.2)),
+        ("PS_HullBack_S2EngApp_East",       unreal.Vector(4174.0,  2060.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 35.0, 5.2)),
+        ("PS_HullBack_S2EngBay_West",       unreal.Vector(3326.0,  4440.0, 220.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 13.0, 6.2)),
+        ("PS_HullBack_S2EngBay_East",       unreal.Vector(5174.0,  4440.0, 220.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 13.0, 6.2)),
+        ("PS_HullBack_S2EngBay_SouthWest",  unreal.Vector(3550.0,  3776.0, 220.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.6, 0.18, 6.2)),
+        ("PS_HullBack_S2EngBay_SouthEast",  unreal.Vector(4670.0,  3776.0, 220.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.2, 0.18, 6.2)),
+        ("PS_HullBack_S2EngBay_NorthWest",  unreal.Vector(3550.0,  5074.0, 220.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.6, 0.18, 6.2)),
+        ("PS_HullBack_S2EngBay_NorthEast",  unreal.Vector(4670.0,  5074.0, 220.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.2, 0.18, 6.2)),
+        ("PS_HullBack_S2NorthLand_West",    unreal.Vector(3766.0,  5660.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 12.0, 5.2)),
+        ("PS_HullBack_S2NorthLand_East",    unreal.Vector(4174.0,  5660.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 12.0, 5.2)),
+        ("PS_HullBack_S2NorthLand_North",   unreal.Vector(3970.0,  6244.0, 240.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.4, 0.18, 5.2)),
+    ]
+
+    underfloor_and_skirt_slabs = [
+        # Lower exterior window skirts (Z in [-360..0]) so looking downward out ANY window never reveals under-map void
+        ("PS_HullSkirt_S1NorthWin_West",    unreal.Vector(1932.0, -3680.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 14.0, 3.6)),
+        ("PS_HullSkirt_S1NorthWin_East",    unreal.Vector(2848.0, -3680.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 14.0, 3.6)),
+        ("PS_HullSkirt_S1SouthWin_West",    unreal.Vector(1932.0, -7620.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18,  5.2, 3.6)),
+        ("PS_HullSkirt_S1SouthWin_East",    unreal.Vector(2848.0, -7620.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18,  5.2, 3.6)),
+        ("PS_HullSkirt_S1SouthEastAtrium",  unreal.Vector(2984.0, -8500.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 10.6, 3.6)),
+        ("PS_HullSkirt_S1FarSouthWin",      unreal.Vector(2400.0,-11000.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.0, 0.18, 3.6)),
+        ("PS_HullSkirt_S1WestLab_West",     unreal.Vector(-554.0, -6080.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 14.6, 3.6)),
+        ("PS_HullSkirt_S1WestLab_South",    unreal.Vector(-240.0, -6800.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector( 6.6, 0.18, 3.6)),
+        ("PS_HullSkirt_S1WestLab_North",    unreal.Vector(-240.0, -5360.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector( 6.6, 0.18, 3.6)),
+        ("PS_HullSkirt_S1EastWalk_South",   unreal.Vector(3970.0, -6790.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector( 6.6, 0.18, 3.6)),
+        ("PS_HullSkirt_S1EastWalk_North",   unreal.Vector(3970.0, -6250.0, -180.0), unreal.Rotator(0, 0, 0), unreal.Vector( 6.6, 0.18, 3.6)),
+        ("PS_HullSkirt_S1UpperMezz_North",  unreal.Vector(7020.0, -5286.0,  205.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.6, 0.18, 4.3)),
+        ("PS_HullSkirt_S1UpperMezz_South",  unreal.Vector(7020.0, -6154.0,  205.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.6, 0.18, 4.3)),
+        ("PS_HullSkirt_Bridge_West",        unreal.Vector(2188.0, -2260.0, -190.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 15.2, 3.4)),
+        ("PS_HullSkirt_Bridge_East",        unreal.Vector(2592.0, -2260.0, -190.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.18, 15.2, 3.4)),
+        # Under-floor opaque hull slabs beneath corridors, rooms, bridge seams & upper decks
+        ("PS_HullUnder_Bridge",             unreal.Vector(2390.0, -2260.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.2, 15.2, 0.35)),
+        ("PS_HullUnder_S1NorthAndHub",      unreal.Vector(2390.0, -4230.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector( 9.4, 28.0, 0.35)),
+        ("PS_HullUnder_S1SouthHall",        unreal.Vector(2450.0, -8310.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector(11.5, 54.4, 0.35)),
+        ("PS_HullUnder_S1WestWing",         unreal.Vector( 700.0, -6080.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector(25.4, 15.0, 0.35)),
+        ("PS_HullUnder_S1EastWing",         unreal.Vector(3960.0, -6400.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector(23.0, 12.0, 0.35)),
+        ("PS_HullUnder_S1UpperMezz",        unreal.Vector(7020.0, -5720.0,  398.0), unreal.Rotator(0, 0, 0), unreal.Vector(10.6,  8.8, 0.34)),
+        ("PS_HullUnder_S1UpperObs",         unreal.Vector(2145.0, -4450.0,  998.0), unreal.Rotator(0, 0, 0), unreal.Vector(22.4,  8.0, 0.34)),
+        ("PS_HullUnder_S2SouthCorr",        unreal.Vector(2390.0,  -610.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.4, 19.8, 0.35)),
+        ("PS_HullUnder_S2CrossHall",        unreal.Vector(3360.0,   140.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector(16.6,  4.4, 0.35)),
+        ("PS_HullUnder_S2EngApp",           unreal.Vector(3970.0,  2060.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.4, 35.4, 0.35)),
+        ("PS_HullUnder_S2EngBayPit",        unreal.Vector(4250.0,  4425.0, -120.0), unreal.Rotator(0, 0, 0), unreal.Vector(18.8, 13.4, 0.35)),
+        ("PS_HullUnder_S2NorthLand",        unreal.Vector(3970.0,  5640.0,  -45.0), unreal.Rotator(0, 0, 0), unreal.Vector( 4.4, 12.2, 0.35)),
+        # Broad opaque abyss deck beneath entire facility (Z = -345) so looking downward NEVER reveals void
+        ("PS_HullUnder_GlobalAbyssDeck",    unreal.Vector(3200.0, -2500.0, -345.0), unreal.Rotator(0, 0, 0), unreal.Vector(140.0, 210.0, 0.10)),
+    ]
+
+    for lbl, loc, rot, scale in wall_backing_slabs:
+        spawn_opaque_hull_slab(cube_mesh, hull_mat, lbl, loc, rot, scale)
+    for lbl, loc, rot, scale in underfloor_and_skirt_slabs:
+        spawn_opaque_hull_slab(cube_mesh, hull_mat, lbl, loc, rot, scale)
+
     unreal.log(
-        f"[BuildSciFi] Exterior seals: spawned {len(visible_glass_seals)} visible reinforced glass panels "
-        f"(M_PS_ContainmentGlass + BlockAll), {len(structural_seals)} bridge structural collars, "
-        f"+ under-map safety catch floor (top Z=-350)"
+        f"[BuildSciFi] Exterior seals & hull occlusion: spawned {len(visible_glass_seals)} visible glass panels, "
+        f"{len(structural_seals)} bridge structural collars, {len(wall_backing_slabs)} opaque exterior wall backs, "
+        f"and {len(underfloor_and_skirt_slabs)} opaque under-floor/skirt hull panels (M_PS_OpaqueHullDark, NoNav)"
     )
     return {
         "visible_glass_seals": len(visible_glass_seals),
         "visible_glass_seal_names": visible_glass_seals,
         "structural_bridge_seals": len(structural_seals),
+        "opaque_wall_backing_slabs": len(wall_backing_slabs),
+        "opaque_underfloor_and_skirt_slabs": len(underfloor_and_skirt_slabs),
+        "total_opaque_hull_panels": len(wall_backing_slabs) + len(underfloor_and_skirt_slabs),
         "total_seals": len(visible_glass_seals) + len(structural_seals),
         "safety_catch_floor_z": -350.0,
     }
@@ -855,8 +976,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     mode_flicker = getattr(mode_enum, "FLICKERING_CEILING", None) if mode_enum else None
     mode_beacon = getattr(mode_enum, "ROTATING_BEACON", None) if mode_enum else None
 
-    # Pre-select 4-5 actual scanned corridor ceiling light fixtures to convert into FlickeringCeiling
-    flicker_mesh_types = {"SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square"}
+    # Pre-select 6-8 actual scanned corridor ceiling light fixtures across S1 & S2 to convert into FlickeringCeiling
+    flicker_mesh_types = {"SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square", "SM_Light_A", "SM_Light_B"}
     flicker_candidates = []
     for idx, f in enumerate(selected):
         if f["mesh"] not in flicker_mesh_types:
@@ -870,8 +991,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     flicker_indices = set()
     chosen_flickers = []
     if cls_dyn_light and flicker_candidates:
-        # Spread 5-6 flickering ceiling lights evenly across S1 & S2 corridors
-        target_flickers = min(6, len(flicker_candidates))
+        # Spread 7 flickering ceiling lights (within 6-8 target) evenly across key S1 & S2 corridors
+        target_flickers = min(7, len(flicker_candidates))
         if len(flicker_candidates) <= target_flickers:
             for item in flicker_candidates:
                 chosen_flickers.append(item)
@@ -882,7 +1003,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                 if len(chosen_flickers) >= target_flickers:
                     break
                 cand = flicker_candidates[i]
-                if all((cand[2] - prev[2]).length() >= 1150.0 for prev in chosen_flickers):
+                if all((cand[2] - prev[2]).length() >= 950.0 for prev in chosen_flickers):
                     chosen_flickers.append(cand)
                     flicker_indices.add(cand[0])
             for cand in flicker_candidates:
@@ -890,7 +1011,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                     break
                 if cand[0] in flicker_indices:
                     continue
-                if all((cand[2] - prev[2]).length() >= 820.0 for prev in chosen_flickers):
+                if all((cand[2] - prev[2]).length() >= 680.0 for prev in chosen_flickers):
                     chosen_flickers.append(cand)
                     flicker_indices.add(cand[0])
 
@@ -1853,7 +1974,20 @@ def place_gameplay_actors_and_verify(world, nav_sys):
             "loc": [3970.0, 5600.0, 165.0],
             "rot": [0.0, -5.0, 90.0],
         },
+        "37_Realistic_Blood_And_FlareSmoke": {
+            "desc": "Close-up of dark coagulated wet/dried blood splatter decal (M_PS_BloodSplatter) on S1 North Hall floor catching overhead specular light + room for flare smoke test",
+            "loc": [2385.0, -3915.0, 132.0],
+            "rot": [0.0, -28.0, 78.0],
+        },
+        "40_SciFiMap_WindowOcclusion_NoXRay": {
+            "desc": "S1 North Hall exterior window view looking diagonally outward & downward toward Bridge/East/S2 walls — verifies opaque M_PS_OpaqueHullDark backing & under-floor skirts (ZERO backface X-ray spoiling or under-map void)",
+            "loc": [2190.0, -3690.0, 165.0],
+            "rot": [0.0, -10.0, 32.0],
+        },
     }
+    for cam_name in ("37_Realistic_Blood_And_FlareSmoke", "40_SciFiMap_WindowOcclusion_NoXRay"):
+        c = cameras[cam_name]
+        unreal.log(f"[RecommendedCamera] {cam_name}: loc={c['loc']} rot={c['rot']} ({c['desc']})")
 
     return {
         "facility_bounds": compute_facility_bounds(),

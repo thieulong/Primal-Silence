@@ -101,7 +101,11 @@ void APSDynamicLightActor::BeginPlay()
 	}
 
 	ElapsedTime = FlickerPhaseOffset;
-	NextDipTime = ElapsedTime + 1.8f + FMath::Fmod(FlickerPhaseOffset * 1.37f, 3.2f);
+	// Stagger initial dip within 1.0 - 3.2 s so players immediately notice flickering corridors
+	NextDipTime = ElapsedTime + 1.0f + FMath::Fmod(FlickerPhaseOffset * 0.73f, 2.2f);
+	bInDipSequence = false;
+	DipElapsed = 0.0f;
+	DipDuration = 0.0f;
 	ApplyModeConfiguration();
 }
 
@@ -189,31 +193,71 @@ void APSDynamicLightActor::Tick(float DeltaTime)
 		return;
 	}
 
-	// FlickeringCeiling: organic multi-frequency fluorescent buzz + occasional brief dip/stutter
+	// FlickeringCeiling: unmistakable organic horror fluorescent buzz + sharp dips down to 12%-25%
+	// with rapid double-stutters every 2.5-6.0 s
 	if (!CeilingLight)
 	{
 		return;
 	}
 
 	const float T = ElapsedTime;
-	const float BuzzA = FMath::Sin(T * 17.3f) * 0.05f;
-	const float BuzzB = FMath::Sin(T * 43.7f + 1.1f) * 0.04f;
-	const float SlowDrift = FMath::Sin(T * 3.1f + 0.4f) * 0.06f;
-	float Scale = FMath::Clamp(0.95f + BuzzA + BuzzB + SlowDrift, 0.72f, 1.06f);
+	const float BuzzA = FMath::Sin(T * 21.7f) * 0.045f;
+	const float BuzzB = FMath::Sin(T * 53.3f + 1.3f) * 0.035f;
+	const float VoltageSag = FMath::Sin(T * 4.7f + 0.6f) * 0.055f;
+	float Scale = FMath::Clamp(0.96f + BuzzA + BuzzB + VoltageSag, 0.80f, 1.06f);
 
-	if (DipRemaining > 0.0f)
+	if (bInDipSequence)
 	{
-		DipRemaining -= DeltaTime;
-		// Rapid stutter inside the dip window
-		const float Stutter = (FMath::Sin(T * 68.0f) > 0.15f) ? DipTargetScale : FMath::Min(0.75f, DipTargetScale + 0.38f);
-		Scale = Stutter;
+		DipElapsed += DeltaTime;
+		if (DipElapsed >= DipDuration)
+		{
+			bInDipSequence = false;
+		}
+		else if (DipElapsed < StutterFirstDropEnd)
+		{
+			// Sharp first fluorescent drop into 12%-25% range
+			const float MicroChatter = (FMath::Sin(T * 92.0f) > 0.45f) ? 0.04f : 0.0f;
+			Scale = FMath::Clamp(DipTargetScale + MicroChatter, 0.12f, 0.25f);
+		}
+		else if (DipElapsed < StutterFlashEnd)
+		{
+			// Brief erratic flash-back between the double-stutter drops
+			Scale = 0.84f + 0.08f * FMath::Sin(T * 64.0f);
+		}
+		else
+		{
+			// Second sharp drop (double-stutter) with rapid tail recovery
+			const float TailStart = DipDuration - 0.055f;
+			if (DipElapsed < TailStart)
+			{
+				const float DeepScale = FMath::Clamp(DipTargetScale * 0.90f, 0.12f, 0.25f);
+				const float MicroChatter = (FMath::Sin(T * 108.0f + 0.9f) > 0.55f) ? 0.05f : 0.0f;
+				Scale = FMath::Clamp(DeepScale + MicroChatter, 0.12f, 0.25f);
+			}
+			else
+			{
+				const float Alpha = FMath::Clamp((DipElapsed - TailStart) / 0.055f, 0.0f, 1.0f);
+				Scale = FMath::Lerp(DipTargetScale, 0.96f, Alpha);
+			}
+		}
 	}
 	else if (T >= NextDipTime)
 	{
-		const float Hash = FMath::Frac(FMath::Sin(T * 12.9898f + FlickerPhaseOffset) * 43758.5453f);
-		DipRemaining = 0.09f + Hash * 0.24f;
-		DipTargetScale = 0.12f + FMath::Frac(Hash * 7.13f) * 0.26f;
-		NextDipTime = T + 2.4f + FMath::Frac(Hash * 3.71f) * 4.8f;
+		const float Hash1 = FMath::Frac(FMath::Sin(T * 12.9898f + FlickerPhaseOffset) * 43758.5453f);
+		const float Hash2 = FMath::Frac(FMath::Sin(T * 78.233f + FlickerPhaseOffset * 1.91f) * 19341.731f);
+		const float Hash3 = FMath::Frac(FMath::Sin(T * 39.425f + FlickerPhaseOffset * 3.17f) * 28417.193f);
+
+		bInDipSequence = true;
+		DipElapsed = 0.0f;
+		// Sharp dip target strictly in 12%-25% intensity
+		DipTargetScale = 0.12f + Hash1 * 0.13f;
+		// Organic double-stutter timing (~0.38 - 0.62 s total)
+		StutterFirstDropEnd = 0.10f + Hash2 * 0.07f;
+		StutterFlashEnd = StutterFirstDropEnd + 0.055f + Hash3 * 0.040f;
+		DipDuration = StutterFlashEnd + 0.16f + Hash1 * 0.14f + 0.055f;
+		// Next double-stutter dip every 2.5 - 6.0 s
+		NextDipTime = T + DipDuration + 2.5f + Hash2 * 3.5f;
+		Scale = DipTargetScale;
 	}
 
 	CeilingLight->SetIntensity(BaseIntensity * Scale);

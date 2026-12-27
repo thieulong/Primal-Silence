@@ -85,7 +85,11 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> DomeMaterial;
 
 	float ElapsedTime = 0.0f;
-	float NextDipTime = 2.8f;
-	float DipRemaining = 0.0f;
-	float DipTargetScale = 0.18f;
+	float NextDipTime = 2.5f;
+	float DipElapsed = 0.0f;
+	float DipDuration = 0.0f;
+	float StutterFirstDropEnd = 0.14f;
+	float StutterFlashEnd = 0.21f;
+	float DipTargetScale = 0.16f;
+	bool bInDipSequence = false;
 };
