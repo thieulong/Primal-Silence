@@ -85,7 +85,7 @@ protected:
 	int32 NumBreakersToActivate = 2;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PrimalSilence|Mission")
-	float MinAccessCardDistanceFromDoor = 3500.0f;
+	float MinAccessCardDistanceFromDoor = 5500.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PrimalSilence|Match")
 	EPSMatchState MatchState = EPSMatchState::Playing;

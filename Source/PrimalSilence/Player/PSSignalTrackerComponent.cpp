@@ -51,8 +51,9 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 	UStaticMesh* TabletMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Assets/Tools/SciFiTablet/SM_PS_SciFiTablet.SM_PS_SciFiTablet"));
 	UStaticMesh* FallbackCube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 
-	// SM_PS_SciFiTablet measured bounds: Size=(3.70, 0.40, 2.00), screen face on local -Y
-	// Scale 6.4 -> ~23.7 cm wide x 12.8 cm tall x 2.56 cm thick; Yaw=-90 faces screen toward camera, Roll=+18 tilts screen up
+	// SM_PS_SciFiTablet measured bounds: Size=(3.70, 0.40, 2.00), screen face on local -Y.
+	// Hardware bezel labels (DATA TRANSFER, CONFIRM, CANCEL) read along local +X with UP along local -Z.
+	// Rotation (0, +90, 162) orients local +X right (+Y), local -Z up (+Z tilted 18 deg), local -Y toward camera (-X).
 	BodyMesh = NewObject<UStaticMeshComponent>(OwnerActor, TEXT("TrackerTabletMesh"));
 	BodyMesh->SetupAttachment(this);
 	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -61,7 +62,7 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 	{
 		BodyMesh->SetStaticMesh(TabletMesh);
 		BodyMesh->SetRelativeLocation(FVector::ZeroVector);
-		BodyMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 18.0f));
+		BodyMesh->SetRelativeRotation(FRotator(0.0f, 90.0f, 162.0f));
 		BodyMesh->SetRelativeScale3D(FVector(6.4f, 6.4f, 6.4f));
 	}
 	else if (FallbackCube)
@@ -113,13 +114,13 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 		}
 	}
 
-	// Subtle local screen glow in front of tablet glass (-Y in tablet local space)
+	// Subtle bezel spill light in front of tablet glass (-Y in tablet local space), reduced 70% for zero glare
 	ScreenGlowLight = NewObject<UPointLightComponent>(OwnerActor, TEXT("TrackerScreenGlow"));
 	ScreenGlowLight->SetupAttachment(BodyMesh);
 	ScreenGlowLight->SetRelativeLocation(FVector(0.0f, -1.6f, 0.0f));
 	ScreenGlowLight->SetLightColor(FLinearColor(0.14f, 0.96f, 0.36f));
-	ScreenGlowLight->SetIntensity(22.0f);
-	ScreenGlowLight->SetAttenuationRadius(52.0f);
+	ScreenGlowLight->SetIntensity(6.6f);
+	ScreenGlowLight->SetAttenuationRadius(42.0f);
 	ScreenGlowLight->SetCastShadows(false);
 	ScreenGlowLight->RegisterComponent();
 }
@@ -534,13 +535,17 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	const float TargetAlpha = bIsRaised ? 1.0f : 0.0f;
-	RaiseAlpha = FMath::FInterpTo(RaiseAlpha, TargetAlpha, DeltaTime, RaiseSpeed);
+	// Crisp 0.22s pull-out raise and exact reverse put-away lower (zero opacity fade; hides only once fully lowered)
+	const float AnimStep = (EquipAnimDuration > KINDA_SMALL_NUMBER) ? (DeltaTime / EquipAnimDuration) : 1.0f;
+	RaiseAlpha = bIsRaised
+		? FMath::Min(1.0f, RaiseAlpha + AnimStep)
+		: FMath::Max(0.0f, RaiseAlpha - AnimStep);
 
-	const FVector NewRelLoc = FMath::Lerp(LoweredRelativeLocation, RaisedRelativeLocation, RaiseAlpha);
+	const float EasedAlpha = FMath::SmoothStep(0.0f, 1.0f, RaiseAlpha);
+	const FVector NewRelLoc = FMath::Lerp(LoweredRelativeLocation, RaisedRelativeLocation, EasedAlpha);
 	SetRelativeLocation(NewRelLoc);
 
-	if (!bIsRaised && RaiseAlpha < 0.02f)
+	if (!bIsRaised && RaiseAlpha <= KINDA_SMALL_NUMBER)
 	{
 		SetVisibility(false, true);
 		return;
@@ -625,7 +630,7 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 				? FLinearColor(0.98f, 0.16f, 0.12f)
 				: TacticalGreen;
 			ScreenGlowLight->SetLightColor(GlowCol);
-			ScreenGlowLight->SetIntensity(16.0f + 12.0f * PulseBrightness);
+			ScreenGlowLight->SetIntensity(4.8f + 3.6f * PulseBrightness);
 		}
 	}
 

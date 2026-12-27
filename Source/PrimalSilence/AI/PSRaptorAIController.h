@@ -41,6 +41,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
 	bool IsChaseTelegraphing() const { return ChaseTelegraphTimer > 0.f; }
 
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool IsInspectingFlare() const { return bIsInspectingFlare; }
+
 	/** Pauses/resumes the Sector B AI loop so L_DinoGym_Showcase can drive the Indoraptor directly. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|AI")
 	void SetShowcasePaused(bool bPaused);
@@ -104,8 +107,8 @@ protected:
 		AActor*& OutBlockingGlassActor,
 		FVector& OutGlassHitLocation) const;
 	void CheckNearbyFlares();
-	void BeginFlareDistraction(APSFlareActor* Flare, bool bIsLit);
-	void BeginUnlitFlareDistraction(const FVector& DropLocation, APSFlareActor* UnlitFlare);
+	bool TryDistractByFlare(APSFlareActor* Flare, const FVector& FallbackLocation = FVector::ZeroVector);
+	void BeginFlareDistraction(APSFlareActor* Flare, const FVector& FallbackLocation = FVector::ZeroVector);
 	void TickFlareDistraction(float DeltaTime, APSRaptorCharacter* Raptor);
 	bool IsLocationFromIgnoredFlare(const FVector& Location, float Tolerance = 260.f) const;
 	void CheckAndPushNearbyDoors(float DeltaTime);
@@ -190,23 +193,19 @@ protected:
 	float CuriousApproachLostSightTimer = 0.f;
 	float CuriousApproachRepathTimer = 0.f;
 
-	// Flare distraction state (lit: 10s investigate, <300 cm alert; unlit FlareDrop: 5s investigate, <500 cm alert)
+	// Flare distraction state (70% chance on any thrown flare within 1400 cm or FlareDrop/FlareActive noise: 5-10s Curious inspection completely ignoring player)
 	TSet<TWeakObjectPtr<APSFlareActor>> IgnoredFlares;
 	TWeakObjectPtr<APSFlareActor> ActiveDistractionFlare;
-	bool bIsFlareDistracted = false;
-	bool bFlareDistractionIsLit = false;
+	bool bIsInspectingFlare = false;
 	bool bReachedDistractionFlare = false;
 	float FlareDistractionTimer = 0.f;
-	float FlareDistractionDuration = 10.0f;
-	float FlareAlertRadius = 300.f;
+	float FlareDistractionDuration = 7.5f;
 	float FlareMoveTimeout = 0.f;
 	float FlareCircleStepTimer = 0.f;
 	bool bFlareDisappointedShakeTriggered = false;
 	FVector ActiveFlareLocation = FVector::ZeroVector;
-	bool bFlareInterruptedChase = false;
-	FVector FlarePostSearchCenter = FVector::ZeroVector;
-	float FlarePostSearchRadius = 1000.f;
 	bool bUseFlareSearchCenter = false;
+	float FlarePostSearchRadius = 1000.f;
 
 	// StalkAmbush / Bent-Down Silent Camp state tracking
 	FVector AmbushLocation = FVector::ZeroVector;
@@ -215,7 +214,12 @@ protected:
 	bool bPendingBentDownCamp = false;
 	bool bPostSearchBendDownCamp = false;
 	bool bPendingPostSearchCamp = false;
-	float AmbushCampDuration = 13.5f;
+	bool bUnseenPatrolAmbushCamp = false;
+	bool bPendingUnseenAmbushCamp = false;
+	bool bNearbyHidingAmbushCamp = false;
+	bool bPendingNearbyHidingCamp = false;
+	float NearbyHidingAmbushCooldown = 0.f;
+	float AmbushCampDuration = 25.0f;
 	float AmbushCampElapsed = 0.f;
 	float AmbushLostSightTimer = 0.f;
 
@@ -339,10 +343,10 @@ protected:
 	float Zone1MaxX = 1800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float HearingMaxRange = 2600.f;
+	float HearingMaxRange = 4000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SurfaceTapHearingRange = 2600.f;
+	float SurfaceTapHearingRange = 4000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float NearbyDoorHearingRange = 2000.f;
@@ -372,22 +376,19 @@ protected:
 	float SurfaceTapSprintSpeed = 460.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LitFlarePatrolDetectRange = 900.f;
+	float FlareDistractDetectRange = 1400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LitFlareMidChaseDetectRange = 600.f;
+	float FlareDistractChance = 0.70f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LitFlareInvestigateDuration = 10.0f;
+	float FlareInspectMinDuration = 5.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float LitFlarePlayerAlertRange = 300.f;
+	float FlareInspectMaxDuration = 10.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float UnlitFlareInvestigateDuration = 5.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float UnlitFlarePlayerAlertRange = 500.f;
+	float NearbyHidingAmbushRange = 500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float StillnessMaxMoveSpeed = 25.f;

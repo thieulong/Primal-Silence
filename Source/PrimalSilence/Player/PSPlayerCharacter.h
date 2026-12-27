@@ -162,13 +162,23 @@ public:
 	void ToggleGhostMode() { bGhostModeInvisible = !bGhostModeInvisible; }
 
 protected:
+	enum class EPSEquippedTool : uint8
+	{
+		None,
+		Flare,
+		Tablet,
+		AccessCard
+	};
+
 	void BuildInputMappings();
 	void RegisterInputMappingContext();
 	void SetupHeldFlareVFX();
 	void SetupAccessCardVisual();
+	void RequestEquipTool(EPSEquippedTool TargetTool);
 	void SetFlareEquipped(bool bEquip);
 	void SetAccessCardEquipped(bool bEquip);
 	void UpdateHeldFlareVisibility();
+	void UpdateItemEquipAnimations(float DeltaTime);
 
 	// Input handlers
 	void HandleMove(const FInputActionValue& Value);
@@ -230,10 +240,10 @@ protected:
 	TObjectPtr<USceneComponent> HeldFlareTipAnchor;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> HeldFlameCoreQuad;
+	TObjectPtr<UStaticMeshComponent> HeldFlamePlumePrimary;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> HeldFlameHaloQuad;
+	TObjectPtr<UStaticMeshComponent> HeldFlamePlumeSecondary;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> HeldFlareLight;
@@ -251,12 +261,25 @@ protected:
 	TObjectPtr<UMaterialInstanceDynamic> HeldFlareTipMaterial;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> HeldSparkMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> HeldSparkMaterials;
+
+	static constexpr int32 NumHeldSparks = 14;
+	TArray<FVector> HeldSparkPositions;
+	TArray<FVector> HeldSparkVelocities;
+	TArray<float> HeldSparkAges;
+	TArray<float> HeldSparkLifetimes;
+	TArray<float> HeldSparkSizes;
+
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> HeldSmokePuffMeshes;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> HeldSmokePuffMaterials;
 
-	static constexpr int32 NumHeldSmokePuffs = 8;
+	static constexpr int32 NumHeldSmokePuffs = 12;
 	TArray<float> HeldSmokePuffPhases;
 	TArray<FVector2D> HeldSmokePuffDriftDirs;
 	TArray<float> HeldSmokePuffAngles;
@@ -329,13 +352,13 @@ protected:
 	float CrouchedCameraHeight = 32.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float MaxStamina = 100.0f;
+	float MaxStamina = 150.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float StaminaDrainRate = 25.0f;
+	float StaminaDrainRate = 16.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float StaminaRegenRate = 18.0f;
+	float StaminaRegenRate = 20.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float StaminaRegenDelay = 1.5f;
@@ -364,7 +387,7 @@ protected:
 	float FlareThrowImpulse = 900.0f;
 
 	// Runtime state
-	float CurrentStamina = 100.0f;
+	float CurrentStamina = 150.0f;
 	float StaminaRegenDelayTimer = 0.0f;
 	bool bWantsSprint = false;
 	bool bIsSprinting = false;
@@ -387,10 +410,13 @@ protected:
 	bool bIsDraggingInteractable = false;
 	FText CurrentInteractPrompt;
 
-	// Access card slot 3 state
+	// Access card slot 3 state & unified 0.22s pull-out / put-away tool animations
 	bool bHasAccessCard = false;
 	bool bIsAccessCardEquipped = false;
 	bool bAccessCardMeshLoaded = false;
+	float FlareEquipAlpha = 0.0f;
+	float AccessCardEquipAlpha = 0.0f;
+	EPSEquippedTool PendingEquipTool = EPSEquippedTool::None;
 
 	// HUD notice banner state
 	FString HudNoticeText;
@@ -427,7 +453,7 @@ protected:
 
 	bool bIsCapturedJumpScare = false;
 	float DefaultCameraFOV = 90.0f;
-	float JumpScareCameraFOV = 68.0f;
+	float JumpScareCameraFOV = 62.0f;
 	TWeakObjectPtr<AActor> CaptureTargetActor;
 
 	// Flare surface-tap runtime state

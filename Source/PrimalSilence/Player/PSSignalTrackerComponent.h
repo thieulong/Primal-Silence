@@ -35,6 +35,9 @@ public:
 	bool IsTrackerRaised() const { return bIsRaised; }
 
 	UFUNCTION(BlueprintPure, Category = "Tools")
+	bool IsTrackerFullyLowered() const { return !bIsRaised && RaiseAlpha <= KINDA_SMALL_NUMBER; }
+
+	UFUNCTION(BlueprintPure, Category = "Tools")
 	bool HasTarget() const { return CurrentTargetActor.IsValid(); }
 
 	UFUNCTION(BlueprintPure, Category = "Tools")
@@ -72,13 +75,13 @@ protected:
 	TObjectPtr<UMaterialInstanceDynamic> ScreenMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
-	FVector LoweredRelativeLocation = FVector(30.0f, 10.0f, -46.0f);
+	FVector LoweredRelativeLocation = FVector(34.0f, 4.0f, -39.5f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
 	FVector RaisedRelativeLocation = FVector(34.0f, 4.0f, -11.5f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
-	float RaiseSpeed = 7.5f;
+	float EquipAnimDuration = 0.22f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tracker")
 	float TargetRefreshInterval = 0.25f;

@@ -241,7 +241,7 @@ void UPSAudioHelper::PlayRandomRaptorFootstep(
 
 	const float ResolvedVolume = (VolumeMultiplier > 0.0f)
 		? VolumeMultiplier
-		: (bIsRunning ? 2.15f : 1.65f);
+		: (bIsRunning ? FMath::FRandRange(2.85f, 3.10f) : 1.85f);
 
 	const float Pitch = bIsRunning
 		? FMath::FRandRange(1.00f, 1.08f)
@@ -336,11 +336,11 @@ void UPSAudioHelper::PlayRaptorAudioCueByIndex(
 	{
 	case 0:
 		OutCueName = TEXT("Raptor Footstep (Walk)");
-		PlayRandomRaptorFootstep(WorldContext, Location, false, 1.65f);
+		PlayRandomRaptorFootstep(WorldContext, Location, false, 1.85f);
 		break;
 	case 1:
 		OutCueName = TEXT("Raptor Footstep (Run 1.00-1.08x Pitch)");
-		PlayRandomRaptorFootstep(WorldContext, Location, true, 2.15f);
+		PlayRandomRaptorFootstep(WorldContext, Location, true, 2.95f);
 		break;
 	case 2:
 		OutCueName = TEXT("Raptor Rumble (Patrol / Distant Spot)");

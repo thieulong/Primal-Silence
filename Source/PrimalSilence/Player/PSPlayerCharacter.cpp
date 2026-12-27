@@ -44,6 +44,12 @@ namespace
 	const FRotator HeldFlareTapRot(-32.0f, -14.0f, 16.0f);
 	const FVector HeldFlareRecoilLoc(43.0f, 11.0f, -9.0f);
 	const FRotator HeldFlareRecoilRot(-14.0f, -10.0f, 10.0f);
+
+	const FVector HeldAccessCardIdleLoc(30.0f, 13.0f, -12.0f);
+	const FRotator HeldAccessCardIdleRot(14.0f, -18.0f, 8.0f);
+
+	constexpr float ItemEquipAnimDuration = 0.22f;
+	constexpr float ItemEquipLowerOffsetZ = -28.0f;
 }
 
 APSPlayerCharacter::APSPlayerCharacter()
@@ -63,10 +69,10 @@ APSPlayerCharacter::APSPlayerCharacter()
 	SignalTrackerComponent = CreateDefaultSubobject<UPSSignalTrackerComponent>(TEXT("SignalTrackerComponent"));
 	SignalTrackerComponent->SetupAttachment(FirstPersonCamera);
 
-	// Held flare viewmodel pivot (right-hand tactical hold; supports smooth tap-swing animation)
+	// Held flare viewmodel pivot (right-hand tactical hold; starts lowered below screen)
 	HeldFlarePivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeldFlarePivot"));
 	HeldFlarePivot->SetupAttachment(FirstPersonCamera);
-	HeldFlarePivot->SetRelativeLocation(HeldFlareIdleLoc);
+	HeldFlarePivot->SetRelativeLocation(HeldFlareIdleLoc + FVector(0.0f, 0.0f, ItemEquipLowerOffsetZ));
 	HeldFlarePivot->SetRelativeRotation(HeldFlareIdleRot);
 
 	// SM_PS_Flare measured local bounds: Size=(1.96, 17.51, 1.96), Tip at local Y=-8.84
@@ -100,30 +106,32 @@ APSPlayerCharacter::APSPlayerCharacter()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMeshFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 
-	HeldFlameCoreQuad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameCoreQuad"));
-	HeldFlameCoreQuad->SetupAttachment(HeldFlareTipAnchor);
-	HeldFlameCoreQuad->SetUsingAbsoluteRotation(true);
-	HeldFlameCoreQuad->SetUsingAbsoluteScale(true);
-	HeldFlameCoreQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	HeldFlameCoreQuad->SetCastShadow(false);
-	HeldFlameCoreQuad->SetWorldScale3D(FVector(0.11f));
-	HeldFlameCoreQuad->SetVisibility(false);
+	HeldFlamePlumePrimary = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlamePlumePrimary"));
+	HeldFlamePlumePrimary->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlamePlumePrimary->SetUsingAbsoluteLocation(true);
+	HeldFlamePlumePrimary->SetUsingAbsoluteRotation(true);
+	HeldFlamePlumePrimary->SetUsingAbsoluteScale(true);
+	HeldFlamePlumePrimary->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldFlamePlumePrimary->SetCastShadow(false);
+	HeldFlamePlumePrimary->SetWorldScale3D(FVector(0.14f, 0.20f, 0.14f));
+	HeldFlamePlumePrimary->SetVisibility(false);
 	if (PlaneMeshFinder.Succeeded())
 	{
-		HeldFlameCoreQuad->SetStaticMesh(PlaneMeshFinder.Object);
+		HeldFlamePlumePrimary->SetStaticMesh(PlaneMeshFinder.Object);
 	}
 
-	HeldFlameHaloQuad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlameHaloQuad"));
-	HeldFlameHaloQuad->SetupAttachment(HeldFlareTipAnchor);
-	HeldFlameHaloQuad->SetUsingAbsoluteRotation(true);
-	HeldFlameHaloQuad->SetUsingAbsoluteScale(true);
-	HeldFlameHaloQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	HeldFlameHaloQuad->SetCastShadow(false);
-	HeldFlameHaloQuad->SetWorldScale3D(FVector(0.28f));
-	HeldFlameHaloQuad->SetVisibility(false);
+	HeldFlamePlumeSecondary = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlamePlumeSecondary"));
+	HeldFlamePlumeSecondary->SetupAttachment(HeldFlareTipAnchor);
+	HeldFlamePlumeSecondary->SetUsingAbsoluteLocation(true);
+	HeldFlamePlumeSecondary->SetUsingAbsoluteRotation(true);
+	HeldFlamePlumeSecondary->SetUsingAbsoluteScale(true);
+	HeldFlamePlumeSecondary->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldFlamePlumeSecondary->SetCastShadow(false);
+	HeldFlamePlumeSecondary->SetWorldScale3D(FVector(0.11f, 0.16f, 0.11f));
+	HeldFlamePlumeSecondary->SetVisibility(false);
 	if (PlaneMeshFinder.Succeeded())
 	{
-		HeldFlameHaloQuad->SetStaticMesh(PlaneMeshFinder.Object);
+		HeldFlamePlumeSecondary->SetStaticMesh(PlaneMeshFinder.Object);
 	}
 
 	HeldFlareLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("HeldFlareLight"));
@@ -135,11 +143,11 @@ APSPlayerCharacter::APSPlayerCharacter()
 	HeldFlareLight->SetCastShadows(false);
 	HeldFlareLight->SetVisibility(false);
 
-	// Slot 3 Access Card viewmodel pivot (right-hand presentation)
+	// Slot 3 Access Card viewmodel pivot (right-hand presentation; starts lowered below screen)
 	HeldAccessCardPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeldAccessCardPivot"));
 	HeldAccessCardPivot->SetupAttachment(FirstPersonCamera);
-	HeldAccessCardPivot->SetRelativeLocation(FVector(30.0f, 13.0f, -12.0f));
-	HeldAccessCardPivot->SetRelativeRotation(FRotator(14.0f, -18.0f, 8.0f));
+	HeldAccessCardPivot->SetRelativeLocation(HeldAccessCardIdleLoc + FVector(0.0f, 0.0f, ItemEquipLowerOffsetZ));
+	HeldAccessCardPivot->SetRelativeRotation(HeldAccessCardIdleRot);
 
 	HeldAccessCardMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldAccessCardMesh"));
 	HeldAccessCardMesh->SetupAttachment(HeldAccessCardPivot);
@@ -196,6 +204,7 @@ void APSPlayerCharacter::BeginPlay()
 void APSPlayerCharacter::SetupHeldFlareVFX()
 {
 	UMaterialInterface* FlameMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareFlame.M_PS_FlareFlame"));
+	UMaterialInterface* SparkMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareSpark.M_PS_FlareSpark"));
 	UMaterialInterface* SmokeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Tools/Flare/M_PS_FlareSmoke.M_PS_FlareSmoke"));
 	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 
@@ -210,24 +219,82 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 
 	if (FlameMat)
 	{
-		if (HeldFlameCoreQuad)
+		if (HeldFlamePlumePrimary)
 		{
-			HeldFlameCoreQuad->SetMaterial(0, FlameMat);
-			if (UMaterialInstanceDynamic* CoreMat = HeldFlameCoreQuad->CreateAndSetMaterialInstanceDynamic(0))
+			HeldFlamePlumePrimary->SetMaterial(0, FlameMat);
+			if (UMaterialInstanceDynamic* PrimaryMat = HeldFlamePlumePrimary->CreateAndSetMaterialInstanceDynamic(0))
 			{
-				CoreMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.78f, 0.45f, 1.0f));
-				CoreMat->SetScalarParameterValue(TEXT("Intensity"), 18.0f);
+				PrimaryMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.10f, 0.02f, 1.0f));
+				PrimaryMat->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
+				PrimaryMat->SetScalarParameterValue(TEXT("Intensity"), 14.0f);
+				PrimaryMat->SetScalarParameterValue(TEXT("FlickerSpeed"), 3.4f);
 			}
 		}
-		if (HeldFlameHaloQuad)
+		if (HeldFlamePlumeSecondary)
 		{
-			HeldFlameHaloQuad->SetMaterial(0, FlameMat);
-			if (UMaterialInstanceDynamic* HaloMat = HeldFlameHaloQuad->CreateAndSetMaterialInstanceDynamic(0))
+			HeldFlamePlumeSecondary->SetMaterial(0, FlameMat);
+			if (UMaterialInstanceDynamic* SecondaryMat = HeldFlamePlumeSecondary->CreateAndSetMaterialInstanceDynamic(0))
 			{
-				HaloMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.10f, 0.03f, 1.0f));
-				HaloMat->SetScalarParameterValue(TEXT("Intensity"), 6.5f);
+				SecondaryMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.0f));
+				SecondaryMat->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.44f, 0.10f, 1.0f));
+				SecondaryMat->SetScalarParameterValue(TEXT("Intensity"), 10.0f);
+				SecondaryMat->SetScalarParameterValue(TEXT("FlickerSpeed"), 4.6f);
 			}
 		}
+	}
+
+	// 14 glowing red/orange arcing spark particles shooting from held flare tip
+	const FVector InitTip = HeldFlareTipAnchor ? HeldFlareTipAnchor->GetComponentLocation() : GetActorLocation();
+	HeldSparkMeshes.Reserve(NumHeldSparks);
+	HeldSparkMaterials.Reserve(NumHeldSparks);
+	HeldSparkPositions.Reserve(NumHeldSparks);
+	HeldSparkVelocities.Reserve(NumHeldSparks);
+	HeldSparkAges.Reserve(NumHeldSparks);
+	HeldSparkLifetimes.Reserve(NumHeldSparks);
+	HeldSparkSizes.Reserve(NumHeldSparks);
+
+	for (int32 i = 0; i < NumHeldSparks; ++i)
+	{
+		const FName SparkName = *FString::Printf(TEXT("HeldFlareSpark_%d"), i);
+		UStaticMeshComponent* SparkComp = NewObject<UStaticMeshComponent>(this, SparkName);
+		SparkComp->SetupAttachment(RootComponent);
+		SparkComp->SetUsingAbsoluteLocation(true);
+		SparkComp->SetUsingAbsoluteRotation(true);
+		SparkComp->SetUsingAbsoluteScale(true);
+		SparkComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		SparkComp->SetCastShadow(false);
+		SparkComp->SetVisibility(false);
+		if (PlaneMesh)
+		{
+			SparkComp->SetStaticMesh(PlaneMesh);
+		}
+		SparkComp->RegisterComponent();
+
+		UMaterialInstanceDynamic* SMat = nullptr;
+		if (SparkMat)
+		{
+			SparkComp->SetMaterial(0, SparkMat);
+			SMat = SparkComp->CreateAndSetMaterialInstanceDynamic(0);
+			if (SMat)
+			{
+				const float ColorMix = FMath::FRand();
+				const FLinearColor SparkCol = FMath::Lerp(
+					FLinearColor(1.0f, 0.16f, 0.03f, 1.0f),
+					FLinearColor(1.0f, 0.64f, 0.14f, 1.0f),
+					ColorMix);
+				SMat->SetVectorParameterValue(TEXT("SparkColor"), SparkCol);
+				SMat->SetScalarParameterValue(TEXT("Intensity"), 18.0f);
+			}
+		}
+
+		const float Life = FMath::FRandRange(0.24f, 0.54f);
+		HeldSparkMeshes.Add(SparkComp);
+		HeldSparkMaterials.Add(SMat);
+		HeldSparkPositions.Add(InitTip);
+		HeldSparkVelocities.Add(FVector(FMath::FRandRange(-55.0f, 55.0f), FMath::FRandRange(-55.0f, 55.0f), FMath::FRandRange(55.0f, 120.0f)));
+		HeldSparkAges.Add(FMath::FRandRange(0.0f, Life));
+		HeldSparkLifetimes.Add(Life);
+		HeldSparkSizes.Add(FMath::FRandRange(0.014f, 0.030f));
 	}
 
 	// Rising camera-facing wispy billboard smoke quads for held lit flare
@@ -461,6 +528,7 @@ void APSPlayerCharacter::Tick(float DeltaTime)
 
 	UpdateMovementAndStamina(DeltaTime);
 	UpdateFootstepNoise(DeltaTime);
+	UpdateItemEquipAnimations(DeltaTime);
 	UpdateFlareState(DeltaTime);
 	UpdateFlareTapState(DeltaTime);
 	UpdateHudNotice(DeltaTime);
@@ -481,9 +549,10 @@ void APSPlayerCharacter::SetupAccessCardVisual()
 	UStaticMesh* CardMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Assets/Tools/AccessCard/SM_PS_AccessCard.SM_PS_AccessCard"));
 	if (CardMesh)
 	{
+		// Upright portrait orientation: local -Y (metal badge clip) at TOP (+Z), local +Z (front R face) toward camera (-X), local +X right (+Y)
 		HeldAccessCardMesh->SetStaticMesh(CardMesh);
 		HeldAccessCardMesh->SetRelativeLocation(FVector::ZeroVector);
-		HeldAccessCardMesh->SetRelativeRotation(FRotator(72.0f, -15.0f, 10.0f));
+		HeldAccessCardMesh->SetRelativeRotation(FRotator(0.0f, 108.0f, 76.0f));
 		HeldAccessCardMesh->SetRelativeScale3D(FVector(0.55f, 0.55f, 0.55f));
 		bAccessCardMeshLoaded = true;
 	}
@@ -500,7 +569,135 @@ void APSPlayerCharacter::GrantAccessCard()
 {
 	bHasAccessCard = true;
 	SetupAccessCardVisual();
-	SetAccessCardEquipped(true);
+	RequestEquipTool(EPSEquippedTool::AccessCard);
+}
+
+void APSPlayerCharacter::RequestEquipTool(EPSEquippedTool TargetTool)
+{
+	if (TargetTool == EPSEquippedTool::Flare && FlareCount <= 0 && !bIsHoldingLitFlare)
+	{
+		return;
+	}
+	if (TargetTool == EPSEquippedTool::AccessCard && !bHasAccessCard)
+	{
+		return;
+	}
+	if (TargetTool == EPSEquippedTool::Tablet && !SignalTrackerComponent)
+	{
+		return;
+	}
+
+	const bool bFlareOut = bIsFlareEquipped || FlareEquipAlpha > KINDA_SMALL_NUMBER;
+	const bool bCardOut = bIsAccessCardEquipped || AccessCardEquipAlpha > KINDA_SMALL_NUMBER;
+	const bool bTabletOut = SignalTrackerComponent && !SignalTrackerComponent->IsTrackerFullyLowered();
+
+	const bool bAnyOtherOut =
+		(TargetTool != EPSEquippedTool::Flare && bFlareOut) ||
+		(TargetTool != EPSEquippedTool::AccessCard && bCardOut) ||
+		(TargetTool != EPSEquippedTool::Tablet && bTabletOut);
+
+	// Stow any other raised tool first so it cleanly lowers before TargetTool rises
+	if (TargetTool != EPSEquippedTool::Flare && bIsFlareEquipped)
+	{
+		SetFlareEquipped(false);
+	}
+	if (TargetTool != EPSEquippedTool::AccessCard && bIsAccessCardEquipped)
+	{
+		SetAccessCardEquipped(false);
+	}
+	if (TargetTool != EPSEquippedTool::Tablet && SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
+	{
+		SignalTrackerComponent->SetTrackerRaised(false);
+	}
+
+	if (TargetTool == EPSEquippedTool::None)
+	{
+		PendingEquipTool = EPSEquippedTool::None;
+		return;
+	}
+
+	if (bAnyOtherOut)
+	{
+		PendingEquipTool = TargetTool;
+		return;
+	}
+
+	PendingEquipTool = EPSEquippedTool::None;
+	switch (TargetTool)
+	{
+	case EPSEquippedTool::Flare:
+		SetFlareEquipped(true);
+		break;
+	case EPSEquippedTool::Tablet:
+		if (SignalTrackerComponent)
+		{
+			SignalTrackerComponent->SetTrackerRaised(true);
+		}
+		break;
+	case EPSEquippedTool::AccessCard:
+		SetAccessCardEquipped(true);
+		break;
+	default:
+		break;
+	}
+}
+
+void APSPlayerCharacter::UpdateItemEquipAnimations(float DeltaTime)
+{
+	const float AnimStep = DeltaTime / ItemEquipAnimDuration;
+
+	// 1. Flare pull-out raise / put-away reverse lower (0.22s, -28 cm vertical slide, zero opacity fade)
+	FlareEquipAlpha = bIsFlareEquipped
+		? FMath::Min(1.0f, FlareEquipAlpha + AnimStep)
+		: FMath::Max(0.0f, FlareEquipAlpha - AnimStep);
+	UpdateHeldFlareVisibility();
+
+	// 2. Access Card pull-out raise / put-away reverse lower (0.22s, -28 cm vertical slide, zero opacity fade)
+	AccessCardEquipAlpha = bIsAccessCardEquipped
+		? FMath::Min(1.0f, AccessCardEquipAlpha + AnimStep)
+		: FMath::Max(0.0f, AccessCardEquipAlpha - AnimStep);
+
+	if (HeldAccessCardPivot)
+	{
+		const float EasedCard = FMath::SmoothStep(0.0f, 1.0f, AccessCardEquipAlpha);
+		HeldAccessCardPivot->SetRelativeLocation(
+			HeldAccessCardIdleLoc + FVector(0.0f, 0.0f, ItemEquipLowerOffsetZ * (1.0f - EasedCard)));
+	}
+	if (HeldAccessCardMesh)
+	{
+		HeldAccessCardMesh->SetVisibility(bHasAccessCard && (bIsAccessCardEquipped || AccessCardEquipAlpha > KINDA_SMALL_NUMBER));
+	}
+
+	// 3. When switching A -> B, raise pending tool B as soon as tool A is fully lowered
+	if (PendingEquipTool != EPSEquippedTool::None)
+	{
+		const bool bFlareClear = (PendingEquipTool == EPSEquippedTool::Flare) || (!bIsFlareEquipped && FlareEquipAlpha <= KINDA_SMALL_NUMBER);
+		const bool bCardClear = (PendingEquipTool == EPSEquippedTool::AccessCard) || (!bIsAccessCardEquipped && AccessCardEquipAlpha <= KINDA_SMALL_NUMBER);
+		const bool bTabletClear = (PendingEquipTool == EPSEquippedTool::Tablet) || !SignalTrackerComponent || SignalTrackerComponent->IsTrackerFullyLowered();
+
+		if (bFlareClear && bCardClear && bTabletClear)
+		{
+			const EPSEquippedTool ToEquip = PendingEquipTool;
+			PendingEquipTool = EPSEquippedTool::None;
+			switch (ToEquip)
+			{
+			case EPSEquippedTool::Flare:
+				SetFlareEquipped(true);
+				break;
+			case EPSEquippedTool::Tablet:
+				if (SignalTrackerComponent)
+				{
+					SignalTrackerComponent->SetTrackerRaised(true);
+				}
+				break;
+			case EPSEquippedTool::AccessCard:
+				SetAccessCardEquipped(true);
+				break;
+			default:
+				break;
+			}
+		}
+	}
 }
 
 void APSPlayerCharacter::SetAccessCardEquipped(bool bEquip)
@@ -510,14 +707,6 @@ void APSPlayerCharacter::SetAccessCardEquipped(bool bEquip)
 		if (!bHasAccessCard)
 		{
 			return;
-		}
-		if (bIsFlareEquipped)
-		{
-			SetFlareEquipped(false);
-		}
-		if (SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
-		{
-			SignalTrackerComponent->SetTrackerRaised(false);
 		}
 		SetupAccessCardVisual();
 		bIsAccessCardEquipped = true;
@@ -529,7 +718,7 @@ void APSPlayerCharacter::SetAccessCardEquipped(bool bEquip)
 
 	if (HeldAccessCardMesh)
 	{
-		HeldAccessCardMesh->SetVisibility(bIsAccessCardEquipped && bHasAccessCard);
+		HeldAccessCardMesh->SetVisibility(bHasAccessCard && (bIsAccessCardEquipped || AccessCardEquipAlpha > KINDA_SMALL_NUMBER));
 	}
 }
 
@@ -559,14 +748,6 @@ void APSPlayerCharacter::SetFlareEquipped(bool bEquip)
 		{
 			return;
 		}
-		if (SignalTrackerComponent && SignalTrackerComponent->IsTrackerRaised())
-		{
-			SignalTrackerComponent->SetTrackerRaised(false);
-		}
-		if (bIsAccessCardEquipped)
-		{
-			SetAccessCardEquipped(false);
-		}
 		bIsFlareEquipped = true;
 	}
 	else
@@ -581,20 +762,20 @@ void APSPlayerCharacter::SetFlareEquipped(bool bEquip)
 
 void APSPlayerCharacter::UpdateHeldFlareVisibility()
 {
-	const bool bShowMesh = bIsFlareEquipped && (FlareCount > 0 || bIsHoldingLitFlare);
+	const bool bShowMesh = (bIsFlareEquipped || FlareEquipAlpha > KINDA_SMALL_NUMBER) && (FlareCount > 0 || bIsHoldingLitFlare);
 	const bool bShowLitVFX = bShowMesh && bIsHoldingLitFlare;
 
 	if (HeldFlareMesh)
 	{
 		HeldFlareMesh->SetVisibility(bShowMesh);
 	}
-	if (HeldFlameCoreQuad)
+	if (HeldFlamePlumePrimary)
 	{
-		HeldFlameCoreQuad->SetVisibility(bShowLitVFX);
+		HeldFlamePlumePrimary->SetVisibility(bShowLitVFX);
 	}
-	if (HeldFlameHaloQuad)
+	if (HeldFlamePlumeSecondary)
 	{
-		HeldFlameHaloQuad->SetVisibility(bShowLitVFX);
+		HeldFlamePlumeSecondary->SetVisibility(bShowLitVFX);
 	}
 	if (HeldFlareLight)
 	{
@@ -603,6 +784,13 @@ void APSPlayerCharacter::UpdateHeldFlareVisibility()
 	if (HeldFlareTipMaterial)
 	{
 		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), bShowLitVFX ? 14.0f : 0.0f);
+	}
+	for (UStaticMeshComponent* Spark : HeldSparkMeshes)
+	{
+		if (Spark)
+		{
+			Spark->SetVisibility(bShowLitVFX);
+		}
 	}
 	for (UStaticMeshComponent* Puff : HeldSmokePuffMeshes)
 	{
@@ -811,13 +999,14 @@ void APSPlayerCharacter::HandleEquipFlare()
 		return;
 	}
 
-	if (bIsFlareEquipped)
+	if (bIsFlareEquipped || PendingEquipTool == EPSEquippedTool::Flare)
 	{
+		PendingEquipTool = EPSEquippedTool::None;
 		SetFlareEquipped(false);
 	}
 	else if (FlareCount > 0 || bIsHoldingLitFlare)
 	{
-		SetFlareEquipped(true);
+		RequestEquipTool(EPSEquippedTool::Flare);
 	}
 }
 
@@ -828,19 +1017,15 @@ void APSPlayerCharacter::HandleEquipTablet()
 		return;
 	}
 
-	const bool bWillRaise = !SignalTrackerComponent->IsTrackerRaised();
-	if (bWillRaise)
+	if (SignalTrackerComponent->IsTrackerRaised() || PendingEquipTool == EPSEquippedTool::Tablet)
 	{
-		if (bIsFlareEquipped)
-		{
-			SetFlareEquipped(false);
-		}
-		if (bIsAccessCardEquipped)
-		{
-			SetAccessCardEquipped(false);
-		}
+		PendingEquipTool = EPSEquippedTool::None;
+		SignalTrackerComponent->SetTrackerRaised(false);
 	}
-	SignalTrackerComponent->SetTrackerRaised(bWillRaise);
+	else
+	{
+		RequestEquipTool(EPSEquippedTool::Tablet);
+	}
 }
 
 void APSPlayerCharacter::HandleEquipAccessCard()
@@ -850,7 +1035,15 @@ void APSPlayerCharacter::HandleEquipAccessCard()
 		return;
 	}
 
-	SetAccessCardEquipped(!bIsAccessCardEquipped);
+	if (bIsAccessCardEquipped || PendingEquipTool == EPSEquippedTool::AccessCard)
+	{
+		PendingEquipTool = EPSEquippedTool::None;
+		SetAccessCardEquipped(false);
+	}
+	else
+	{
+		RequestEquipTool(EPSEquippedTool::AccessCard);
+	}
 }
 
 void APSPlayerCharacter::HandleIgniteFlare()
@@ -926,9 +1119,10 @@ void APSPlayerCharacter::ThrowHeldFlare()
 		? FMath::Max(0.1f, HeldFlareRemainingTime)
 		: HeldFlareBurnDuration;
 
-	// Decrement inventory count and clear held state
+	// Decrement inventory count and clear held state immediately on throw
 	FlareCount = FMath::Max(0, FlareCount - 1);
 	bIsFlareEquipped = false;
+	FlareEquipAlpha = 0.0f;
 	bIsHoldingLitFlare = false;
 	HeldFlareRemainingTime = 0.0f;
 	StopHeldFlareAudio();
@@ -1093,13 +1287,13 @@ void APSPlayerCharacter::HandleTapSurface()
 	++TapChainCount;
 	TapChainResetTimer = TapChainResetDuration;
 
-	// Escalating AI hearing spread: 10m -> 14m -> 18m -> 22m -> 26m (capped 2600 cm)
-	const float NoiseRadius = FMath::Min(2600.0f, 1000.0f + static_cast<float>(TapChainCount - 1) * 400.0f);
-	// Escalating loudness: 0.55 -> 0.66 -> 0.77 -> 0.88 -> 1.00
-	const float Loudness = FMath::Clamp(0.55f + static_cast<float>(TapChainCount - 1) * 0.11f, 0.55f, 1.0f);
+	// Escalating AI hearing spread: 10m -> 15m -> 20m -> 25m -> 30m -> 35m (+5m per tap, capped 3500 cm)
+	const float NoiseRadius = FMath::Min(3500.0f, 1000.0f + static_cast<float>(TapChainCount - 1) * 500.0f);
+	// Escalating loudness: 0.60 -> 0.68 -> 0.76 -> 0.84 -> 0.92 -> 1.00
+	const float Loudness = FMath::Clamp(0.60f + static_cast<float>(TapChainCount - 1) * 0.08f, 0.60f, 1.0f);
 
-	// Escalating audio volume: 0.75 -> 0.90 -> 1.05 -> 1.20 -> 1.35
-	const float TapVolume = FMath::Min(1.35f, 0.75f + static_cast<float>(TapChainCount - 1) * 0.15f);
+	// Boosted tap audio volume: 1.05 on Tap 1 escalating up to 1.65 with chain
+	const float TapVolume = FMath::Min(1.65f, 1.05f + static_cast<float>(TapChainCount - 1) * 0.12f);
 	const float TapPitch = FMath::FRandRange(0.95f, 1.06f);
 	UPSAudioHelper::PlayFlareTapSurfaceSound(World, Hit.ImpactPoint, SurfaceType, TapVolume, TapPitch);
 
@@ -1142,6 +1336,9 @@ void APSPlayerCharacter::UpdateFlareTapState(float DeltaTime)
 		return;
 	}
 
+	const float EasedFlareEquip = FMath::SmoothStep(0.0f, 1.0f, FlareEquipAlpha);
+	const FVector EquipOffset(0.0f, 0.0f, ItemEquipLowerOffsetZ * (1.0f - EasedFlareEquip));
+
 	if (FlareTapSwingTimeRemaining > 0.0f && FlareTapSwingDuration > KINDA_SMALL_NUMBER)
 	{
 		FlareTapSwingTimeRemaining = FMath::Max(0.0f, FlareTapSwingTimeRemaining - DeltaTime);
@@ -1169,12 +1366,12 @@ void APSPlayerCharacter::UpdateFlareTapState(float DeltaTime)
 			TargetRot = FMath::Lerp(HeldFlareRecoilRot, HeldFlareIdleRot, T);
 		}
 
-		HeldFlarePivot->SetRelativeLocation(TargetLoc);
+		HeldFlarePivot->SetRelativeLocation(TargetLoc + EquipOffset);
 		HeldFlarePivot->SetRelativeRotation(TargetRot);
 	}
 	else
 	{
-		HeldFlarePivot->SetRelativeLocation(HeldFlareIdleLoc);
+		HeldFlarePivot->SetRelativeLocation(HeldFlareIdleLoc + EquipOffset);
 		HeldFlarePivot->SetRelativeRotation(HeldFlareIdleRot);
 	}
 }
@@ -1502,7 +1699,7 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 		HeldFlareRemainingTime -= DeltaTime;
 		HeldFlareFlickerPhase += DeltaTime * 24.0f;
 
-		if (bIsFlareEquipped)
+		if (bIsFlareEquipped || FlareEquipAlpha > KINDA_SMALL_NUMBER)
 		{
 			UpdateHeldFlareVFX(DeltaTime);
 		}
@@ -1520,6 +1717,7 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 			bIsHoldingLitFlare = false;
 			FlareCount = FMath::Max(0, FlareCount - 1);
 			bIsFlareEquipped = false;
+			FlareEquipAlpha = 0.0f;
 			StopHeldFlareAudio();
 			UpdateHeldFlareVisibility();
 		}
@@ -1546,31 +1744,92 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 		return FaceQuat * FQuat(FVector::UpVector, SpinRad);
 	};
 
+	auto MakeUprightFlameQuat = [&CamLoc](const FVector& QuadLoc, const FVector& FlameUp, float TiltRad) -> FQuat
+	{
+		FVector ToCam = CamLoc - QuadLoc;
+		ToCam -= FlameUp * FVector::DotProduct(ToCam, FlameUp);
+		if (!ToCam.Normalize())
+		{
+			ToCam = FVector::ForwardVector;
+		}
+		const FQuat BaseQuat = FRotationMatrix::MakeFromZY(ToCam, -FlameUp).ToQuat();
+		return BaseQuat * FQuat(FVector::UpVector, TiltRad);
+	};
+
 	if (HeldFlareLight)
 	{
 		HeldFlareLight->SetIntensity(3800.0f * Sputter * Fade);
 	}
-	if (HeldFlameCoreQuad)
+
+	const FVector FlameUp = FVector::UpVector;
+	if (HeldFlamePlumePrimary)
 	{
-		const float CoreS = FMath::Clamp(0.095f + 0.025f * Sputter, 0.07f, 0.15f) * Fade;
-		HeldFlameCoreQuad->SetWorldScale3D(FVector(CoreS, CoreS * 1.18f, CoreS));
-		HeldFlameCoreQuad->SetWorldRotation(MakeBillboardQuat(TipWorldLoc, HeldFlareFlickerPhase * 0.18f));
+		const float WScale = FMath::Clamp(0.12f + 0.028f * Sputter, 0.09f, 0.18f) * Fade;
+		const float HScale = FMath::Clamp(0.17f + 0.048f * Sputter, 0.12f, 0.26f) * Fade;
+		const float SwayTilt = FMath::Sin(HeldFlareFlickerPhase * 0.72f) * 0.10f;
+		HeldFlamePlumePrimary->SetWorldLocation(TipWorldLoc + FlameUp * (HScale * 42.0f));
+		HeldFlamePlumePrimary->SetWorldScale3D(FVector(WScale, HScale, WScale));
+		HeldFlamePlumePrimary->SetWorldRotation(MakeUprightFlameQuat(TipWorldLoc, FlameUp, SwayTilt));
 	}
-	if (HeldFlameHaloQuad)
+	if (HeldFlamePlumeSecondary)
 	{
-		const float HaloS = (0.26f + 0.05f * Sputter) * Fade;
-		HeldFlameHaloQuad->SetWorldScale3D(FVector(HaloS));
-		HeldFlameHaloQuad->SetWorldRotation(MakeBillboardQuat(TipWorldLoc, -HeldFlareFlickerPhase * 0.09f));
+		const float WScale = FMath::Clamp(0.095f + 0.022f * Sputter, 0.07f, 0.15f) * Fade;
+		const float HScale = FMath::Clamp(0.135f + 0.038f * Sputter, 0.10f, 0.22f) * Fade;
+		const float SwayTilt = FMath::Cos(HeldFlareFlickerPhase * 0.95f) * 0.16f;
+		HeldFlamePlumeSecondary->SetWorldLocation(TipWorldLoc + FlameUp * (HScale * 38.0f));
+		HeldFlamePlumeSecondary->SetWorldScale3D(FVector(WScale, HScale, WScale));
+		HeldFlamePlumeSecondary->SetWorldRotation(MakeUprightFlameQuat(TipWorldLoc, FlameUp, SwayTilt));
 	}
 	if (HeldFlareTipMaterial)
 	{
 		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 14.0f * Sputter * Fade);
 	}
 
-	// Rising camera-facing wispy billboard smoke puffs from held flare tip
+	// Update 14 glowing red/orange arcing spark particles shooting out from held flare tip
+	constexpr float SparkGravity = 310.0f;
+	for (int32 i = 0; i < HeldSparkMeshes.Num(); ++i)
+	{
+		UStaticMeshComponent* Spark = HeldSparkMeshes[i];
+		if (!Spark)
+		{
+			continue;
+		}
+
+		HeldSparkAges[i] += DeltaTime;
+		if (HeldSparkAges[i] >= HeldSparkLifetimes[i])
+		{
+			HeldSparkAges[i] = 0.0f;
+			HeldSparkLifetimes[i] = FMath::FRandRange(0.24f, 0.54f);
+			HeldSparkPositions[i] = TipWorldLoc + FVector(FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(0.0f, 2.0f));
+			const float Az = FMath::FRandRange(0.0f, UE_TWO_PI);
+			const float HorzSpeed = FMath::FRandRange(22.0f, 68.0f);
+			const float UpSpeed = FMath::FRandRange(58.0f, 130.0f);
+			HeldSparkVelocities[i] = FVector(FMath::Cos(Az) * HorzSpeed, FMath::Sin(Az) * HorzSpeed, UpSpeed);
+		}
+		else
+		{
+			HeldSparkVelocities[i].Z -= SparkGravity * DeltaTime;
+			HeldSparkPositions[i] += HeldSparkVelocities[i] * DeltaTime;
+		}
+
+		const float LifeFrac = FMath::Clamp(HeldSparkAges[i] / FMath::Max(0.05f, HeldSparkLifetimes[i]), 0.0f, 1.0f);
+		const float SparkAlpha = (1.0f - LifeFrac) * (1.0f - LifeFrac) * Fade;
+		const float SSize = HeldSparkSizes[i] * FMath::Lerp(1.15f, 0.45f, LifeFrac);
+
+		Spark->SetWorldLocation(HeldSparkPositions[i]);
+		Spark->SetWorldRotation(MakeBillboardQuat(HeldSparkPositions[i], LifeFrac * 2.5f + static_cast<float>(i)));
+		Spark->SetWorldScale3D(FVector(SSize, SSize * 1.65f, SSize));
+
+		if (UMaterialInstanceDynamic* SMat = HeldSparkMaterials[i])
+		{
+			SMat->SetScalarParameterValue(TEXT("Intensity"), 20.0f * SparkAlpha);
+		}
+	}
+
+	// Thicker rising camera-facing wispy billboard smoke puffs from held flare tip
 	const float Elapsed = FMath::Clamp(HeldFlareBurnDuration - HeldFlareRemainingTime, 0.0f, HeldFlareBurnDuration);
-	const float ExpansionAlpha = FMath::Clamp(Elapsed / 50.0f, 0.0f, 1.0f);
-	const float BaseOpacity = FMath::Lerp(0.36f, 0.12f, ExpansionAlpha);
+	const float ThinAlpha = FMath::Clamp((Elapsed - 10.0f) / 50.0f, 0.0f, 1.0f);
+	const float BaseOpacity = FMath::Lerp(0.50f, 0.06f, FMath::Pow(ThinAlpha, 0.85f));
 
 	for (int32 i = 0; i < HeldSmokePuffMeshes.Num(); ++i)
 	{
@@ -1580,15 +1839,15 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 			continue;
 		}
 
-		HeldSmokePuffPhases[i] = FMath::Fmod(HeldSmokePuffPhases[i] + DeltaTime * 0.62f, 1.0f);
+		HeldSmokePuffPhases[i] = FMath::Fmod(HeldSmokePuffPhases[i] + DeltaTime * 0.56f, 1.0f);
 		const float T = HeldSmokePuffPhases[i];
 		const FVector2D Drift = HeldSmokePuffDriftDirs[i];
-		const float RiseZ = T * FMath::Lerp(58.0f, 88.0f, ExpansionAlpha);
-		const float Swirl = FMath::Sin(T * 4.8f + static_cast<float>(i) * 1.9f) * (5.5f + 5.0f * ExpansionAlpha) * T;
+		const float RiseZ = T * FMath::Lerp(68.0f, 108.0f, ThinAlpha);
+		const float Swirl = FMath::Sin(T * 4.8f + static_cast<float>(i) * 1.9f) * (6.5f + 7.0f * ThinAlpha) * T;
 		const FVector PuffLoc = TipWorldLoc + FVector(
-			Drift.X * (14.0f * T) + Swirl,
-			Drift.Y * (14.0f * T) - Swirl * 0.55f,
-			3.0f + RiseZ);
+			Drift.X * (18.0f * T) + Swirl,
+			Drift.Y * (18.0f * T) - Swirl * 0.55f,
+			4.0f + RiseZ);
 		Puff->SetWorldLocation(PuffLoc);
 
 		if (HeldSmokePuffAngles.IsValidIndex(i) && HeldSmokePuffSpinRates.IsValidIndex(i))
@@ -1598,7 +1857,7 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 		}
 
 		const float SizeJitter = HeldSmokePuffSizeScales.IsValidIndex(i) ? HeldSmokePuffSizeScales[i] : 1.0f;
-		const float ScaleVal = FMath::Lerp(0.14f, 0.62f, FMath::Pow(T, 0.72f)) * SizeJitter;
+		const float ScaleVal = FMath::Lerp(0.20f, 0.86f, FMath::Pow(T, 0.70f)) * SizeJitter;
 		Puff->SetWorldScale3D(FVector(ScaleVal));
 
 		if (UMaterialInstanceDynamic* PuffMat = HeldSmokePuffMaterials[i])
@@ -1797,7 +2056,7 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 		: ((bHoldingPeekRight ? 1.0f : 0.0f) - (bHoldingPeekLeft ? 1.0f : 0.0f));
 	CurrentPeekAlpha = FMath::FInterpTo(CurrentPeekAlpha, TargetPeek, DeltaTime, 10.0f);
 
-	const float DesiredLateralOffset = CurrentPeekAlpha * 42.0f;
+	const float DesiredLateralOffset = CurrentPeekAlpha * 58.0f;
 	float EffectiveLateralOffset = DesiredLateralOffset;
 	float EffectivePeekAlpha = CurrentPeekAlpha;
 
@@ -1827,7 +2086,7 @@ void APSPlayerCharacter::UpdateCameraFeedback(float DeltaTime)
 		}
 	}
 
-	CurrentPeekRoll = EffectivePeekAlpha * 12.0f;
+	CurrentPeekRoll = EffectivePeekAlpha * 15.0f;
 
 	// Gentle walk/sprint head-bob (zero when crouched or still)
 	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();

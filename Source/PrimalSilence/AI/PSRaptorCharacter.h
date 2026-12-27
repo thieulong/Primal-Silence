@@ -78,7 +78,7 @@ public:
 
 	/** Enables/disables bent-down camp/ambush posture with closed jaw and head locked onto LookTarget. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Combat")
-	void SetBentDownCamp(bool bEnable, FVector LookTarget = FVector::ZeroVector);
+	void SetBentDownCamp(bool bEnable, FVector LookTarget = FVector::ZeroVector, bool bSilent = false);
 
 	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
 	bool IsBentDownCamping() const { return bIsBentDownCamping; }
@@ -148,9 +148,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewRoarRecoveryPose();
 
-	/** Capture distance threshold during Chase/SneakAttack (scaled for +20% Indoraptor snout reach). */
+	/** Capture distance threshold during Chase/SneakAttack (scaled cleanly for 2.38f Indoraptor snout reach). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
-	float CaptureRadius = 300.f;
+	float CaptureRadius = 235.f;
 
 	/** Default to 4-legged posture (~75-80%) when not chasing. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Raptor|Movement")
@@ -211,13 +211,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float GlassSlamShakeRadius = 1400.f;
 
-	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (3.40 -> +20% larger ~4.33m tall apex presence). */
+	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (2.38 -> 30% reduced from 3.40 for grounded corridor scale). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 3.40f;
+	float IndoraptorMeshScale = 2.38f;
 
-	/** Non-uniform actor-space scale for a broader, more muscular silhouette (X=length 3.43, Y=lateral bulk 3.86, Z=height 3.40). */
+	/** Non-uniform actor-space scale for a muscular silhouette (X=length 2.40, Y=lateral bulk 2.70, Z=height 2.38). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	FVector IndoraptorMeshScale3D = FVector(3.43f, 3.86f, 3.40f);
+	FVector IndoraptorMeshScale3D = FVector(2.40f, 2.70f, 2.38f);
 
 protected:
 	struct FPSRaptorBonePoseParams

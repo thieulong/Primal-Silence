@@ -303,8 +303,19 @@ APSAccessCardPickup* APSGameMode::SpawnDistantAccessCard(const FVector& DoorLoca
 		return nullptr;
 	}
 
-	TArray<FVector> DistantCandidates;
-	TArray<FVector> FallbackCandidates;
+	struct FAccessCardCandidate
+	{
+		FVector Location;
+		FName ZoneName;
+		float Dist2D = 0.0f;
+	};
+
+	const float MinDist = FMath::Max(MinAccessCardDistanceFromDoor, 5500.0f);
+
+	TArray<FAccessCardCandidate> StrictSeason1Candidates;
+	TArray<FAccessCardCandidate> SouthYSeason1Candidates;
+	TArray<FAccessCardCandidate> DistantFallbackCandidates;
+	TArray<FAccessCardCandidate> AnyFallbackCandidates;
 
 	for (TActorIterator<APSPatrolWaypoint> It(World); It; ++It)
 	{
@@ -312,42 +323,72 @@ APSAccessCardPickup* APSGameMode::SpawnDistantAccessCard(const FVector& DoorLoca
 		{
 			const FVector WpLoc = Wp->GetActorLocation();
 			const float Dist2D = FVector::Dist2D(WpLoc, DoorLocation);
-			if (Dist2D >= MinAccessCardDistanceFromDoor)
+			const FString ZoneStr = Wp->ZoneName.ToString();
+			const bool bIsSeason1Zone = ZoneStr.StartsWith(TEXT("S1_"));
+			const bool bIsSeason2Zone = ZoneStr.StartsWith(TEXT("S2_"));
+
+			FAccessCardCandidate Cand{ WpLoc, Wp->ZoneName, Dist2D };
+
+			if (Dist2D >= MinDist && bIsSeason1Zone)
 			{
-				DistantCandidates.Add(WpLoc);
+				StrictSeason1Candidates.Add(Cand);
+			}
+			else if (Dist2D >= MinDist && !bIsSeason2Zone && WpLoc.Y < -2000.0f)
+			{
+				SouthYSeason1Candidates.Add(Cand);
+			}
+			else if (Dist2D >= MinDist && !bIsSeason2Zone)
+			{
+				DistantFallbackCandidates.Add(Cand);
 			}
 			else
 			{
-				FallbackCandidates.Add(WpLoc);
+				AnyFallbackCandidates.Add(Cand);
 			}
 		}
 	}
 
-	ShuffleArray(DistantCandidates);
-	if (DistantCandidates.Num() == 0 && FallbackCandidates.Num() > 0)
+	ShuffleArray(StrictSeason1Candidates);
+	ShuffleArray(SouthYSeason1Candidates);
+	ShuffleArray(DistantFallbackCandidates);
+
+	TArray<FAccessCardCandidate> OrderedCandidates;
+	OrderedCandidates.Append(StrictSeason1Candidates);
+	OrderedCandidates.Append(SouthYSeason1Candidates);
+	if (OrderedCandidates.Num() == 0)
 	{
-		FallbackCandidates.Sort([&DoorLocation](const FVector& A, const FVector& B)
+		OrderedCandidates.Append(DistantFallbackCandidates);
+	}
+	if (OrderedCandidates.Num() == 0 && AnyFallbackCandidates.Num() > 0)
+	{
+		AnyFallbackCandidates.Sort([](const FAccessCardCandidate& A, const FAccessCardCandidate& B)
 		{
-			return FVector::Dist2D(A, DoorLocation) > FVector::Dist2D(B, DoorLocation);
+			return A.Dist2D > B.Dist2D;
 		});
-		DistantCandidates.Add(FallbackCandidates[0]);
+		OrderedCandidates.Add(AnyFallbackCandidates[0]);
 	}
 
+	const bool bEnforceMinDistOnNav = (StrictSeason1Candidates.Num() > 0 || SouthYSeason1Candidates.Num() > 0 || DistantFallbackCandidates.Num() > 0);
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 	FVector ChosenLoc = DoorLocation + FVector(-200.0f, 0.0f, 0.0f);
+	FName ChosenZone = NAME_None;
 	bool bFoundNavPoint = false;
 
-	for (const FVector& Candidate : DistantCandidates)
+	for (const FAccessCardCandidate& Candidate : OrderedCandidates)
 	{
-		FVector TestPt = Candidate;
+		FVector TestPt = Candidate.Location;
 		if (NavSys)
 		{
 			FNavLocation NavLoc;
-			if (!NavSys->ProjectPointToNavigation(Candidate, NavLoc, FVector(250.0f, 250.0f, 220.0f)))
+			if (!NavSys->ProjectPointToNavigation(Candidate.Location, NavLoc, FVector(250.0f, 250.0f, 220.0f)))
 			{
 				continue;
 			}
 			TestPt = NavLoc.Location;
+			if (bEnforceMinDistOnNav && FVector::Dist2D(TestPt, DoorLocation) < MinDist)
+			{
+				continue;
+			}
 		}
 
 		// Clean downward floor line-trace so the card rests flush on the floor
@@ -363,23 +404,25 @@ APSAccessCardPickup* APSGameMode::SpawnDistantAccessCard(const FVector& DoorLoca
 		{
 			ChosenLoc = TestPt + FVector(0.0f, 0.0f, 1.5f);
 		}
+		ChosenZone = Candidate.ZoneName;
 		bFoundNavPoint = true;
 		break;
 	}
 
-	if (!bFoundNavPoint && DistantCandidates.Num() > 0)
+	if (!bFoundNavPoint && OrderedCandidates.Num() > 0)
 	{
-		const FVector Fallback = DistantCandidates[0];
+		const FAccessCardCandidate& Fallback = OrderedCandidates[0];
 		FHitResult FloorHit;
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(PSAccessCardFloorTraceFallback), true);
-		if (World->LineTraceSingleByChannel(FloorHit, Fallback + FVector(0, 0, 120.0f), Fallback - FVector(0, 0, 260.0f), ECC_WorldStatic, QueryParams))
+		if (World->LineTraceSingleByChannel(FloorHit, Fallback.Location + FVector(0, 0, 120.0f), Fallback.Location - FVector(0, 0, 260.0f), ECC_WorldStatic, QueryParams))
 		{
 			ChosenLoc = FloorHit.ImpactPoint + FVector(0.0f, 0.0f, 1.5f);
 		}
 		else
 		{
-			ChosenLoc = Fallback;
+			ChosenLoc = Fallback.Location;
 		}
+		ChosenZone = Fallback.ZoneName;
 	}
 
 	FActorSpawnParameters SpawnParams;
@@ -392,8 +435,9 @@ APSAccessCardPickup* APSGameMode::SpawnDistantAccessCard(const FVector& DoorLoca
 	{
 		const float Dist2D = FVector::Dist2D(ChosenLoc, DoorLocation);
 		UE_LOG(LogTemp, Log,
-			TEXT("PSGameMode: Delayed Access Card spawned at (%s), Dist2D=%.1f cm from EscapeDoor (NavVerified=%s)."),
-			*ChosenLoc.ToCompactString(), Dist2D, bFoundNavPoint ? TEXT("true") : TEXT("false"));
+			TEXT("PSGameMode: Delayed Access Card spawned in Zone=%s at (%s), Dist2D=%.1f cm from EscapeDoor (MinDist=%.0f cm, NavVerified=%s, S1Pool=%d)."),
+			*ChosenZone.ToString(), *ChosenLoc.ToCompactString(), Dist2D, MinDist,
+			bFoundNavPoint ? TEXT("true") : TEXT("false"), StrictSeason1Candidates.Num());
 	}
 
 	return Pickup;
