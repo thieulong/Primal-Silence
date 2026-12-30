@@ -1,0 +1,307 @@
+"""
+Milestone 18A — Full Audio Suite Preprocessor & UE 5.9 Importer.
+
+Processes raw .mp3 recordings from Sounds/Player/, Sounds/Raptor/, and Sounds/Lab/
+into clean 44.1 kHz 16-bit mono WAV files (onset-cropped, loudness-normalized,
+click-free fades) and imports them as USoundWave assets into Unreal Engine.
+
+Run via:
+  UnrealEditor-Cmd PrimalSilence.uproject -ExecutePythonScript="Scripts/import_m18a_audio.py" -unattended -nop4 -nosplash -stdout
+"""
+
+import math
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+import wave
+
+import unreal
+
+REPO_ROOT = "/Volumes/SSD-250GB/Primal-Silence"
+FFMPEG_BIN = "/opt/homebrew/bin/ffmpeg"
+SAMPLE_RATE = 44100
+
+
+def decode_mp3_to_pcm(mp3_path, start_sec=None, duration_sec=None):
+    """Decode an .mp3 to normalized float samples [-1, 1] at 44.1 kHz mono."""
+    if not os.path.exists(mp3_path):
+        raise FileNotFoundError(f"Missing audio source: {mp3_path}")
+
+    cmd = [FFMPEG_BIN, "-hide_banner", "-loglevel", "error"]
+    if start_sec is not None:
+        cmd += ["-ss", f"{start_sec:.3f}"]
+    cmd += ["-i", mp3_path]
+    if duration_sec is not None:
+        cmd += ["-t", f"{duration_sec:.3f}"]
+    cmd += ["-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "pipe:1"]
+
+    raw = subprocess.check_output(cmd)
+    count = len(raw) // 2
+    ints = struct.unpack(f"<{count}h", raw)
+    return [s / 32768.0 for s in ints]
+
+
+def trim_silence(samples, onset_thresh=0.025, trail_thresh=0.008, pre_pad_ms=4.0, post_pad_ms=35.0):
+    """Crop leading dead air tightly to transient onset and trim trailing silence."""
+    if not samples:
+        return samples
+    peak = max(abs(x) for x in samples)
+    if peak < 1e-6:
+        return samples
+
+    onset_level = peak * onset_thresh
+    trail_level = peak * trail_thresh
+
+    start_idx = 0
+    for i, s in enumerate(samples):
+        if abs(s) >= onset_level:
+            start_idx = i
+            break
+
+    end_idx = len(samples)
+    for i in range(len(samples) - 1, start_idx, -1):
+        if abs(samples[i]) >= trail_level:
+            end_idx = i + 1
+            break
+
+    pre_pad = int(SAMPLE_RATE * (pre_pad_ms / 1000.0))
+    post_pad = int(SAMPLE_RATE * (post_pad_ms / 1000.0))
+    start_idx = max(0, start_idx - pre_pad)
+    end_idx = min(len(samples), end_idx + post_pad)
+    return samples[start_idx:end_idx]
+
+
+def apply_fades(samples, fade_in_ms=6.0, fade_out_ms=25.0):
+    n = len(samples)
+    if n == 0:
+        return samples
+    out = list(samples)
+    fi = min(n // 3, int(SAMPLE_RATE * (fade_in_ms / 1000.0)))
+    fo = min(n // 2, int(SAMPLE_RATE * (fade_out_ms / 1000.0)))
+    for i in range(fi):
+        out[i] *= i / float(max(1, fi))
+    for i in range(fo):
+        out[n - 1 - i] *= i / float(max(1, fo))
+    return out
+
+
+def normalize_peak(samples, target_dbfs=-1.5):
+    if not samples:
+        return samples
+    peak = max(abs(x) for x in samples)
+    if peak < 1e-6:
+        return samples
+    target_amp = 10.0 ** (target_dbfs / 20.0)
+    gain = target_amp / peak
+    return [max(-0.999, min(0.999, x * gain)) for x in samples]
+
+
+def make_seamless_loop(samples, crossfade_ms=120.0):
+    """Crossfade end into start so looping audio has zero click."""
+    cf = int(SAMPLE_RATE * (crossfade_ms / 1000.0))
+    if len(samples) <= cf * 3:
+        return apply_fades(samples, 10.0, 10.0)
+    body = list(samples[:-cf])
+    tail = samples[-cf:]
+    for i in range(cf):
+        t = i / float(cf)
+        body[i] = body[i] * t + tail[i] * (1.0 - t)
+    return body
+
+
+def slice_transients(samples, num_slices=3, slice_dur_sec=0.45, min_gap_sec=0.35):
+    """Extract clean onset-cropped single-event slices from a multi-step recording."""
+    n = len(samples)
+    win = int(SAMPLE_RATE * 0.015)  # 15 ms RMS window
+    hop = int(SAMPLE_RATE * 0.005)  # 5 ms hop
+    energies = []
+    for pos in range(0, max(1, n - win), hop):
+        seg = samples[pos : pos + win]
+        rms = math.sqrt(sum(x * x for x in seg) / float(len(seg)))
+        energies.append((pos, rms))
+
+    if not energies:
+        return [samples] * num_slices
+
+    max_rms = max(e[1] for e in energies)
+    if max_rms < 1e-6:
+        return [samples] * num_slices
+
+    # Find local peaks above 35% of max RMS separated by min_gap_sec
+    min_gap_samples = int(SAMPLE_RATE * min_gap_sec)
+    candidates = []
+    for idx in range(1, len(energies) - 1):
+        pos, val = energies[idx]
+        if val >= max_rms * 0.35 and val >= energies[idx - 1][1] and val >= energies[idx + 1][1]:
+            candidates.append((val, pos))
+    candidates.sort(reverse=True)
+
+    chosen_starts = []
+    for val, pos in candidates:
+        if all(abs(pos - c) >= min_gap_samples for c in chosen_starts):
+            chosen_starts.append(pos)
+            if len(chosen_starts) >= num_slices:
+                break
+    chosen_starts.sort()
+
+    # Fallback: evenly spaced slices if recording only had 1-2 peaks
+    slice_len = int(SAMPLE_RATE * slice_dur_sec)
+    if len(chosen_starts) == 0:
+        chosen_starts = [0]
+
+    slices = []
+    for i in range(num_slices):
+        peak_pos = chosen_starts[i % len(chosen_starts)]
+        # Walk backwards up to 45 ms to find crisp onset
+        back_limit = max(0, peak_pos - int(SAMPLE_RATE * 0.045))
+        onset = peak_pos
+        thresh = max_rms * 0.12
+        for p in range(peak_pos, back_limit, -1):
+            if abs(samples[p]) < thresh:
+                onset = p
+                break
+        start = max(0, onset - int(SAMPLE_RATE * 0.003))
+        end = min(n, start + slice_len)
+        seg = samples[start:end]
+        seg = trim_silence(seg, onset_thresh=0.04, trail_thresh=0.015, pre_pad_ms=3.0, post_pad_ms=25.0)
+        seg = apply_fades(seg, fade_in_ms=4.0, fade_out_ms=22.0)
+        seg = normalize_peak(seg, target_dbfs=-1.0)
+        slices.append(seg)
+    return slices
+
+
+def write_wav(path, samples):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with wave.open(path, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        packed = struct.pack(
+            f"<{len(samples)}h",
+            *[int(max(-32767, min(32767, round(x * 32767.0)))) for x in samples],
+        )
+        wf.writeframes(packed)
+
+
+def import_wav_to_unreal(wav_path, dest_folder, asset_name, looping=False, attenuation_obj=None):
+    task = unreal.AssetImportTask()
+    task.filename = wav_path
+    task.destination_path = dest_folder
+    task.destination_name = asset_name
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    asset_path = f"{dest_folder}/{asset_name}"
+    sound = unreal.EditorAssetLibrary.load_asset(asset_path)
+    if not sound:
+        unreal.log_error(f"[M18A Audio] FAILED to load imported asset: {asset_path}")
+        return False
+
+    try:
+        sound.set_editor_property("looping", looping)
+    except Exception:
+        pass
+
+    if attenuation_obj is not None:
+        try:
+            sound.set_editor_property("attenuation_settings", attenuation_obj)
+        except Exception:
+            pass
+
+    unreal.EditorAssetLibrary.save_loaded_asset(sound, only_if_is_dirty=False)
+    dur = sound.get_editor_property("duration") if hasattr(sound, "get_editor_property") else 0.0
+    unreal.log(f"[M18A Audio] Imported & saved {asset_path} (dur={dur:.2f}s, loop={looping})")
+    return True
+
+
+def main():
+    attenuation = unreal.EditorAssetLibrary.load_asset("/Game/Audio/SA_PS_Spatial3D")
+    staging_dir = tempfile.mkdtemp(prefix="ps_m18a_audio_")
+    imported = 0
+    failed = 0
+
+    try:
+        # 1. Player Flare Drop, Roll (loop), and Surface Taps
+        player_single_specs = [
+            ("Sounds/Player/flare-drop.mp3", "/Game/Audio/Player", "Player_Flare_Drop", False, -1.2),
+            ("Sounds/Player/flare-roll.mp3", "/Game/Audio/Player", "Player_Flare_Roll", True, -2.0),
+            ("Sounds/Player/flare-metal.mp3", "/Game/Audio/Player", "Player_Flare_Tap_Metal", False, -1.2),
+            ("Sounds/Player/flare-ground.mp3", "/Game/Audio/Player", "Player_Flare_Tap_Ground", False, -1.2),
+            ("Sounds/Player/flare-object.mp3", "/Game/Audio/Player", "Player_Flare_Tap_Object", False, -1.2),
+            ("Sounds/Player/footstep-concrete.mp3", "/Game/Audio/Player", "Player_Footstep_Concrete", False, -1.5),
+        ]
+
+        for rel_src, dest_folder, asset_name, is_loop, peak_db in player_single_specs:
+            src_path = os.path.join(REPO_ROOT, rel_src)
+            samples = decode_mp3_to_pcm(src_path)
+            samples = trim_silence(samples, onset_thresh=0.025, trail_thresh=0.010, pre_pad_ms=4.0, post_pad_ms=30.0)
+            if is_loop:
+                samples = make_seamless_loop(samples, crossfade_ms=120.0)
+            else:
+                samples = apply_fades(samples, fade_in_ms=4.0, fade_out_ms=22.0)
+            samples = normalize_peak(samples, target_dbfs=peak_db)
+            wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
+            write_wav(wav_out, samples)
+            if import_wav_to_unreal(wav_out, dest_folder, asset_name, looping=is_loop, attenuation_obj=attenuation):
+                imported += 1
+            else:
+                failed += 1
+
+        # 2. Player Metal Hallway / Tunnel / Stairs Footsteps (3 onset-cropped slices)
+        metal_samples = decode_mp3_to_pcm(os.path.join(REPO_ROOT, "Sounds/Player/running_crawling-metal.mp3"))
+        metal_slices = slice_transients(metal_samples, num_slices=3, slice_dur_sec=0.38, min_gap_sec=0.28)
+        for idx, sl in enumerate(metal_slices, start=1):
+            asset_name = f"Player_Running_Crawling_Metal_0{idx}"
+            wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
+            write_wav(wav_out, sl)
+            if import_wav_to_unreal(wav_out, "/Game/Audio/Player", asset_name, looping=False, attenuation_obj=attenuation):
+                imported += 1
+            else:
+                failed += 1
+
+        # 3. Raptor Footsteps (Sounds/Raptor/footstep.mp3 -> 3 zero-delay onset-cropped slices)
+        raptor_step_samples = decode_mp3_to_pcm(os.path.join(REPO_ROOT, "Sounds/Raptor/footstep.mp3"))
+        raptor_slices = slice_transients(raptor_step_samples, num_slices=3, slice_dur_sec=0.44, min_gap_sec=0.32)
+        for idx, sl in enumerate(raptor_slices, start=1):
+            asset_name = f"Raptor_Footstep_0{idx}"
+            wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
+            write_wav(wav_out, sl)
+            if import_wav_to_unreal(wav_out, "/Game/Audio/Raptor", asset_name, looping=False, attenuation_obj=attenuation):
+                imported += 1
+            else:
+                failed += 1
+
+        # 4. Lab Card Reader & Trimmed Heavy Opening Door SFX
+        lab_specs = [
+            ("Sounds/Lab/access-granted.mp3", "Lab_Access_Granted", None, None, 5.0, 25.0, -1.5),
+            ("Sounds/Lab/error.mp3", "Lab_Error", None, None, 5.0, 25.0, -1.5),
+            # Waveform-inspected exact trim window: [1.05s .. 3.85s] (2.80s hydraulic unlock/slide, 15ms in, 180ms out)
+            ("Sounds/Lab/heavy-metal-door.mp3", "Lab_Heavy_Metal_Door", 1.05, 2.80, 15.0, 180.0, -1.2),
+        ]
+
+        for rel_src, asset_name, ss, dur, fi_ms, fo_ms, peak_db in lab_specs:
+            src_path = os.path.join(REPO_ROOT, rel_src)
+            samples = decode_mp3_to_pcm(src_path, start_sec=ss, duration_sec=dur)
+            if ss is None:
+                samples = trim_silence(samples, onset_thresh=0.02, trail_thresh=0.008, pre_pad_ms=5.0, post_pad_ms=35.0)
+            samples = apply_fades(samples, fade_in_ms=fi_ms, fade_out_ms=fo_ms)
+            samples = normalize_peak(samples, target_dbfs=peak_db)
+            wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
+            write_wav(wav_out, samples)
+            if import_wav_to_unreal(wav_out, "/Game/Audio/SFX/Lab", asset_name, looping=False, attenuation_obj=attenuation):
+                imported += 1
+            else:
+                failed += 1
+
+        unreal.log(f"[M18A Audio] COMPLETE: {imported} assets imported & saved, {failed} failed.")
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

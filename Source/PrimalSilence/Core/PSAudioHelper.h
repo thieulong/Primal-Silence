@@ -133,13 +133,17 @@ namespace PSAudioPaths
 		TEXT("/Game/Audio/Player/Player_Running_Water_03.Player_Running_Water_03"),
 	};
 
-	// Player Flare Drop & Surface Tap Audio (/Game/Audio/Player/)
+	// Player Flare Drop, Roll & Surface Tap Audio (/Game/Audio/Player/)
 	inline constexpr const TCHAR* Player_Flare_Drop = TEXT("/Game/Audio/Player/Player_Flare_Drop.Player_Flare_Drop");
+	inline constexpr const TCHAR* Player_Flare_Roll = TEXT("/Game/Audio/Player/Player_Flare_Roll.Player_Flare_Roll");
 	inline constexpr const TCHAR* Player_Flare_Tap_Metal = TEXT("/Game/Audio/Player/Player_Flare_Tap_Metal.Player_Flare_Tap_Metal");
 	inline constexpr const TCHAR* Player_Flare_Tap_Ground = TEXT("/Game/Audio/Player/Player_Flare_Tap_Ground.Player_Flare_Tap_Ground");
 	inline constexpr const TCHAR* Player_Flare_Tap_Object = TEXT("/Game/Audio/Player/Player_Flare_Tap_Object.Player_Flare_Tap_Object");
 
-	// Real User-Recorded Audio: Lab Doors & Glass (/Game/Audio/SFX/Lab/)
+	// Real User-Recorded Audio: Lab Doors, Card Reader & Glass (/Game/Audio/SFX/Lab/)
+	inline constexpr const TCHAR* Lab_Access_Granted = TEXT("/Game/Audio/SFX/Lab/Lab_Access_Granted.Lab_Access_Granted");
+	inline constexpr const TCHAR* Lab_Error = TEXT("/Game/Audio/SFX/Lab/Lab_Error.Lab_Error");
+	inline constexpr const TCHAR* Lab_Heavy_Metal_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Heavy_Metal_Door.Lab_Heavy_Metal_Door");
 	inline constexpr const TCHAR* Lab_Glass_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Glass_Door.Lab_Glass_Door");
 	inline constexpr const TCHAR* Lab_Metal_Door = TEXT("/Game/Audio/SFX/Lab/Lab_Metal_Door.Lab_Metal_Door");
 	inline constexpr const TCHAR* Lab_Shutter_LatchStart = TEXT("/Game/Audio/SFX/Lab/Lab_Shutter_LatchStart.Lab_Shutter_LatchStart");
@@ -343,11 +347,32 @@ public:
 		float VolumeMultiplier = 0.85f,
 		float PitchMultiplier = 1.0f);
 
-	/** SurfaceType: 0 = Metal, 1 = Ground, 2 = Object. Falls back to PlaySurfaceTapClang if asset missing. */
+	/** SurfaceType: 0 = Floor (flare-metal), 1 = Object/Prop (flare-ground), 2 = Wall (flare-object). Falls back to PlaySurfaceTapClang if asset missing. */
 	static void PlayFlareTapSurfaceSound(
 		UObject* WorldContext,
 		const FVector& Location,
 		uint8 SurfaceType,
-		float VolumeMultiplier = 0.90f,
+		float VolumeMultiplier = 1.20f,
+		float PitchMultiplier = 1.0f);
+
+	// -------------------------------------------------------------------------
+	// Lab Card Reader & Heavy Opening Door Audio Helpers (/Game/Audio/SFX/Lab/)
+	// -------------------------------------------------------------------------
+	static void PlayAccessGrantedAudio(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.10f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayAccessErrorAudio(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.05f,
+		float PitchMultiplier = 1.0f);
+
+	static void PlayHeavyMetalDoorAudio(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.20f,
 		float PitchMultiplier = 1.0f);
 };

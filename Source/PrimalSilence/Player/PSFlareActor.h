@@ -31,6 +31,12 @@ public:
 	bool IsLit() const { return bIsLit && RemainingBurnTime > 0.0f; }
 
 	UFUNCTION(BlueprintPure, Category = "Flare")
+	bool IsBurnedOut() const { return RemainingBurnTime <= 0.0f; }
+
+	UFUNCTION(BlueprintPure, Category = "Flare")
+	bool IsSettled() const { return bHasSettled; }
+
+	UFUNCTION(BlueprintPure, Category = "Flare")
 	bool CanBePickedUp() const { return bIsLit ? (RemainingBurnTime > 0.5f) : (RemainingBurnTime > 0.0f); }
 
 	UFUNCTION(BlueprintPure, Category = "Flare")
@@ -53,8 +59,10 @@ protected:
 
 	void SetupFlameAndSmokeVisuals();
 	void SetLitVisualState(bool bLit);
+	void UpdatePhysicsSettlingAndRollAudio(float DeltaTime);
 	void UpdateFlameAndSmokeVFX(float DeltaTime);
 	void StopBurnAudio();
+	void StopRollAudio();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USphereComponent> CollisionSphere;
@@ -102,7 +110,7 @@ protected:
 	float BurnDuration = 60.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flare")
-	float BaseLightIntensity = 5200.0f;
+	float BaseLightIntensity = 3800.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Flare")
 	float FlinchRadius = 300.0f;
@@ -116,7 +124,10 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> BurnLoopAudioComp;
 
-	static constexpr int32 NumSparks = 14;
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> RollLoopAudioComp;
+
+	static constexpr int32 NumSparks = 8;
 	TArray<FVector> SparkPositions;
 	TArray<FVector> SparkVelocities;
 	TArray<float> SparkAges;
@@ -125,6 +136,7 @@ protected:
 
 	static constexpr int32 NumSmokePuffs = 26;
 	TArray<float> SmokePuffPhases;
+	TArray<float> SmokePuffPhaseRates;
 	TArray<FVector2D> SmokePuffDriftDirs;
 	TArray<float> SmokePuffRadialFracs;
 	TArray<float> SmokePuffAngles;
@@ -136,6 +148,11 @@ protected:
 	float FlinchCheckTimer = 0.0f;
 	float FlickerPhase = 0.0f;
 	float LastDropHitTime = -10.0f;
+	float TimeSinceLaunch = 0.0f;
+	float SettleStillTime = 0.0f;
+	float SmokeElapsedTime = 0.0f;
 	bool bIsLit = true;
 	bool bLaunchedExplicitly = false;
+	bool bHasLanded = false;
+	bool bHasSettled = false;
 };

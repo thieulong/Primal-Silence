@@ -50,5 +50,5 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> RestartRunAction;
 
-	int32 BrightnessPresetIndex = 0;
+	int32 BrightnessPresetIndex = 2;
 };

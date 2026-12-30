@@ -106,14 +106,14 @@ APSPlayerCharacter::APSPlayerCharacter()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMeshFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 
+	// Axis-aligned local-space crossed flame jet planes attached strictly along HeldFlareTipAnchor's outward -Y axis
 	HeldFlamePlumePrimary = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlamePlumePrimary"));
 	HeldFlamePlumePrimary->SetupAttachment(HeldFlareTipAnchor);
-	HeldFlamePlumePrimary->SetUsingAbsoluteLocation(true);
-	HeldFlamePlumePrimary->SetUsingAbsoluteRotation(true);
-	HeldFlamePlumePrimary->SetUsingAbsoluteScale(true);
+	HeldFlamePlumePrimary->SetRelativeLocation(FVector(0.0f, -2.3f, 0.0f));
+	HeldFlamePlumePrimary->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
+	HeldFlamePlumePrimary->SetRelativeScale3D(FVector(0.038f, 0.058f, 0.038f));
 	HeldFlamePlumePrimary->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HeldFlamePlumePrimary->SetCastShadow(false);
-	HeldFlamePlumePrimary->SetWorldScale3D(FVector(0.14f, 0.20f, 0.14f));
 	HeldFlamePlumePrimary->SetVisibility(false);
 	if (PlaneMeshFinder.Succeeded())
 	{
@@ -122,12 +122,11 @@ APSPlayerCharacter::APSPlayerCharacter()
 
 	HeldFlamePlumeSecondary = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldFlamePlumeSecondary"));
 	HeldFlamePlumeSecondary->SetupAttachment(HeldFlareTipAnchor);
-	HeldFlamePlumeSecondary->SetUsingAbsoluteLocation(true);
-	HeldFlamePlumeSecondary->SetUsingAbsoluteRotation(true);
-	HeldFlamePlumeSecondary->SetUsingAbsoluteScale(true);
+	HeldFlamePlumeSecondary->SetRelativeLocation(FVector(0.0f, -2.0f, 0.0f));
+	HeldFlamePlumeSecondary->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f));
+	HeldFlamePlumeSecondary->SetRelativeScale3D(FVector(0.032f, 0.048f, 0.032f));
 	HeldFlamePlumeSecondary->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HeldFlamePlumeSecondary->SetCastShadow(false);
-	HeldFlamePlumeSecondary->SetWorldScale3D(FVector(0.11f, 0.16f, 0.11f));
 	HeldFlamePlumeSecondary->SetVisibility(false);
 	if (PlaneMeshFinder.Succeeded())
 	{
@@ -224,10 +223,10 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 			HeldFlamePlumePrimary->SetMaterial(0, FlameMat);
 			if (UMaterialInstanceDynamic* PrimaryMat = HeldFlamePlumePrimary->CreateAndSetMaterialInstanceDynamic(0))
 			{
-				PrimaryMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.10f, 0.02f, 1.0f));
-				PrimaryMat->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
-				PrimaryMat->SetScalarParameterValue(TEXT("Intensity"), 14.0f);
-				PrimaryMat->SetScalarParameterValue(TEXT("FlickerSpeed"), 3.4f);
+				PrimaryMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.16f, 0.02f, 1.0f));
+				PrimaryMat->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.54f, 0.10f, 1.0f));
+				PrimaryMat->SetScalarParameterValue(TEXT("Intensity"), 5.4f);
+				PrimaryMat->SetScalarParameterValue(TEXT("FlickerSpeed"), 3.8f);
 			}
 		}
 		if (HeldFlamePlumeSecondary)
@@ -235,16 +234,17 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 			HeldFlamePlumeSecondary->SetMaterial(0, FlameMat);
 			if (UMaterialInstanceDynamic* SecondaryMat = HeldFlamePlumeSecondary->CreateAndSetMaterialInstanceDynamic(0))
 			{
-				SecondaryMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.0f));
-				SecondaryMat->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.44f, 0.10f, 1.0f));
-				SecondaryMat->SetScalarParameterValue(TEXT("Intensity"), 10.0f);
-				SecondaryMat->SetScalarParameterValue(TEXT("FlickerSpeed"), 4.6f);
+				SecondaryMat->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.13f, 0.015f, 1.0f));
+				SecondaryMat->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.44f, 0.08f, 1.0f));
+				SecondaryMat->SetScalarParameterValue(TEXT("Intensity"), 4.0f);
+				SecondaryMat->SetScalarParameterValue(TEXT("FlickerSpeed"), 5.0f);
 			}
 		}
 	}
 
-	// 14 glowing red/orange arcing spark particles shooting from held flare tip
+	// 5 tiny, delicate red-orange pinprick sparks shooting briefly straight out along held flare stick axis
 	const FVector InitTip = HeldFlareTipAnchor ? HeldFlareTipAnchor->GetComponentLocation() : GetActorLocation();
+	const FVector InitAxis = HeldFlareTipAnchor ? -HeldFlareTipAnchor->GetComponentTransform().GetUnitAxis(EAxis::Y) : FVector::UpVector;
 	HeldSparkMeshes.Reserve(NumHeldSparks);
 	HeldSparkMaterials.Reserve(NumHeldSparks);
 	HeldSparkPositions.Reserve(NumHeldSparks);
@@ -279,22 +279,22 @@ void APSPlayerCharacter::SetupHeldFlareVFX()
 			{
 				const float ColorMix = FMath::FRand();
 				const FLinearColor SparkCol = FMath::Lerp(
-					FLinearColor(1.0f, 0.16f, 0.03f, 1.0f),
-					FLinearColor(1.0f, 0.64f, 0.14f, 1.0f),
+					FLinearColor(1.0f, 0.18f, 0.02f, 1.0f),
+					FLinearColor(1.0f, 0.48f, 0.08f, 1.0f),
 					ColorMix);
 				SMat->SetVectorParameterValue(TEXT("SparkColor"), SparkCol);
-				SMat->SetScalarParameterValue(TEXT("Intensity"), 18.0f);
+				SMat->SetScalarParameterValue(TEXT("Intensity"), 7.0f);
 			}
 		}
 
-		const float Life = FMath::FRandRange(0.24f, 0.54f);
+		const float Life = FMath::FRandRange(0.12f, 0.26f);
 		HeldSparkMeshes.Add(SparkComp);
 		HeldSparkMaterials.Add(SMat);
 		HeldSparkPositions.Add(InitTip);
-		HeldSparkVelocities.Add(FVector(FMath::FRandRange(-55.0f, 55.0f), FMath::FRandRange(-55.0f, 55.0f), FMath::FRandRange(55.0f, 120.0f)));
+		HeldSparkVelocities.Add(InitAxis * FMath::FRandRange(55.0f, 110.0f));
 		HeldSparkAges.Add(FMath::FRandRange(0.0f, Life));
 		HeldSparkLifetimes.Add(Life);
-		HeldSparkSizes.Add(FMath::FRandRange(0.014f, 0.030f));
+		HeldSparkSizes.Add(FMath::FRandRange(0.004f, 0.008f));
 	}
 
 	// Rising camera-facing wispy billboard smoke quads for held lit flare
@@ -783,7 +783,7 @@ void APSPlayerCharacter::UpdateHeldFlareVisibility()
 	}
 	if (HeldFlareTipMaterial)
 	{
-		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), bShowLitVFX ? 14.0f : 0.0f);
+		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), bShowLitVFX ? 6.0f : 0.0f);
 	}
 	for (UStaticMeshComponent* Spark : HeldSparkMeshes)
 	{
@@ -916,7 +916,7 @@ void APSPlayerCharacter::HandleCrouchToggle()
 
 void APSPlayerCharacter::HandleJumpStart()
 {
-	if (bIsCapturedJumpScare || bIsCrouched)
+	if (bIsCapturedJumpScare)
 	{
 		return;
 	}
@@ -934,6 +934,12 @@ void APSPlayerCharacter::HandleJumpStart()
 		}
 	}
 
+	// Allow jumping directly from crouch: auto-stand so the player jumps and lands standing
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+
 	Jump();
 }
 
@@ -949,7 +955,8 @@ void APSPlayerCharacter::Landed(const FHitResult& Hit)
 	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 80.0f;
 	const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
 	const float Pitch = FMath::FRandRange(0.90f, 1.02f);
-	PlaySurfaceAwareFootstep(FeetLoc, true, bIsCrouched, 0.85f, Pitch);
+	// Jump landing plays the current surface footstep at 1.5x louder volume (0.85 * 1.5 = 1.275)
+	PlaySurfaceAwareFootstep(FeetLoc, true, bIsCrouched, 0.85f * 1.5f, Pitch);
 	ReportNoiseEvent(PSNoiseTags::Footstep, 0.72f, 1800.0f);
 }
 
@@ -1240,12 +1247,14 @@ void APSPlayerCharacter::HandleTapSurface()
 		return;
 	}
 
-	// Classify tapped surface:
-	// 1 = Ground (ImpactNormal.Z > 0.65), 0 = Metal/Architectural, 2 = Object/Prop
-	uint8 SurfaceType = 2;
+	// Exact Milestone 18A Surface Mapping:
+	// Floor tap -> SurfaceType 0 -> Player_Flare_Tap_Metal (Sounds/Player/flare-metal.mp3)
+	// Wall tap  -> SurfaceType 2 -> Player_Flare_Tap_Object (Sounds/Player/flare-object.mp3)
+	// Prop/Obj  -> SurfaceType 1 -> Player_Flare_Tap_Ground (Sounds/Player/flare-ground.mp3)
+	uint8 SurfaceType = 1; // Default: Object/Prop -> flare-ground.mp3
 	if (Hit.ImpactNormal.Z > 0.65f)
 	{
-		SurfaceType = 1;
+		SurfaceType = 0; // Floor -> flare-metal.mp3
 	}
 	else
 	{
@@ -1268,32 +1277,34 @@ void APSPlayerCharacter::HandleTapSurface()
 			}
 		}
 
-		static const TCHAR* MetalKeywords[] = {
-			TEXT("Wall"), TEXT("Door"), TEXT("Metal"), TEXT("Pipe"),
-			TEXT("Frame"), TEXT("Truss"), TEXT("Bulkhead"), TEXT("Hall"),
-			TEXT("Bridge"), TEXT("Ceiling"), TEXT("Pillar")
+		static const TCHAR* WallKeywords[] = {
+			TEXT("Wall"), TEXT("Door"), TEXT("Bulkhead"), TEXT("Hall"),
+			TEXT("Bridge"), TEXT("Ceiling"), TEXT("Pillar"), TEXT("Frame"),
+			TEXT("Corridor"), TEXT("Arch"), TEXT("Panel")
 		};
-		for (const TCHAR* Keyword : MetalKeywords)
+		for (const TCHAR* Keyword : WallKeywords)
 		{
 			if (CombinedNames.Contains(Keyword, ESearchCase::IgnoreCase))
 			{
-				SurfaceType = 0;
+				SurfaceType = 2; // Wall -> flare-object.mp3
 				break;
 			}
 		}
 	}
 
-	// Escalate tap-chain count (resets to 0 after 4.5s without tapping)
-	++TapChainCount;
+	// Escalate across 5 distinct levels (stays at Level 5 if tapping continues; resets to 0 after 4.5s without tapping)
+	TapChainCount = FMath::Clamp(TapChainCount + 1, 1, 5);
 	TapChainResetTimer = TapChainResetDuration;
 
-	// Escalating AI hearing spread: 10m -> 15m -> 20m -> 25m -> 30m -> 35m (+5m per tap, capped 3500 cm)
-	const float NoiseRadius = FMath::Min(3500.0f, 1000.0f + static_cast<float>(TapChainCount - 1) * 500.0f);
-	// Escalating loudness: 0.60 -> 0.68 -> 0.76 -> 0.84 -> 0.92 -> 1.00
-	const float Loudness = FMath::Clamp(0.60f + static_cast<float>(TapChainCount - 1) * 0.08f, 0.60f, 1.0f);
+	// 5 distinct hearing radii: 10m -> 15m -> 20m -> 25m -> 30m
+	static const float LevelRadii[5] = { 1000.0f, 1500.0f, 2000.0f, 2500.0f, 3000.0f };
+	static const float LevelLoudness[5] = { 0.64f, 0.73f, 0.82f, 0.91f, 1.00f };
+	static const float LevelVolumes[5] = { 1.20f, 1.38f, 1.56f, 1.74f, 1.92f };
+	const int32 LevelIdx = FMath::Clamp(TapChainCount - 1, 0, 4);
 
-	// Boosted tap audio volume: 1.05 on Tap 1 escalating up to 1.65 with chain
-	const float TapVolume = FMath::Min(1.65f, 1.05f + static_cast<float>(TapChainCount - 1) * 0.12f);
+	const float NoiseRadius = LevelRadii[LevelIdx];
+	const float Loudness = LevelLoudness[LevelIdx];
+	const float TapVolume = LevelVolumes[LevelIdx];
 	const float TapPitch = FMath::FRandRange(0.95f, 1.06f);
 	UPSAudioHelper::PlayFlareTapSurfaceSound(World, Hit.ImpactPoint, SurfaceType, TapVolume, TapPitch);
 
@@ -1579,56 +1590,36 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	const UWorld* World = GetWorld();
 	const bool bIsSciFiFacilityMap = World && World->GetMapName().Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase);
 
-	// Metal crawlspace ducts (#1, #2, #3) always play metallic vent crawling/movement audio (Sector B)
-	if (!bIsSciFiFacilityMap && IsInMetalCrawlspaceZone())
+	// Hallways, tunnels, crawlspaces, and stairs play running_crawling-metal.mp3 for BOTH walk & run (paced by stride speed)
+	if (bIsSciFiFacilityMap || IsInMetalCrawlspaceZone() || IsInWideHallZone())
 	{
-		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, ScaledVolume, Pitch);
+		const float HallVol = bSprintStep ? (ScaledVolume * 1.12f) : ScaledVolume;
+		const float HallPitch = bSprintStep ? (Pitch * 1.06f) : Pitch;
+		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, HallVol, HallPitch);
 		return;
 	}
 
-	if (bSprintStep)
-	{
-		if (bIsSciFiFacilityMap)
-		{
-			UPSAudioHelper::PlayRandomPlayerWalkHall(this, FeetLoc, ScaledVolume * 1.15f, Pitch * 1.10f);
-			return;
-		}
-
-		if (IsInWetFloorZone())
-		{
-			UPSAudioHelper::PlayRandomPlayerRunWater(this, FeetLoc, ScaledVolume, Pitch);
-		}
-		else if (IsInWideHallZone())
-		{
-			UPSAudioHelper::PlayRandomPlayerRunAsphalt(this, FeetLoc, ScaledVolume, Pitch);
-		}
-		else
-		{
-			UPSAudioHelper::PlayRandomPlayerRunConcrete(this, FeetLoc, ScaledVolume, Pitch);
-		}
-		return;
-	}
-
-	// Walking / Crouching exact surface priority mapping
 	if (IsInBrokenGlassZone())
 	{
 		UPSAudioHelper::PlayRandomPlayerWalkGlass(this, FeetLoc, ScaledVolume, Pitch);
 		return;
 	}
 
-	if (!bIsSciFiFacilityMap && IsInWetFloorZone())
+	if (IsInWetFloorZone())
 	{
-		UPSAudioHelper::PlayRandomPlayerWalkWater(this, FeetLoc, ScaledVolume, Pitch);
+		if (bSprintStep)
+		{
+			UPSAudioHelper::PlayRandomPlayerRunWater(this, FeetLoc, ScaledVolume, Pitch);
+		}
+		else
+		{
+			UPSAudioHelper::PlayRandomPlayerWalkWater(this, FeetLoc, ScaledVolume, Pitch);
+		}
 		return;
 	}
 
-	if (IsInWideHallZone())
-	{
-		UPSAudioHelper::PlayRandomPlayerWalkHall(this, FeetLoc, ScaledVolume, Pitch);
-		return;
-	}
-
-	UPSAudioHelper::PlayRandomPlayerWalkConcrete(this, FeetLoc, ScaledVolume, Pitch);
+	// Standard surfaces -> footstep-concrete.mp3
+	UPSAudioHelper::PlayRandomPlayerWalkConcrete(this, FeetLoc, bSprintStep ? (ScaledVolume * 1.12f) : ScaledVolume, Pitch);
 }
 
 void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)
@@ -1736,6 +1727,12 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 		? FirstPersonCamera->GetComponentLocation()
 		: (GetActorLocation() + FVector(0.0f, 0.0f, CurrentCameraEyeZ));
 	const FVector TipWorldLoc = HeldFlareTipAnchor ? HeldFlareTipAnchor->GetComponentLocation() : GetActorLocation();
+	// Outward tip axis of held SM_PS_Flare in world space (strictly along flare stick's local -Y axis)
+	const FVector TipAxis = HeldFlareTipAnchor
+		? -HeldFlareTipAnchor->GetComponentTransform().GetUnitAxis(EAxis::Y)
+		: FVector::UpVector;
+	FVector TipRight, TipUp;
+	TipAxis.FindBestAxisVectors(TipRight, TipUp);
 
 	auto MakeBillboardQuat = [&CamLoc](const FVector& QuadLoc, float SpinRad) -> FQuat
 	{
@@ -1744,49 +1741,37 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 		return FaceQuat * FQuat(FVector::UpVector, SpinRad);
 	};
 
-	auto MakeUprightFlameQuat = [&CamLoc](const FVector& QuadLoc, const FVector& FlameUp, float TiltRad) -> FQuat
-	{
-		FVector ToCam = CamLoc - QuadLoc;
-		ToCam -= FlameUp * FVector::DotProduct(ToCam, FlameUp);
-		if (!ToCam.Normalize())
-		{
-			ToCam = FVector::ForwardVector;
-		}
-		const FQuat BaseQuat = FRotationMatrix::MakeFromZY(ToCam, -FlameUp).ToQuat();
-		return BaseQuat * FQuat(FVector::UpVector, TiltRad);
-	};
-
 	if (HeldFlareLight)
 	{
 		HeldFlareLight->SetIntensity(3800.0f * Sputter * Fade);
 	}
 
-	const FVector FlameUp = FVector::UpVector;
+	// Short, thick, sparky chemical road-flare nozzle flame strictly in HeldFlareTipAnchor LOCAL space along -Y axis
 	if (HeldFlamePlumePrimary)
 	{
-		const float WScale = FMath::Clamp(0.12f + 0.028f * Sputter, 0.09f, 0.18f) * Fade;
-		const float HScale = FMath::Clamp(0.17f + 0.048f * Sputter, 0.12f, 0.26f) * Fade;
-		const float SwayTilt = FMath::Sin(HeldFlareFlickerPhase * 0.72f) * 0.10f;
-		HeldFlamePlumePrimary->SetWorldLocation(TipWorldLoc + FlameUp * (HScale * 42.0f));
-		HeldFlamePlumePrimary->SetWorldScale3D(FVector(WScale, HScale, WScale));
-		HeldFlamePlumePrimary->SetWorldRotation(MakeUprightFlameQuat(TipWorldLoc, FlameUp, SwayTilt));
+		const float WScale = FMath::Clamp(0.056f + 0.011f * Sputter, 0.046f, 0.072f) * Fade;
+		const float HScale = FMath::Clamp(0.036f + 0.009f * Sputter, 0.028f, 0.050f) * Fade;
+		const float AxialTwistDeg = FMath::Sin(HeldFlareFlickerPhase * 0.72f) * 8.0f;
+		HeldFlamePlumePrimary->SetRelativeLocation(FVector(0.0f, -28.0f * HScale, 0.0f));
+		HeldFlamePlumePrimary->SetRelativeScale3D(FVector(WScale, HScale, WScale));
+		HeldFlamePlumePrimary->SetRelativeRotation(FRotator(AxialTwistDeg, 0.0f, 0.0f));
 	}
 	if (HeldFlamePlumeSecondary)
 	{
-		const float WScale = FMath::Clamp(0.095f + 0.022f * Sputter, 0.07f, 0.15f) * Fade;
-		const float HScale = FMath::Clamp(0.135f + 0.038f * Sputter, 0.10f, 0.22f) * Fade;
-		const float SwayTilt = FMath::Cos(HeldFlareFlickerPhase * 0.95f) * 0.16f;
-		HeldFlamePlumeSecondary->SetWorldLocation(TipWorldLoc + FlameUp * (HScale * 38.0f));
-		HeldFlamePlumeSecondary->SetWorldScale3D(FVector(WScale, HScale, WScale));
-		HeldFlamePlumeSecondary->SetWorldRotation(MakeUprightFlameQuat(TipWorldLoc, FlameUp, SwayTilt));
+		const float WScale = FMath::Clamp(0.048f + 0.009f * Sputter, 0.038f, 0.062f) * Fade;
+		const float HScale = FMath::Clamp(0.031f + 0.008f * Sputter, 0.024f, 0.044f) * Fade;
+		const float AxialTwistDeg = 90.0f + FMath::Cos(HeldFlareFlickerPhase * 0.95f) * 10.0f;
+		HeldFlamePlumeSecondary->SetRelativeLocation(FVector(0.0f, -26.0f * HScale, 0.0f));
+		HeldFlamePlumeSecondary->SetRelativeScale3D(FVector(WScale, HScale, WScale));
+		HeldFlamePlumeSecondary->SetRelativeRotation(FRotator(AxialTwistDeg, 0.0f, 0.0f));
 	}
 	if (HeldFlareTipMaterial)
 	{
-		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 14.0f * Sputter * Fade);
+		HeldFlareTipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 6.0f * Sputter * Fade);
 	}
 
-	// Update 14 glowing red/orange arcing spark particles shooting out from held flare tip
-	constexpr float SparkGravity = 310.0f;
+	// Update 5 tiny, delicate red-orange pinprick sparks shooting briefly straight out along held flare stick axis
+	constexpr float SparkGravity = 160.0f;
 	for (int32 i = 0; i < HeldSparkMeshes.Num(); ++i)
 	{
 		UStaticMeshComponent* Spark = HeldSparkMeshes[i];
@@ -1799,12 +1784,13 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 		if (HeldSparkAges[i] >= HeldSparkLifetimes[i])
 		{
 			HeldSparkAges[i] = 0.0f;
-			HeldSparkLifetimes[i] = FMath::FRandRange(0.24f, 0.54f);
-			HeldSparkPositions[i] = TipWorldLoc + FVector(FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(0.0f, 2.0f));
+			HeldSparkLifetimes[i] = FMath::FRandRange(0.12f, 0.26f);
 			const float Az = FMath::FRandRange(0.0f, UE_TWO_PI);
-			const float HorzSpeed = FMath::FRandRange(22.0f, 68.0f);
-			const float UpSpeed = FMath::FRandRange(58.0f, 130.0f);
-			HeldSparkVelocities[i] = FVector(FMath::Cos(Az) * HorzSpeed, FMath::Sin(Az) * HorzSpeed, UpSpeed);
+			const FVector RadialDir = TipRight * FMath::Cos(Az) + TipUp * FMath::Sin(Az);
+			HeldSparkPositions[i] = TipWorldLoc + TipAxis * FMath::FRandRange(0.4f, 1.6f) + RadialDir * FMath::FRandRange(0.0f, 0.6f);
+			const float ForwardSpeed = FMath::FRandRange(55.0f, 110.0f);
+			const float ConeSpread = FMath::FRandRange(5.0f, 18.0f);
+			HeldSparkVelocities[i] = TipAxis * ForwardSpeed + RadialDir * ConeSpread;
 		}
 		else
 		{
@@ -1814,19 +1800,19 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 
 		const float LifeFrac = FMath::Clamp(HeldSparkAges[i] / FMath::Max(0.05f, HeldSparkLifetimes[i]), 0.0f, 1.0f);
 		const float SparkAlpha = (1.0f - LifeFrac) * (1.0f - LifeFrac) * Fade;
-		const float SSize = HeldSparkSizes[i] * FMath::Lerp(1.15f, 0.45f, LifeFrac);
+		const float SSize = HeldSparkSizes[i] * FMath::Lerp(1.05f, 0.45f, LifeFrac);
 
 		Spark->SetWorldLocation(HeldSparkPositions[i]);
-		Spark->SetWorldRotation(MakeBillboardQuat(HeldSparkPositions[i], LifeFrac * 2.5f + static_cast<float>(i)));
-		Spark->SetWorldScale3D(FVector(SSize, SSize * 1.65f, SSize));
+		Spark->SetWorldRotation(MakeBillboardQuat(HeldSparkPositions[i], LifeFrac * 1.8f + static_cast<float>(i)));
+		Spark->SetWorldScale3D(FVector(SSize, SSize * 1.25f, SSize));
 
 		if (UMaterialInstanceDynamic* SMat = HeldSparkMaterials[i])
 		{
-			SMat->SetScalarParameterValue(TEXT("Intensity"), 20.0f * SparkAlpha);
+			SMat->SetScalarParameterValue(TEXT("Intensity"), 7.0f * SparkAlpha);
 		}
 	}
 
-	// Thicker rising camera-facing wispy billboard smoke puffs from held flare tip
+	// Rich red-orange billowing camera-facing wispy billboard smoke puffs from held flare tip
 	const float Elapsed = FMath::Clamp(HeldFlareBurnDuration - HeldFlareRemainingTime, 0.0f, HeldFlareBurnDuration);
 	const float ThinAlpha = FMath::Clamp((Elapsed - 10.0f) / 50.0f, 0.0f, 1.0f);
 	const float BaseOpacity = FMath::Lerp(0.50f, 0.06f, FMath::Pow(ThinAlpha, 0.85f));
@@ -1844,10 +1830,13 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 		const FVector2D Drift = HeldSmokePuffDriftDirs[i];
 		const float RiseZ = T * FMath::Lerp(68.0f, 108.0f, ThinAlpha);
 		const float Swirl = FMath::Sin(T * 4.8f + static_cast<float>(i) * 1.9f) * (6.5f + 7.0f * ThinAlpha) * T;
-		const FVector PuffLoc = TipWorldLoc + FVector(
-			Drift.X * (18.0f * T) + Swirl,
-			Drift.Y * (18.0f * T) - Swirl * 0.55f,
-			4.0f + RiseZ);
+		const float JetPush = 6.0f + 12.0f * FMath::Min(T * 2.8f, 1.0f);
+		const FVector PuffLoc = TipWorldLoc
+			+ TipAxis * JetPush
+			+ FVector(
+				Drift.X * (18.0f * T) + Swirl,
+				Drift.Y * (18.0f * T) - Swirl * 0.55f,
+				2.0f + RiseZ);
 		Puff->SetWorldLocation(PuffLoc);
 
 		if (HeldSmokePuffAngles.IsValidIndex(i) && HeldSmokePuffSpinRates.IsValidIndex(i))
@@ -1865,9 +1854,10 @@ void APSPlayerCharacter::UpdateHeldFlareVFX(float DeltaTime)
 			const float EnvAlpha = (T < 0.20f) ? (T / 0.20f) : FMath::Pow(1.0f - (T - 0.20f) / 0.80f, 1.30f);
 			PuffMat->SetScalarParameterValue(TEXT("SmokeOpacity"), BaseOpacity * EnvAlpha * Fade);
 
+			// Rich red-orange / crimson-smoke right out of flame tip -> smoky reddish-grey haze
 			const FLinearColor SmokeTint = FLinearColor::LerpUsingHSV(
-				FLinearColor(0.90f, 0.16f, 0.08f, 1.0f),
-				FLinearColor(0.20f, 0.07f, 0.08f, 1.0f),
+				FLinearColor(0.95f, 0.24f, 0.06f, 1.0f),
+				FLinearColor(0.24f, 0.12f, 0.11f, 1.0f),
 				FMath::Clamp(T * 1.15f, 0.0f, 1.0f));
 			PuffMat->SetVectorParameterValue(TEXT("SmokeColor"), SmokeTint);
 		}
@@ -2220,7 +2210,8 @@ void APSPlayerCharacter::UpdateHeartbeatAudio(float DeltaTime)
 		{
 			HeartbeatAudioComp->Play();
 		}
-		HeartbeatAudioComp->SetVolumeMultiplier(FMath::Lerp(0.05f, 0.85f, CurrentHeartbeatIntensity));
+		// Boosted +40% louder for both raptor-proximity and sprint-exhaustion heartbeat
+		HeartbeatAudioComp->SetVolumeMultiplier(FMath::Lerp(0.07f, 1.19f, CurrentHeartbeatIntensity));
 		HeartbeatAudioComp->SetPitchMultiplier(FMath::Lerp(0.92f, 1.38f, CurrentHeartbeatIntensity));
 	}
 	else if (HeartbeatAudioComp->IsPlaying())

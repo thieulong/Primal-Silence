@@ -266,7 +266,7 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> HeldSparkMaterials;
 
-	static constexpr int32 NumHeldSparks = 14;
+	static constexpr int32 NumHeldSparks = 5;
 	TArray<FVector> HeldSparkPositions;
 	TArray<FVector> HeldSparkVelocities;
 	TArray<float> HeldSparkAges;
@@ -352,7 +352,7 @@ protected:
 	float CrouchedCameraHeight = 32.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float MaxStamina = 150.0f;
+	float MaxStamina = 180.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float StaminaDrainRate = 16.0f;

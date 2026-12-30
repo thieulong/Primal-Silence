@@ -40,6 +40,9 @@ void APSPlayerController::BeginPlay()
 			}
 		}
 	}
+
+	// Apply default Lighting Preset 2 (Deep Horror) on match start
+	ApplyBrightnessPreset(false);
 }
 
 void APSPlayerController::BuildControllerInputMappings()

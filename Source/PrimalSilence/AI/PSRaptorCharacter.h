@@ -148,35 +148,35 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewRoarRecoveryPose();
 
-	/** Capture distance threshold during Chase/SneakAttack (scaled cleanly for 2.38f Indoraptor snout reach). */
+	/** Capture distance threshold during Chase/SneakAttack (scaled cleanly for 2.62f Indoraptor snout reach). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
-	float CaptureRadius = 235.f;
+	float CaptureRadius = 258.f;
 
 	/** Default to 4-legged posture (~75-80%) when not chasing. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Raptor|Movement")
 	bool bPreferQuadruped = true;
 
-	/** Movement speeds (cm/s) per state. */
+	/** Movement speeds (cm/s) per state (+10% Milestone 18A). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float PatrolSpeed = 165.f;
+	float PatrolSpeed = 182.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float InvestigateSpeed = 420.f;
+	float InvestigateSpeed = 462.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SuspiciousStepSpeed = 160.f;
+	float SuspiciousStepSpeed = 176.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float StalkAmbushSpeed = 380.f;
+	float StalkAmbushSpeed = 418.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SneakAttackSpeed = 260.f;
+	float SneakAttackSpeed = 286.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float ChaseSpeed = 620.f;
+	float ChaseSpeed = 480.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SearchSpeed = 240.f;
+	float SearchSpeed = 264.f;
 
 	/** Flare flinch duration and cooldown (seconds). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
@@ -211,13 +211,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float GlassSlamShakeRadius = 1400.f;
 
-	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (2.38 -> 30% reduced from 3.40 for grounded corridor scale). */
+	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (2.62 -> +10% Milestone 18A). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 2.38f;
+	float IndoraptorMeshScale = 2.62f;
 
-	/** Non-uniform actor-space scale for a muscular silhouette (X=length 2.40, Y=lateral bulk 2.70, Z=height 2.38). */
+	/** Non-uniform actor-space scale for a muscular silhouette (+10%: X=length 2.64, Y=lateral bulk 2.97, Z=height 2.62). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	FVector IndoraptorMeshScale3D = FVector(2.40f, 2.70f, 2.38f);
+	FVector IndoraptorMeshScale3D = FVector(2.64f, 2.97f, 2.62f);
 
 protected:
 	struct FPSRaptorBonePoseParams

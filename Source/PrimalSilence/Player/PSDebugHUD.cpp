@@ -249,15 +249,29 @@ void APSDebugHUD::DrawMatchStateBanner(EPSMatchState MatchState)
 {
 	const float ScreenW = Canvas->ClipX;
 	const float ScreenH = Canvas->ClipY;
+	const bool bCaptured = (MatchState == EPSMatchState::Captured);
 
-	// Clean full-screen dim overlay
-	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f), 0.0f, 0.0f, ScreenW, ScreenH);
+	if (bCaptured)
+	{
+		const UWorld* World = GetWorld();
+		const float ElapsedSinceCapture = World ? (World->GetTimeSeconds() - CaptureFlashStartTime) : 1.0f;
+		// Let the face-to-face jumpscare lunge & bite play for 0.55s, then cut INSTANTLY to solid opaque black
+		// so the player never sees inside the Indoraptor's mesh!
+		if (CaptureFlashStartTime >= 0.0f && ElapsedSinceCapture < 0.55f)
+		{
+			return;
+		}
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f), 0.0f, 0.0f, ScreenW, ScreenH);
+	}
+	else
+	{
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f), 0.0f, 0.0f, ScreenW, ScreenH);
+	}
 
 	UFont* LargeFont = GEngine ? GEngine->GetLargeFont() : nullptr;
 	UFont* MediumFont = GEngine ? GEngine->GetMediumFont() : nullptr;
 
-	const bool bCaptured = (MatchState == EPSMatchState::Captured);
-	const FString Title = bCaptured ? TEXT("CAPTURED") : TEXT("EXTRACTED - SECTOR B CLEARED");
+	const FString Title = bCaptured ? TEXT("CAPTURED") : TEXT("Research Facility Escaped");
 	const FLinearColor TitleColor = bCaptured
 		? FLinearColor(0.95f, 0.15f, 0.12f, 1.0f)
 		: FLinearColor(0.18f, 0.92f, 0.42f, 1.0f);
@@ -285,24 +299,19 @@ void APSDebugHUD::DrawCaptureFlash()
 	}
 
 	const float Elapsed = World->GetTimeSeconds() - CaptureFlashStartTime;
-	if (Elapsed < 0.0f || Elapsed >= CaptureFlashDuration)
+	if (Elapsed < 0.0f || Elapsed >= 0.55f)
 	{
+		// At >= 0.55s the instant opaque black death screen in DrawMatchStateBanner owns the viewport
 		return;
 	}
 
-	const float ScreenW = Canvas->ClipX;
-	const float ScreenH = Canvas->ClipY;
-
-	if (Elapsed < 0.18f)
+	// Brief visceral red impact flash right as the bite snaps shut (0.42s - 0.55s)
+	if (Elapsed >= 0.42f)
 	{
-		const float Alpha = FMath::Lerp(0.88f, 0.55f, Elapsed / 0.18f);
-		DrawRect(FLinearColor(0.85f, 0.03f, 0.02f, Alpha), 0.0f, 0.0f, ScreenW, ScreenH);
-	}
-	else
-	{
-		const float FadeT = (Elapsed - 0.18f) / FMath::Max(0.01f, CaptureFlashDuration - 0.18f);
-		const float Alpha = FMath::Lerp(0.75f, 0.0f, FadeT);
-		DrawRect(FLinearColor(0.08f, 0.0f, 0.0f, Alpha), 0.0f, 0.0f, ScreenW, ScreenH);
+		const float ScreenW = Canvas->ClipX;
+		const float ScreenH = Canvas->ClipY;
+		const float Alpha = FMath::Lerp(0.0f, 0.85f, (Elapsed - 0.42f) / 0.13f);
+		DrawRect(FLinearColor(0.75f, 0.02f, 0.01f, Alpha), 0.0f, 0.0f, ScreenW, ScreenH);
 	}
 }
 
@@ -426,9 +435,11 @@ void APSDebugHUD::DrawDebugOverlay()
 		bFoundRaptor = true;
 		const APSRaptorAIController* RaptorAI = Cast<APSRaptorAIController>(Raptor->GetController());
 		const bool bSeesPlayer = RaptorAI && RaptorAI->HasVisualOnPlayer();
+		const FString SubStatus = RaptorAI ? RaptorAI->GetAIDebugSubStatus() : FString();
 		const float DistMeters = PlayerChar ? (FVector::Dist(PlayerChar->GetActorLocation(), Raptor->GetActorLocation()) / 100.0f) : 0.0f;
-		Lines.Add(FString::Printf(TEXT("Raptor %s | SeesPlayer: %s | Dist: %.1fm | GhostMode: %s%s"),
+		Lines.Add(FString::Printf(TEXT("Raptor %s%s | SeesPlayer: %s | Dist: %.1fm | GhostMode: %s%s"),
 			*RaptorStateToString(Raptor->GetCurrentState()),
+			SubStatus.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" [%s]"), *SubStatus),
 			bSeesPlayer ? TEXT("YES") : TEXT("NO"),
 			DistMeters,
 			bGhostActive ? TEXT("ON") : TEXT("OFF"),

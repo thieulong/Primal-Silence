@@ -263,8 +263,8 @@ void APSEscapeDoor::OnInteract(AActor* Interactor)
 		return;
 	}
 
-	// Locked without access card: buzz SFX, red flash, notify GameMode to spawn distant access card
-	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Breaker_ClunkHum, GetActorLocation(), 0.78f, 0.62f);
+	// Locked without access card: error buzz SFX, red flash, notify GameMode to spawn distant access card
+	UPSAudioHelper::PlayAccessErrorAudio(this, GetActorLocation(), 1.05f, 1.0f);
 	LockedFlashTimer = 0.65f;
 	UpdateStatusVisuals(true);
 	SetActorTickEnabled(true);
@@ -297,7 +297,8 @@ void APSEscapeDoor::UnlockDoor(AActor* Escaper)
 		RightDoorPanelMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 
-	UPSAudioHelper::PlaySpatialSound(this, PSAudioPaths::SFX_Extraction_Open, GetActorLocation(), 1.15f, 1.0f);
+	UPSAudioHelper::PlayAccessGrantedAudio(this, GetActorLocation(), 1.10f, 1.0f);
+	UPSAudioHelper::PlayHeavyMetalDoorAudio(this, GetActorLocation(), 1.20f, 1.0f);
 
 	if (APSGameMode* GM = Cast<APSGameMode>(UGameplayStatics::GetGameMode(this)))
 	{

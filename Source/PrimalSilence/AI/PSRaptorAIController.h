@@ -44,6 +44,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
 	bool IsInspectingFlare() const { return bIsInspectingFlare; }
 
+	/** Returns a concise live AI sub-status / timer string for the Tab debug overlay. */
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	FString GetAIDebugSubStatus() const;
+
 	/** Pauses/resumes the Sector B AI loop so L_DinoGym_Showcase can drive the Indoraptor directly. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|AI")
 	void SetShowcasePaused(bool bPaused);
@@ -161,6 +165,7 @@ protected:
 	bool bPatrolStandingUpScan = false;
 	int32 ForcedPatrolWaypointIndex = INDEX_NONE;
 	float ForcedPatrolOverrideSpeed = -1.f;
+	bool bLeavingToDistantZone = false;
 	float PatrolAmbientRoarTimer = 42.f;
 	float DoorTraversalCheckTimer = 0.f;
 
@@ -313,7 +318,7 @@ protected:
 	float SneakAttackMaxRange = 2400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SneakAttackSpeed = 260.f;
+	float SneakAttackSpeed = 286.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float AmbushLockOnDuration = 2.0f;
@@ -388,7 +393,7 @@ protected:
 	float FlareInspectMaxDuration = 10.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float NearbyHidingAmbushRange = 500.f;
+	float NearbyHidingAmbushRange = 750.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float StillnessMaxMoveSpeed = 25.f;
@@ -418,10 +423,10 @@ protected:
 	float PatrolPauseChance = 0.35f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolMinSpeed = 150.f;
+	float PatrolMinSpeed = 165.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolMaxSpeed = 460.f;
+	float PatrolMaxSpeed = 506.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolCrouchStalkChance = 0.25f;

@@ -24,12 +24,14 @@ APSFlareActor::APSFlareActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
+	// Compact 2.0 cm radius sphere with CCD so flare lies 100% flat on the floor and rolls smoothly without 45-deg propping
 	CollisionSphere = CreateDefaultSubobject<USphereComponent>(TEXT("CollisionSphere"));
-	CollisionSphere->InitSphereRadius(9.0f);
+	CollisionSphere->InitSphereRadius(2.0f);
 	CollisionSphere->SetSimulatePhysics(true);
 	CollisionSphere->SetEnableGravity(true);
-	CollisionSphere->SetLinearDamping(0.6f);
-	CollisionSphere->SetAngularDamping(1.2f);
+	CollisionSphere->SetLinearDamping(0.45f);
+	CollisionSphere->SetAngularDamping(2.8f);
+	CollisionSphere->BodyInstance.bUseCCD = true;
 	CollisionSphere->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	CollisionSphere->SetCollisionObjectType(ECC_PhysicsBody);
 	CollisionSphere->SetCollisionResponseToAllChannels(ECR_Block);
@@ -67,14 +69,14 @@ APSFlareActor::APSFlareActor()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMeshFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 
+	// Short, thick, sparky chemical road-flare nozzle planes attached strictly along FlareTipAnchor's outward -Y axis
 	FlamePlumePrimary = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlamePlumePrimary"));
 	FlamePlumePrimary->SetupAttachment(FlareTipAnchor);
-	FlamePlumePrimary->SetUsingAbsoluteLocation(true);
-	FlamePlumePrimary->SetUsingAbsoluteRotation(true);
-	FlamePlumePrimary->SetUsingAbsoluteScale(true);
+	FlamePlumePrimary->SetRelativeLocation(FVector(0.0f, -1.4f, 0.0f));
+	FlamePlumePrimary->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
+	FlamePlumePrimary->SetRelativeScale3D(FVector(0.074f, 0.048f, 0.074f));
 	FlamePlumePrimary->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FlamePlumePrimary->SetCastShadow(false);
-	FlamePlumePrimary->SetWorldScale3D(FVector(0.18f, 0.26f, 0.18f));
 	if (PlaneMeshFinder.Succeeded())
 	{
 		FlamePlumePrimary->SetStaticMesh(PlaneMeshFinder.Object);
@@ -82,12 +84,11 @@ APSFlareActor::APSFlareActor()
 
 	FlamePlumeSecondary = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlamePlumeSecondary"));
 	FlamePlumeSecondary->SetupAttachment(FlareTipAnchor);
-	FlamePlumeSecondary->SetUsingAbsoluteLocation(true);
-	FlamePlumeSecondary->SetUsingAbsoluteRotation(true);
-	FlamePlumeSecondary->SetUsingAbsoluteScale(true);
+	FlamePlumeSecondary->SetRelativeLocation(FVector(0.0f, -1.2f, 0.0f));
+	FlamePlumeSecondary->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f));
+	FlamePlumeSecondary->SetRelativeScale3D(FVector(0.064f, 0.042f, 0.064f));
 	FlamePlumeSecondary->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FlamePlumeSecondary->SetCastShadow(false);
-	FlamePlumeSecondary->SetWorldScale3D(FVector(0.14f, 0.20f, 0.14f));
 	if (PlaneMeshFinder.Succeeded())
 	{
 		FlamePlumeSecondary->SetStaticMesh(PlaneMeshFinder.Object);
@@ -122,6 +123,9 @@ void APSFlareActor::BeginPlay()
 	{
 		RemainingBurnTime = BurnDuration;
 		bIsLit = true;
+		bHasLanded = true;
+		bHasSettled = true;
+		SmokeElapsedTime = 0.0f;
 		NoiseTimer = 0.25f;
 		FlinchCheckTimer = 0.0f;
 		SetLitVisualState(true);
@@ -133,6 +137,7 @@ void APSFlareActor::BeginPlay()
 void APSFlareActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopBurnAudio();
+	StopRollAudio();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -156,10 +161,10 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 			FlamePrimaryMaterial = FlamePlumePrimary->CreateAndSetMaterialInstanceDynamic(0);
 			if (FlamePrimaryMaterial)
 			{
-				FlamePrimaryMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.10f, 0.02f, 1.0f));
-				FlamePrimaryMaterial->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
-				FlamePrimaryMaterial->SetScalarParameterValue(TEXT("Intensity"), 15.0f);
-				FlamePrimaryMaterial->SetScalarParameterValue(TEXT("FlickerSpeed"), 3.4f);
+				FlamePrimaryMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.16f, 0.02f, 1.0f));
+				FlamePrimaryMaterial->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.54f, 0.10f, 1.0f));
+				FlamePrimaryMaterial->SetScalarParameterValue(TEXT("Intensity"), 6.0f);
+				FlamePrimaryMaterial->SetScalarParameterValue(TEXT("FlickerSpeed"), 3.8f);
 			}
 		}
 		if (FlamePlumeSecondary)
@@ -168,16 +173,17 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 			FlameSecondaryMaterial = FlamePlumeSecondary->CreateAndSetMaterialInstanceDynamic(0);
 			if (FlameSecondaryMaterial)
 			{
-				FlameSecondaryMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.0f));
-				FlameSecondaryMaterial->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.44f, 0.10f, 1.0f));
-				FlameSecondaryMaterial->SetScalarParameterValue(TEXT("Intensity"), 10.5f);
-				FlameSecondaryMaterial->SetScalarParameterValue(TEXT("FlickerSpeed"), 4.6f);
+				FlameSecondaryMaterial->SetVectorParameterValue(TEXT("FlameColor"), FLinearColor(1.0f, 0.13f, 0.015f, 1.0f));
+				FlameSecondaryMaterial->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.44f, 0.08f, 1.0f));
+				FlameSecondaryMaterial->SetScalarParameterValue(TEXT("Intensity"), 4.5f);
+				FlameSecondaryMaterial->SetScalarParameterValue(TEXT("FlickerSpeed"), 5.0f);
 			}
 		}
 	}
 
-	// 14 glowing red/orange arcing spark particles shooting from flare tip
+	// 5 tiny, delicate red-orange pinprick sparks shooting briefly straight out along flare stick axis
 	const FVector InitTip = FlareTipAnchor ? FlareTipAnchor->GetComponentLocation() : GetActorLocation();
+	const FVector InitAxis = FlareTipAnchor ? -FlareTipAnchor->GetComponentTransform().GetUnitAxis(EAxis::Y) : FVector::UpVector;
 	SparkMeshes.Reserve(NumSparks);
 	SparkMaterials.Reserve(NumSparks);
 	SparkPositions.Reserve(NumSparks);
@@ -211,33 +217,38 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 			{
 				const float ColorMix = FMath::FRand();
 				const FLinearColor SparkCol = FMath::Lerp(
-					FLinearColor(1.0f, 0.16f, 0.03f, 1.0f),
-					FLinearColor(1.0f, 0.64f, 0.14f, 1.0f),
+					FLinearColor(1.0f, 0.18f, 0.02f, 1.0f),
+					FLinearColor(1.0f, 0.48f, 0.08f, 1.0f),
 					ColorMix);
 				SMat->SetVectorParameterValue(TEXT("SparkColor"), SparkCol);
-				SMat->SetScalarParameterValue(TEXT("Intensity"), 18.0f);
+				SMat->SetScalarParameterValue(TEXT("Intensity"), 7.5f);
 			}
 		}
 
-		const float Life = FMath::FRandRange(0.28f, 0.62f);
+		const float Life = FMath::FRandRange(0.14f, 0.30f);
 		SparkMeshes.Add(SparkComp);
 		SparkMaterials.Add(SMat);
 		SparkPositions.Add(InitTip);
-		SparkVelocities.Add(FVector(FMath::FRandRange(-75.0f, 75.0f), FMath::FRandRange(-75.0f, 75.0f), FMath::FRandRange(80.0f, 165.0f)));
+		SparkVelocities.Add(InitAxis * FMath::FRandRange(65.0f, 130.0f));
 		SparkAges.Add(FMath::FRandRange(0.0f, Life));
 		SparkLifetimes.Add(Life);
-		SparkSizes.Add(FMath::FRandRange(0.018f, 0.038f));
+		SparkSizes.Add(FMath::FRandRange(0.005f, 0.010f));
 	}
 
-	// Dense expanding wispy smoke zone: 500 cm (0-10s) then +100 cm/s (10-60s) while thinning toward 0.04
+	// Dense expanding wispy smoke zone: starts ONLY after flare settles on the floor.
+	// Height starts tall (300 cm) and lowers by 40 cm every 10s; radius starts 200 cm and expands +50 cm every 10s.
 	SmokePuffMeshes.Reserve(NumSmokePuffs);
 	SmokePuffMaterials.Reserve(NumSmokePuffs);
 	SmokePuffPhases.Reserve(NumSmokePuffs);
+	SmokePuffPhaseRates.Reserve(NumSmokePuffs);
 	SmokePuffDriftDirs.Reserve(NumSmokePuffs);
 	SmokePuffRadialFracs.Reserve(NumSmokePuffs);
 	SmokePuffAngles.Reserve(NumSmokePuffs);
 	SmokePuffSpinRates.Reserve(NumSmokePuffs);
 	SmokePuffSizeScales.Reserve(NumSmokePuffs);
+
+	// Staggered prime-ratio speed multipliers so puffs flow organically and never repeat in synchronized chunks
+	static const float PrimeRates[8] = { 0.73f, 0.89f, 1.03f, 1.17f, 0.81f, 1.29f, 0.95f, 1.11f };
 
 	for (int32 i = 0; i < NumSmokePuffs; ++i)
 	{
@@ -249,6 +260,7 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 		PuffComp->SetUsingAbsoluteScale(true);
 		PuffComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		PuffComp->SetCastShadow(false);
+		PuffComp->SetVisibility(false);
 		if (PlaneMesh)
 		{
 			PuffComp->SetStaticMesh(PlaneMesh);
@@ -264,25 +276,30 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 
 		SmokePuffMeshes.Add(PuffComp);
 		SmokePuffMaterials.Add(PuffMat);
-		SmokePuffPhases.Add(static_cast<float>(i) / static_cast<float>(NumSmokePuffs));
-		const float Angle = static_cast<float>(i) * 2.399963f + FMath::FRandRange(-0.22f, 0.22f);
+		SmokePuffPhases.Add(FMath::FRandRange(0.0f, 1.0f));
+		SmokePuffPhaseRates.Add(PrimeRates[i % 8] * FMath::FRandRange(0.94f, 1.06f));
+		const float Angle = static_cast<float>(i) * 2.399963f + FMath::FRandRange(-0.26f, 0.26f);
 		SmokePuffDriftDirs.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)));
-		// Rich layered radial distribution: dense inner plume + broad atmospheric outer cloud
-		const float RadialFrac = (i < 8)
-			? FMath::Lerp(0.08f, 0.36f, static_cast<float>(i) / 7.0f)
-			: FMath::Lerp(0.40f, 1.0f, static_cast<float>(i - 8) / static_cast<float>(FMath::Max(1, NumSmokePuffs - 9)));
+		// Rich layered radial distribution: dense rising core + broad billowing outer fog
+		const float RadialFrac = (i < 10)
+			? FMath::Lerp(0.06f, 0.34f, static_cast<float>(i) / 9.0f)
+			: FMath::Lerp(0.38f, 1.0f, static_cast<float>(i - 10) / static_cast<float>(FMath::Max(1, NumSmokePuffs - 11)));
 		SmokePuffRadialFracs.Add(RadialFrac);
 		SmokePuffAngles.Add(FMath::FRandRange(0.0f, UE_TWO_PI));
 		const float SpinDir = (i % 2 == 0) ? 1.0f : -1.0f;
-		SmokePuffSpinRates.Add(SpinDir * FMath::FRandRange(0.22f, 0.65f));
-		SmokePuffSizeScales.Add(FMath::FRandRange(0.85f, 1.32f));
+		SmokePuffSpinRates.Add(SpinDir * FMath::FRandRange(0.20f, 0.62f));
+		SmokePuffSizeScales.Add(FMath::FRandRange(0.88f, 1.38f));
 	}
 }
 
 float APSFlareActor::GetCurrentSmokeRadiusCm() const
 {
-	const float Elapsed = FMath::Clamp(BurnDuration - RemainingBurnTime, 0.0f, BurnDuration);
-	return 500.0f + FMath::Max(0.0f, Elapsed - 10.0f) * 100.0f;
+	if (!bHasSettled)
+	{
+		return 0.0f;
+	}
+	// Initial radius 200 cm (2.0 m), expanding +50 cm (+0.5 m) every 10 seconds -> up to 500 cm
+	return 200.0f + (SmokeElapsedTime / 10.0f) * 50.0f;
 }
 
 void APSFlareActor::OnFlareHit(
@@ -298,34 +315,39 @@ void APSFlareActor::OnFlareHit(
 		return;
 	}
 
+	bHasLanded = true;
+
 	const float ImpulseMag = NormalImpulse.Size();
-	if (ImpulseMag < 18.0f)
+	if (ImpulseMag < 10.0f)
 	{
 		return;
 	}
 
 	const float Now = World->GetTimeSeconds();
-	if ((Now - LastDropHitTime) < 0.35f)
+	if ((Now - LastDropHitTime) < 0.28f)
 	{
 		return;
 	}
 	LastDropHitTime = Now;
 
 	const FVector ImpactLoc = Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() : FVector(Hit.ImpactPoint);
-	const float Volume = FMath::Clamp(0.70f + (ImpulseMag / 3000.0f) * 0.25f, 0.70f, 0.95f);
+	const float Volume = FMath::Clamp(0.82f + (ImpulseMag / 2400.0f) * 0.26f, 0.82f, 1.08f);
 	const float Pitch = FMath::FRandRange(0.94f, 1.06f);
 
 	UPSAudioHelper::PlayFlareDropSound(World, ImpactLoc, Volume, Pitch);
 
-	// Both lit and unlit thrown flares attract the Indoraptor on ground/wall impact
-	UAISense_Hearing::ReportNoiseEvent(
-		World,
-		ImpactLoc,
-		0.85f,
-		GetInstigator(),
-		1800.0f,
-		PSNoiseTags::FlareDrop
-	);
+	// Only actively LIT thrown flares attract the Indoraptor (unlit / burned-out flares are ignored by AI)
+	if (IsLit())
+	{
+		UAISense_Hearing::ReportNoiseEvent(
+			World,
+			ImpactLoc,
+			0.85f,
+			GetInstigator(),
+			1800.0f,
+			PSNoiseTags::FlareDrop
+		);
+	}
 }
 
 void APSFlareActor::SetLitVisualState(bool bLit)
@@ -344,7 +366,7 @@ void APSFlareActor::SetLitVisualState(bool bLit)
 	}
 	if (TipMaterial)
 	{
-		TipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), bLit ? 14.0f : 0.0f);
+		TipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), bLit ? 6.0f : 0.0f);
 	}
 	for (UStaticMeshComponent* Spark : SparkMeshes)
 	{
@@ -353,11 +375,12 @@ void APSFlareActor::SetLitVisualState(bool bLit)
 			Spark->SetVisibility(bLit);
 		}
 	}
+	const bool bShowSmoke = bLit && bHasSettled;
 	for (UStaticMeshComponent* Puff : SmokePuffMeshes)
 	{
 		if (Puff)
 		{
-			Puff->SetVisibility(bLit);
+			Puff->SetVisibility(bShowSmoke);
 		}
 	}
 }
@@ -372,6 +395,107 @@ void APSFlareActor::StopBurnAudio()
 	}
 }
 
+void APSFlareActor::StopRollAudio()
+{
+	if (RollLoopAudioComp)
+	{
+		RollLoopAudioComp->Stop();
+		RollLoopAudioComp->DestroyComponent();
+		RollLoopAudioComp = nullptr;
+	}
+}
+
+void APSFlareActor::UpdatePhysicsSettlingAndRollAudio(float DeltaTime)
+{
+	if (!CollisionSphere)
+	{
+		return;
+	}
+
+	TimeSinceLaunch += DeltaTime;
+
+	if (bHasSettled)
+	{
+		StopRollAudio();
+		return;
+	}
+
+	const FVector Vel = CollisionSphere->GetPhysicsLinearVelocity();
+	const float Speed2D = Vel.Size2D();
+	const float TotalSpeed = Vel.Size();
+
+	// Smoothly self-right pitch and roll to 0 deg once landed so the flare rolls naturally and never props up at 45 deg
+	if (bHasLanded)
+	{
+		const FRotator CurrentRot = GetActorRotation();
+		const FRotator FlatTarget(0.0f, CurrentRot.Yaw, 0.0f);
+		const FRotator SmoothedRot = FMath::RInterpTo(CurrentRot, FlatTarget, DeltaTime, 14.0f);
+		CollisionSphere->SetWorldRotation(SmoothedRot, false, nullptr, ETeleportType::None);
+
+		// Damp any wild tumbling angular velocity while preserving natural horizontal slide/roll
+		const FVector AngVel = CollisionSphere->GetPhysicsAngularVelocityInDegrees();
+		CollisionSphere->SetPhysicsAngularVelocityInDegrees(FVector(AngVel.X * 0.65f, AngVel.Y * 0.65f, AngVel.Z * 0.90f));
+
+		// Play rolling loop while sliding/rolling across the floor
+		if (Speed2D > 18.0f && FMath::Abs(Vel.Z) < 65.0f)
+		{
+			if (!RollLoopAudioComp)
+			{
+				RollLoopAudioComp = UPSAudioHelper::SpawnAttachedLoop(
+					CollisionSphere,
+					PSAudioPaths::Player_Flare_Roll,
+					true,
+					0.80f);
+			}
+			if (RollLoopAudioComp)
+			{
+				const float RollVol = FMath::Clamp(Speed2D / 220.0f, 0.18f, 0.95f);
+				RollLoopAudioComp->SetVolumeMultiplier(RollVol);
+				RollLoopAudioComp->SetPitchMultiplier(FMath::Clamp(0.88f + (Speed2D / 520.0f) * 0.25f, 0.88f, 1.15f));
+			}
+		}
+		else
+		{
+			StopRollAudio();
+		}
+
+		// Detect rest/settling (works identically for BOTH lit and unlit flares)
+		if (TotalSpeed < 18.0f)
+		{
+			SettleStillTime += DeltaTime;
+		}
+		else
+		{
+			SettleStillTime = 0.0f;
+		}
+
+		if (SettleStillTime >= 0.25f || TimeSinceLaunch >= 3.5f)
+		{
+			bHasSettled = true;
+			SmokeElapsedTime = 0.0f;
+			StopRollAudio();
+
+			// Lock flat horizontally on the floor with zero residual velocity
+			CollisionSphere->SetPhysicsLinearVelocity(FVector::ZeroVector);
+			CollisionSphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+			CollisionSphere->SetWorldRotation(FRotator(0.0f, CurrentRot.Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+			CollisionSphere->PutRigidBodyToSleep();
+
+			// Begin emitting smoke now that the lit flare has settled on the floor
+			if (bIsLit)
+			{
+				for (UStaticMeshComponent* Puff : SmokePuffMeshes)
+				{
+					if (Puff)
+					{
+						Puff->SetVisibility(true);
+					}
+				}
+			}
+		}
+	}
+}
+
 void APSFlareActor::LaunchFlare(const FVector& Impulse, APawn* InInstigator, float InRemainingBurnTime, bool bInStartLit)
 {
 	bLaunchedExplicitly = true;
@@ -382,11 +506,20 @@ void APSFlareActor::LaunchFlare(const FVector& Impulse, APawn* InInstigator, flo
 	}
 
 	RemainingBurnTime = FMath::Clamp(InRemainingBurnTime, 0.0f, BurnDuration);
+	bHasLanded = false;
+	bHasSettled = false;
+	TimeSinceLaunch = 0.0f;
+	SettleStillTime = 0.0f;
+	SmokeElapsedTime = 0.0f;
+	StopRollAudio();
 
 	if (CollisionSphere)
 	{
+		// Start level in pitch/roll with gentle yaw spin so flare lands and rolls smoothly without wild bouncing
+		const FRotator FlatStart(0.0f, GetActorRotation().Yaw, 0.0f);
+		CollisionSphere->SetWorldRotation(FlatStart, false, nullptr, ETeleportType::TeleportPhysics);
 		CollisionSphere->AddImpulse(Impulse, NAME_None, true);
-		CollisionSphere->AddAngularImpulseInDegrees(FVector(160.0f, 85.0f, 110.0f), NAME_None, true);
+		CollisionSphere->AddAngularImpulseInDegrees(FVector(0.0f, 0.0f, FMath::FRandRange(-120.0f, 120.0f)), NAME_None, true);
 	}
 
 	// Unlit thrown flare: NO flame, NO smoke, NO light, NO burn countdown — waits on ground to be picked up with [Q]
@@ -427,8 +560,14 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		+ 0.08f * FMath::Sin(FlickerPhase * 5.9f);
 
 	const FVector TipWorldLoc = FlareTipAnchor ? FlareTipAnchor->GetComponentLocation() : GetActorLocation();
+	// Outward tip axis of SM_PS_Flare in world space (strictly along flare stick's local -Y axis)
+	const FVector TipAxis = FlareTipAnchor
+		? -FlareTipAnchor->GetComponentTransform().GetUnitAxis(EAxis::Y)
+		: FVector::UpVector;
+	FVector TipRight, TipUp;
+	TipAxis.FindBestAxisVectors(TipRight, TipUp);
 
-	// Resolve active player camera location for crisp billboard quad orientation
+	// Resolve active player camera location for crisp billboard quad orientation (sparks & smoke)
 	FVector CamLoc = TipWorldLoc + FVector(120.0f, 0.0f, 90.0f);
 	if (UWorld* World = GetWorld())
 	{
@@ -452,52 +591,39 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		return FaceQuat * FQuat(FVector::UpVector, SpinRad);
 	};
 
-	auto MakeUprightFlameQuat = [&CamLoc](const FVector& QuadLoc, const FVector& FlameUp, float TiltRad) -> FQuat
-	{
-		FVector ToCam = CamLoc - QuadLoc;
-		ToCam -= FlameUp * FVector::DotProduct(ToCam, FlameUp);
-		if (!ToCam.Normalize())
-		{
-			ToCam = FVector::ForwardVector;
-		}
-		// Plane local +Z faces camera, local -Y (UV V=0 flame tips) points along +FlameUp
-		const FQuat BaseQuat = FRotationMatrix::MakeFromZY(ToCam, -FlameUp).ToQuat();
-		return BaseQuat * FQuat(FVector::UpVector, TiltRad);
-	};
-
 	if (FlareLight)
 	{
 		FlareLight->SetIntensity(BaseLightIntensity * Sputter * Fade);
 	}
 
-	const FVector FlameUp = FVector::UpVector;
+	// Short, thick, low, sparky chemical road-flare nozzle flame strictly in FlareTipAnchor LOCAL space along -Y axis
 	if (FlamePlumePrimary)
 	{
-		const float WScale = FMath::Clamp(0.16f + 0.035f * Sputter, 0.12f, 0.24f) * Fade;
-		const float HScale = FMath::Clamp(0.22f + 0.065f * Sputter, 0.16f, 0.34f) * Fade;
-		const float SwayTilt = FMath::Sin(FlickerPhase * 0.72f) * 0.11f;
-		FlamePlumePrimary->SetWorldLocation(TipWorldLoc + FlameUp * (HScale * 42.0f));
-		FlamePlumePrimary->SetWorldScale3D(FVector(WScale, HScale, WScale));
-		FlamePlumePrimary->SetWorldRotation(MakeUprightFlameQuat(TipWorldLoc, FlameUp, SwayTilt));
+		const float WScale = FMath::Clamp(0.068f + 0.014f * Sputter, 0.056f, 0.088f) * Fade;
+		const float HScale = FMath::Clamp(0.044f + 0.011f * Sputter, 0.036f, 0.060f) * Fade;
+		const float AxialTwistDeg = FMath::Sin(FlickerPhase * 0.72f) * 8.0f;
+		FlamePlumePrimary->SetRelativeLocation(FVector(0.0f, -28.0f * HScale, 0.0f));
+		FlamePlumePrimary->SetRelativeScale3D(FVector(WScale, HScale, WScale));
+		FlamePlumePrimary->SetRelativeRotation(FRotator(AxialTwistDeg, 0.0f, 0.0f));
 	}
 
 	if (FlamePlumeSecondary)
 	{
-		const float WScale = FMath::Clamp(0.13f + 0.030f * Sputter, 0.10f, 0.20f) * Fade;
-		const float HScale = FMath::Clamp(0.17f + 0.055f * Sputter, 0.12f, 0.28f) * Fade;
-		const float SwayTilt = FMath::Cos(FlickerPhase * 0.95f) * 0.18f;
-		FlamePlumeSecondary->SetWorldLocation(TipWorldLoc + FlameUp * (HScale * 38.0f) + FVector(1.2f, -1.2f, 0.0f));
-		FlamePlumeSecondary->SetWorldScale3D(FVector(WScale, HScale, WScale));
-		FlamePlumeSecondary->SetWorldRotation(MakeUprightFlameQuat(TipWorldLoc, FlameUp, SwayTilt));
+		const float WScale = FMath::Clamp(0.060f + 0.012f * Sputter, 0.048f, 0.078f) * Fade;
+		const float HScale = FMath::Clamp(0.038f + 0.009f * Sputter, 0.030f, 0.052f) * Fade;
+		const float AxialTwistDeg = 90.0f + FMath::Cos(FlickerPhase * 0.95f) * 10.0f;
+		FlamePlumeSecondary->SetRelativeLocation(FVector(0.0f, -26.0f * HScale, 0.0f));
+		FlamePlumeSecondary->SetRelativeScale3D(FVector(WScale, HScale, WScale));
+		FlamePlumeSecondary->SetRelativeRotation(FRotator(AxialTwistDeg, 0.0f, 0.0f));
 	}
 
 	if (TipMaterial)
 	{
-		TipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 14.0f * Sputter * Fade);
+		TipMaterial->SetScalarParameterValue(TEXT("TipGlowIntensity"), 6.5f * Sputter * Fade);
 	}
 
-	// Update 14 glowing red/orange arcing spark particles shooting out from flare tip
-	constexpr float SparkGravity = 340.0f;
+	// Update 8 crisp chemical-flare pinprick sparks shooting briefly straight out along flare stick axis
+	constexpr float SparkGravity = 180.0f;
 	for (int32 i = 0; i < SparkMeshes.Num(); ++i)
 	{
 		UStaticMeshComponent* Spark = SparkMeshes[i];
@@ -510,12 +636,13 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		if (SparkAges[i] >= SparkLifetimes[i])
 		{
 			SparkAges[i] = 0.0f;
-			SparkLifetimes[i] = FMath::FRandRange(0.28f, 0.62f);
-			SparkPositions[i] = TipWorldLoc + FVector(FMath::FRandRange(-1.5f, 1.5f), FMath::FRandRange(-1.5f, 1.5f), FMath::FRandRange(0.0f, 3.0f));
+			SparkLifetimes[i] = FMath::FRandRange(0.14f, 0.30f);
 			const float Az = FMath::FRandRange(0.0f, UE_TWO_PI);
-			const float HorzSpeed = FMath::FRandRange(28.0f, 95.0f);
-			const float UpSpeed = FMath::FRandRange(85.0f, 175.0f);
-			SparkVelocities[i] = FVector(FMath::Cos(Az) * HorzSpeed, FMath::Sin(Az) * HorzSpeed, UpSpeed);
+			const FVector RadialDir = TipRight * FMath::Cos(Az) + TipUp * FMath::Sin(Az);
+			SparkPositions[i] = TipWorldLoc + TipAxis * FMath::FRandRange(0.5f, 2.0f) + RadialDir * FMath::FRandRange(0.0f, 0.8f);
+			const float ForwardSpeed = FMath::FRandRange(65.0f, 135.0f);
+			const float ConeSpread = FMath::FRandRange(6.0f, 22.0f);
+			SparkVelocities[i] = TipAxis * ForwardSpeed + RadialDir * ConeSpread;
 		}
 		else
 		{
@@ -525,26 +652,33 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 
 		const float LifeFrac = FMath::Clamp(SparkAges[i] / FMath::Max(0.05f, SparkLifetimes[i]), 0.0f, 1.0f);
 		const float SparkAlpha = (1.0f - LifeFrac) * (1.0f - LifeFrac) * Fade;
-		const float SSize = SparkSizes[i] * FMath::Lerp(1.15f, 0.45f, LifeFrac);
+		const float SSize = SparkSizes[i] * FMath::Lerp(1.05f, 0.45f, LifeFrac);
 
 		Spark->SetWorldLocation(SparkPositions[i]);
-		Spark->SetWorldRotation(MakeBillboardQuat(SparkPositions[i], LifeFrac * 2.5f + static_cast<float>(i)));
-		Spark->SetWorldScale3D(FVector(SSize, SSize * 1.65f, SSize));
+		Spark->SetWorldRotation(MakeBillboardQuat(SparkPositions[i], LifeFrac * 1.8f + static_cast<float>(i)));
+		Spark->SetWorldScale3D(FVector(SSize, SSize * 1.25f, SSize));
 
 		if (UMaterialInstanceDynamic* SMat = SparkMaterials[i])
 		{
-			SMat->SetScalarParameterValue(TEXT("Intensity"), 22.0f * SparkAlpha);
+			SMat->SetScalarParameterValue(TEXT("Intensity"), 7.5f * SparkAlpha);
 		}
 	}
 
-	// Thicker expanding wispy smoke zone (60s burn):
-	// 0-10s: dense atmospheric cloud within 500 cm (5.0 m) radius, rich smoky opacity ~0.52.
-	// 10-60s: expands +100 cm (+1.0 m) every 1 second continuously while smoothly thinning down toward 0.04.
-	const float Elapsed = FMath::Clamp(BurnDuration - RemainingBurnTime, 0.0f, BurnDuration);
-	const float ThinAlpha = FMath::Clamp((Elapsed - 10.0f) / 50.0f, 0.0f, 1.0f);
+	// NO smoke while airborne or rolling; emit billowing smoke ONLY once settled on the floor
+	if (!bHasSettled)
+	{
+		return;
+	}
+
+	SmokeElapsedTime += DeltaTime;
+	// Height starts tall (300 cm / 3.0 m) and lowers by 40 cm every 10s (300 -> 260 -> 220 -> 180 -> 140 -> 100 cm)
+	const float MaxRiseZ = FMath::Clamp(300.0f - (SmokeElapsedTime / 10.0f) * 40.0f, 100.0f, 300.0f);
+	// Radius starts at 200 cm (2.0 m) and expands +50 cm (+0.5 m) every 10s
 	const float SmokeRadiusCm = GetCurrentSmokeRadiusCm();
-	const float BaseOpacity = FMath::Lerp(0.52f, 0.04f, FMath::Pow(ThinAlpha, 0.85f));
-	const float MaxRiseZ = FMath::Lerp(135.0f, 260.0f, ThinAlpha);
+	const float ThinAlpha = FMath::Clamp(SmokeElapsedTime / 60.0f, 0.0f, 1.0f);
+	// Slightly thicker billowing fog (0.58 -> 0.14)
+	const float BaseOpacity = FMath::Lerp(0.58f, 0.14f, FMath::Pow(ThinAlpha, 0.90f));
+	const float BasePhaseRate = FMath::Lerp(0.36f, 0.22f, ThinAlpha);
 
 	for (int32 i = 0; i < SmokePuffMeshes.Num(); ++i)
 	{
@@ -554,20 +688,23 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 			continue;
 		}
 
-		const float PhaseRate = FMath::Lerp(0.42f, 0.20f, ThinAlpha);
-		SmokePuffPhases[i] = FMath::Fmod(SmokePuffPhases[i] + DeltaTime * PhaseRate, 1.0f);
+		const float PuffRateMult = SmokePuffPhaseRates.IsValidIndex(i) ? SmokePuffPhaseRates[i] : 1.0f;
+		SmokePuffPhases[i] = FMath::Fmod(SmokePuffPhases[i] + DeltaTime * BasePhaseRate * PuffRateMult, 1.0f);
 		const float T = SmokePuffPhases[i];
 
 		const FVector2D Drift = SmokePuffDriftDirs[i];
 		const float RadialFrac = SmokePuffRadialFracs.IsValidIndex(i) ? SmokePuffRadialFracs[i] : 0.65f;
 		const float SpreadDist = SmokeRadiusCm * RadialFrac * FMath::Pow(T, 0.62f);
-		const float RiseZ = T * MaxRiseZ * FMath::Lerp(0.62f, 1.0f, 1.0f - RadialFrac * 0.35f);
-		const float Swirl = FMath::Sin(T * 4.2f + static_cast<float>(i) * 1.7f) * (16.0f + 26.0f * ThinAlpha) * T;
+		const float RiseZ = T * MaxRiseZ * FMath::Lerp(0.66f, 1.0f, 1.0f - RadialFrac * 0.30f);
+		const float Swirl = FMath::Sin(T * 4.2f + static_cast<float>(i) * 1.7f) * (14.0f + 22.0f * ThinAlpha) * T;
+		const float JetPush = 6.0f + 14.0f * FMath::Min(T * 2.5f, 1.0f);
 
-		const FVector PuffLoc = TipWorldLoc + FVector(
-			Drift.X * SpreadDist + Swirl,
-			Drift.Y * SpreadDist - Swirl * 0.6f,
-			10.0f + RiseZ);
+		const FVector PuffLoc = TipWorldLoc
+			+ TipAxis * JetPush
+			+ FVector(
+				Drift.X * SpreadDist + Swirl,
+				Drift.Y * SpreadDist - Swirl * 0.6f,
+				6.0f + RiseZ);
 		Puff->SetWorldLocation(PuffLoc);
 
 		if (SmokePuffAngles.IsValidIndex(i) && SmokePuffSpinRates.IsValidIndex(i))
@@ -576,22 +713,22 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 			Puff->SetWorldRotation(MakeBillboardQuat(PuffLoc, SmokePuffAngles[i]));
 		}
 
-		// Plane BasicShape is 100x100 cm at scale 1.0 — broad soft wispy clouds filling the expanding radius
 		const float SizeJitter = SmokePuffSizeScales.IsValidIndex(i) ? SmokePuffSizeScales[i] : 1.0f;
-		const float MinScale = FMath::Lerp(0.75f, 1.45f, ThinAlpha);
-		const float MaxScale = FMath::Lerp(2.35f, 4.40f, ThinAlpha);
+		const float MinScale = FMath::Lerp(0.82f, 1.35f, ThinAlpha);
+		const float MaxScale = FMath::Lerp(2.45f, 3.85f, ThinAlpha);
 		const float ScaleVal = FMath::Lerp(MinScale, MaxScale, FMath::Pow(T, 0.66f)) * SizeJitter;
 		Puff->SetWorldScale3D(FVector(ScaleVal));
 
 		if (UMaterialInstanceDynamic* PuffMat = SmokePuffMaterials[i])
 		{
-			const float EnvAlpha = (T < 0.18f) ? (T / 0.18f) : FMath::Pow(1.0f - (T - 0.18f) / 0.82f, 1.20f);
+			const float EnvAlpha = (T < 0.18f) ? (T / 0.18f) : FMath::Pow(1.0f - (T - 0.18f) / 0.82f, 1.18f);
 			PuffMat->SetScalarParameterValue(TEXT("SmokeOpacity"), BaseOpacity * EnvAlpha * Fade);
 
-			const float ColorT = FMath::Clamp(T * 0.85f + RadialFrac * 0.35f, 0.0f, 1.0f);
+			// Rich red-orange / crimson-smoke right out of flame tip -> smoky reddish-grey haze as it expands
+			const float ColorT = FMath::Clamp(T * 0.80f + RadialFrac * 0.30f, 0.0f, 1.0f);
 			const FLinearColor SmokeTint = FLinearColor::LerpUsingHSV(
-				FLinearColor(0.92f, 0.16f, 0.08f, 1.0f),
-				FLinearColor(0.22f, 0.08f, 0.09f, 1.0f),
+				FLinearColor(0.95f, 0.24f, 0.06f, 1.0f),
+				FLinearColor(0.24f, 0.12f, 0.11f, 1.0f),
 				ColorT);
 			PuffMat->SetVectorParameterValue(TEXT("SmokeColor"), SmokeTint);
 		}
@@ -602,6 +739,9 @@ void APSFlareActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// Always run flat-settling physics & roll audio for BOTH lit and unlit thrown flares
+	UpdatePhysicsSettlingAndRollAudio(DeltaTime);
+
 	if (!bIsLit)
 	{
 		return;
@@ -610,11 +750,12 @@ void APSFlareActor::Tick(float DeltaTime)
 	RemainingBurnTime -= DeltaTime;
 	if (RemainingBurnTime <= 0.0f)
 	{
-		// Spent flare remains permanently on the floor (unlit, zero VFX/light/audio, no SetLifeSpan delete)
+		// Spent flare remains permanently flat on the floor (unlit, zero VFX/light/audio)
 		RemainingBurnTime = 0.0f;
 		bIsLit = false;
 		SetLitVisualState(false);
 		StopBurnAudio();
+		StopRollAudio();
 		return;
 	}
 

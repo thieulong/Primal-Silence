@@ -30,7 +30,7 @@ APSRaptorCharacter::APSRaptorCharacter()
 	AIControllerClass = APSRaptorAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
-	GetCapsuleComponent()->InitCapsuleSize(52.f, 122.f);
+	GetCapsuleComponent()->InitCapsuleSize(56.f, 134.f);
 
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
@@ -40,7 +40,7 @@ APSRaptorCharacter::APSRaptorCharacter()
 	{
 		ActivePatrolSpeed = PatrolSpeed;
 		MoveComp->bOrientRotationToMovement = true;
-		MoveComp->RotationRate = FRotator(0.f, 540.f, 0.f);
+		MoveComp->RotationRate = FRotator(0.f, 420.f, 0.f);
 		MoveComp->MaxWalkSpeed = ActivePatrolSpeed;
 		MoveComp->MaxAcceleration = 1800.f;
 		MoveComp->BrakingDecelerationWalking = 1400.f;
@@ -1848,7 +1848,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				}
 			}
 			const float TotalHandLift = HandLift + IdlePawLift;
-			const float HandFwdOffset = (2.5f * IndoraptorMeshScale) + HandCos * (5.2f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
+			const float HandFwdOffset = (3.8f * IndoraptorMeshScale) + HandCos * (5.6f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
 			// Natural shoulder-width hand placement (neither pinched under chest nor frog-splayed)
 			const float HandLatOut = (bIsRight ? 1.f : -1.f) * (1.8f * IndoraptorMeshScale);
 			const float WristHeightAboveFloor = 1.4f * IndoraptorMeshScale; // ~4.0 cm at 2.83 scale so actual palm pads sit flush on GroundZ
@@ -1876,8 +1876,8 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				const float CosAlpha = FMath::Clamp((L1 * L1 + D * D - L2 * L2) / (2.f * L1 * D), -1.f, 1.f);
 				const float Alpha = FMath::Acos(CosAlpha);
 
-				// Raise elbow pole slightly (-0.58 Y) so forearm angles cleanly DOWNWARD like a weight-bearing leg (parallel, zero crossing)
-				const FVector ElbowPoleCS = FVector(bIsRight ? -0.10f : 0.10f, -0.58f, -1.f).GetSafeNormal();
+				// Straighter natural forelimb extension (-0.36 Y) so front arms extend cleanly without excessive elbow curl
+				const FVector ElbowPoleCS = FVector(bIsRight ? -0.08f : 0.08f, -0.36f, -1.f).GetSafeNormal();
 				FVector BendDir = ElbowPoleCS - DirV * FVector::DotProduct(ElbowPoleCS, DirV);
 				BendDir = BendDir.IsNearlyZero() ? ElbowPoleCS : BendDir.GetSafeNormal();
 
@@ -2083,11 +2083,11 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 
 	if (IndoraptorPivot)
 	{
-		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 122.f;
-		const float QuadDropCm = 48.f * (IndoraptorMeshScale / 2.83f);
-		// 1:1 Gym & gameplay 4-legged shoulder reach so stance palms seat flush on GroundZ even mid-stride
+		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 134.f;
+		const float QuadDropCm = 32.f * (IndoraptorMeshScale / 2.83f);
+		// Straighter natural 4-legged stance with grounded palms
 		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - QuadDropCm));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-21.f, 0.f, 0.f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-12.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -2111,10 +2111,10 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	Pose.TailWavePhaseRad = PhaseRad;
 	Pose.TailPitchBiasDeg = 10.f;             // Counteract forward body pitch so tail stays level behind the stalker
 	Pose.TailTipWiggleWeight = 0.f;
-	Pose.SpinePitchDeg = -26.f;               // Natural quadrupedal back pitch bringing shoulders within comfortable floor reach
+	Pose.SpinePitchDeg = -15.f;               // Straighter natural quadrupedal back pitch
 	Pose.SpineYawDeg = 2.f;
-	Pose.NeckPitchDeg = 30.f;                 // Head lowered forward, angled UPWARD looking menacingly ahead!
-	Pose.HeadLevelCompPitchDeg = 26.f;
+	Pose.NeckPitchDeg = 20.f;
+	Pose.HeadLevelCompPitchDeg = 16.f;
 	Pose.NeckYawDeg = 4.f;
 	Pose.HeadRollDeg = -6.f;
 	Pose.JawOpenDeg = 12.f;
@@ -2145,10 +2145,10 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 
 	if (IndoraptorPivot)
 	{
-		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 122.f;
-		const float QuadDropCm = 48.f * (IndoraptorMeshScale / 2.83f);
+		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 134.f;
+		const float QuadDropCm = 32.f * (IndoraptorMeshScale / 2.83f);
 		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - QuadDropCm));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-21.f, 0.f, 0.f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-12.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -2167,10 +2167,10 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	Pose.TailWavePhaseRad = 0.f;
 	Pose.TailPitchBiasDeg = -14.f;            // Point tail alertly upward
 	Pose.TailTipWiggleWeight = 0.f;
-	Pose.SpinePitchDeg = -26.f;
+	Pose.SpinePitchDeg = -15.f;
 	Pose.SpineYawDeg = 0.f;
-	Pose.NeckPitchDeg = 30.f;
-	Pose.HeadLevelCompPitchDeg = 26.f;
+	Pose.NeckPitchDeg = 20.f;
+	Pose.HeadLevelCompPitchDeg = 16.f;
 	Pose.NeckYawDeg = 6.f;
 	Pose.HeadRollDeg = 32.f;                  // Strong 32 deg Curious head tilt to verify 100% jaw alignment
 	Pose.JawOpenDeg = 20.f;
@@ -2500,15 +2500,25 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			? (ActiveShowcaseAction == 8)
 			: (State == EPSRaptorState::SuspiciousLockOn);
 
-		// Curious mode: occasionally alternate head tilt left/right
+		// Curious mode: smooth bi-directional head tilt (+/-28-32 deg), holding each tilt 2.5-3.5s
+		// before smoothly passing through neutral (0 deg) to the opposite side — zero abrupt snapping!
 		if (bCuriousTailMode)
 		{
 			CuriousTiltSwitchTimer -= DeltaTime;
 			if (CuriousTiltSwitchTimer <= 0.f)
 			{
-				SuspiciousTiltSign = -SuspiciousTiltSign;
-				TargetHeadRoll = SuspiciousTiltSign * FMath::FRandRange(29.f, 34.f);
-				CuriousTiltSwitchTimer = FMath::FRandRange(2.2f, 3.2f);
+				if (!FMath::IsNearlyZero(TargetHeadRoll, 5.f))
+				{
+					// Return smoothly to neutral briefly before tilting to the opposite side
+					TargetHeadRoll = 0.f;
+					CuriousTiltSwitchTimer = FMath::FRandRange(0.65f, 0.95f);
+				}
+				else
+				{
+					SuspiciousTiltSign = -SuspiciousTiltSign;
+					TargetHeadRoll = SuspiciousTiltSign * FMath::FRandRange(28.f, 32.f);
+					CuriousTiltSwitchTimer = FMath::FRandRange(2.5f, 3.5f);
+				}
 			}
 		}
 
@@ -2662,7 +2672,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			bOverrideQuadHeadLook = true;
 			DesiredJawOpen = 0.f;
 			DesiredHeadRoll = 0.f;
-			TailAmpDeg = 1.6f;
+			// Expressive predatory tail wiggle while stalking/camping in Bend-Down Camp!
+			TailAmpDeg = 7.5f;
+			TailTipWiggleWeight = 0.85f;
 
 			FVector ResolvedTarget = TargetWorld;
 			if (ResolvedTarget.IsNearlyZero())
@@ -2961,7 +2973,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				: TargetHeadRoll;
 			DesiredJawOpen = 6.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 2.f)) * 2.0f;
 			DesiredTailPitchBias = 1.f;
-			TailAmpDeg = 3.0f;
+			// Expressive organic tail sway & tip wiggle while actively Searching
+			TailAmpDeg = 6.8f;
+			TailTipWiggleWeight = 0.70f;
 
 			if (bSearchStandingScan && !bWantQuadruped)
 			{
@@ -3074,25 +3088,24 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			}
 		}
 
-		// Apply smooth quadrupedal body lowering with comfortable shoulder reach so stance palms seat flush on GroundZ,
-		// while head is lowered forward and angled UPWARD looking menacingly ahead!
+		// Apply straighter, natural quadrupedal body lowering across ALL 4-legged modes (Patrol, Investigate, Search, Stalk, Bend-Down Camp)
 		if (CurrentCrouchStalkAlpha > 0.01f)
 		{
-			const float QuadDropCm = 48.f * (IndoraptorMeshScale / 2.83f);
+			const float QuadDropCm = 32.f * (IndoraptorMeshScale / 2.83f);
 			DesiredCrouch = FMath::Lerp(DesiredCrouch, -QuadDropCm, CurrentCrouchStalkAlpha);
-			DesiredPitch = FMath::Lerp(DesiredPitch, -21.f, CurrentCrouchStalkAlpha);
-			DesiredSpinePitch = FMath::Lerp(DesiredSpinePitch, -26.f, CurrentCrouchStalkAlpha);
+			DesiredPitch = FMath::Lerp(DesiredPitch, -12.f, CurrentCrouchStalkAlpha);
+			DesiredSpinePitch = FMath::Lerp(DesiredSpinePitch, -15.f, CurrentCrouchStalkAlpha);
 			// Preserve alert upward tail during Curious/SuspiciousLockOn!
 			if (!bCuriousTailMode)
 			{
-				DesiredTailPitchBias = FMath::Lerp(DesiredTailPitchBias, 10.f, CurrentCrouchStalkAlpha);
+				DesiredTailPitchBias = FMath::Lerp(DesiredTailPitchBias, 6.f, CurrentCrouchStalkAlpha);
 			}
 			if (!bOverrideQuadHeadLook)
 			{
 				const float QuadNeckPitch = (State == EPSRaptorState::Search || (bShowcaseMode && ActiveShowcaseAction == 5))
-					? (28.f + FMath::Sin((bShowcaseMode ? ShowcaseActionElapsed : IdleBreathTime * 0.62f) + 0.7f) * 16.f)
-					: 30.f;
-				const float QuadHeadComp = 26.f;
+					? (18.f + FMath::Sin((bShowcaseMode ? ShowcaseActionElapsed : IdleBreathTime * 0.62f) + 0.7f) * 14.f)
+					: 20.f;
+				const float QuadHeadComp = 16.f;
 				DesiredNeckPitch = FMath::Lerp(DesiredNeckPitch, QuadNeckPitch, CurrentCrouchStalkAlpha);
 				DesiredHeadLevelCompPitch = FMath::Lerp(DesiredHeadLevelCompPitch, QuadHeadComp, CurrentCrouchStalkAlpha);
 			}
@@ -3171,22 +3184,23 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		PatrolLookTargetYaw = FMath::Clamp(PatrolLookTargetYaw, MinSafeHeadYaw, MaxSafeHeadYaw);
 		DesiredNeckYaw = FMath::Clamp(DesiredNeckYaw, MinSafeHeadYaw, MaxSafeHeadYaw);
 
-		const float HeadInterpSpeed = bFastHeadResponse ? 24.f : 7.f;
-		const float BodyPitchInterpSpeed = bFastHeadResponse ? 16.f : 8.f;
+		const float HeadInterpSpeed = bFastHeadResponse ? 20.f : 5.5f;
+		const float BodyPitchInterpSpeed = bFastHeadResponse ? 14.f : 6.0f;
+		const float HeadRollInterpSpeed = bFastHeadResponse ? 14.f : (bCuriousTailMode ? 3.5f : 5.0f);
 
-		CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouch, DeltaTime, 7.f);
+		CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouch, DeltaTime, 5.5f);
 		CurrentBodyPitch = FMath::FInterpTo(CurrentBodyPitch, DesiredPitch, DeltaTime, BodyPitchInterpSpeed);
-		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 9.f);
+		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 7.5f);
 		if (bChasing || SprintAlpha > 0.35f)
 		{
 			CurrentBodyRoll = FMath::Clamp(CurrentBodyRoll, -3.5f, 3.5f);
 		}
-		CurrentBodyYaw = FMath::FInterpTo(CurrentBodyYaw, DesiredYaw, DeltaTime, 7.f);
+		CurrentBodyYaw = FMath::FInterpTo(CurrentBodyYaw, DesiredYaw, DeltaTime, 6.0f);
 		CurrentSpinePitch = FMath::FInterpTo(CurrentSpinePitch, DesiredSpinePitch, DeltaTime, BodyPitchInterpSpeed);
-		CurrentSpineYaw = FMath::FInterpTo(CurrentSpineYaw, DesiredSpineYaw, DeltaTime, 7.f);
+		CurrentSpineYaw = FMath::FInterpTo(CurrentSpineYaw, DesiredSpineYaw, DeltaTime, 6.0f);
 		CurrentHeadLevelCompPitch = FMath::FInterpTo(CurrentHeadLevelCompPitch, DesiredHeadLevelCompPitch, DeltaTime, HeadInterpSpeed);
-		CurrentLungeOffset = FMath::FInterpTo(CurrentLungeOffset, DesiredLungeX, DeltaTime, 14.f);
-		CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredHeadRoll, DeltaTime, bFastHeadResponse ? 16.f : 6.f);
+		CurrentLungeOffset = FMath::FInterpTo(CurrentLungeOffset, DesiredLungeX, DeltaTime, 12.f);
+		CurrentHeadRoll = FMath::FInterpTo(CurrentHeadRoll, DesiredHeadRoll, DeltaTime, HeadRollInterpSpeed);
 		CurrentHeadYaw = FMath::FInterpTo(CurrentHeadYaw, DesiredNeckYaw, DeltaTime, HeadInterpSpeed);
 		CurrentHeadPitch = FMath::FInterpTo(CurrentHeadPitch, DesiredNeckPitch, DeltaTime, HeadInterpSpeed);
 		CurrentJawOpen = (bChaseSnapBiteActive || bCaptureTriggered)

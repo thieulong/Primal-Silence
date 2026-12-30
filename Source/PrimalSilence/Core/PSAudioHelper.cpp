@@ -231,21 +231,22 @@ void UPSAudioHelper::PlayRandomRaptorFootstep(
 	bool bIsRunning,
 	float VolumeMultiplier)
 {
-	static int32 LastWalkIndex = INDEX_NONE;
-	static int32 LastRunIndex = INDEX_NONE;
+	static int32 LastStepIndex = INDEX_NONE;
 
-	// Swapped: running plays heavy punchy Raptor_Footstep_01..03 (1.00-1.08), walking plays Raptor_Running_01..03 (0.94-1.02)
-	const TCHAR* Path = bIsRunning
-		? PickNonRepeatingPath(PSAudioPaths::Raptor_Footsteps, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Footsteps), LastRunIndex)
-		: PickNonRepeatingPath(PSAudioPaths::Raptor_Running, UE_ARRAY_COUNT(PSAudioPaths::Raptor_Running), LastWalkIndex);
+	// Use onset-cropped Sounds/Raptor/footstep.mp3 slices (Raptor_Footstep_01..03) for BOTH walking and running,
+	// +50% louder default volume, strictly 3D-spatialized via GetRaptorSpatialAttenuation()
+	const TCHAR* Path = PickNonRepeatingPath(
+		PSAudioPaths::Raptor_Footsteps,
+		UE_ARRAY_COUNT(PSAudioPaths::Raptor_Footsteps),
+		LastStepIndex);
 
 	const float ResolvedVolume = (VolumeMultiplier > 0.0f)
 		? VolumeMultiplier
-		: (bIsRunning ? FMath::FRandRange(2.85f, 3.10f) : 1.85f);
+		: (bIsRunning ? FMath::FRandRange(3.40f, 3.65f) : 2.75f);
 
 	const float Pitch = bIsRunning
-		? FMath::FRandRange(1.00f, 1.08f)
-		: FMath::FRandRange(0.94f, 1.02f);
+		? FMath::FRandRange(1.02f, 1.10f)
+		: FMath::FRandRange(0.90f, 0.98f);
 
 	PlayRaptorSpatialSound(WorldContext, Path, Location, ResolvedVolume, Pitch);
 }
@@ -641,4 +642,40 @@ void UPSAudioHelper::PlayFlareTapSurfaceSound(
 	}
 
 	PlaySurfaceTapClang(WorldContext, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayAccessGrantedAudio(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Access_Granted)
+		? PSAudioPaths::Lab_Access_Granted
+		: PSAudioPaths::SFX_Tracker_Beep;
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayAccessErrorAudio(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Error)
+		? PSAudioPaths::Lab_Error
+		: PSAudioPaths::SFX_Breaker_ClunkHum;
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+}
+
+void UPSAudioHelper::PlayHeavyMetalDoorAudio(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier,
+	float PitchMultiplier)
+{
+	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Heavy_Metal_Door)
+		? PSAudioPaths::Lab_Heavy_Metal_Door
+		: PSAudioPaths::SFX_Extraction_Open;
+	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
 }
