@@ -17,6 +17,15 @@ enum class EPSDynamicLightMode : uint8
 	RotatingBeacon    UMETA(DisplayName = "Rotating Beacon")
 };
 
+UENUM(BlueprintType)
+enum class EPSFlickerPattern : uint8
+{
+	Auto                  UMETA(DisplayName = "Auto (Deterministic Seed)"),
+	FailingBallastStutter UMETA(DisplayName = "Pattern A: Failing Ballast Stutter"),
+	BrownoutSputter       UMETA(DisplayName = "Pattern B: Brownout Sputter"),
+	DyingTubeStruggle     UMETA(DisplayName = "Pattern C: Dying Tube Struggle")
+};
+
 UCLASS()
 class PRIMALSILENCE_API APSDynamicLightActor : public AActor
 {
@@ -43,6 +52,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicLight|Flicker")
 	float FlickerPhaseOffset = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicLight|Flicker")
+	EPSFlickerPattern FlickerPattern = EPSFlickerPattern::Auto;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicLight|Beacon")
 	FLinearColor BeaconColor = FLinearColor(1.0f, 0.16f, 0.04f, 1.0f);
@@ -85,11 +97,13 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> DomeMaterial;
 
 	float ElapsedTime = 0.0f;
-	float NextDipTime = 2.5f;
-	float DipElapsed = 0.0f;
-	float DipDuration = 0.0f;
-	float StutterFirstDropEnd = 0.14f;
-	float StutterFlashEnd = 0.21f;
-	float DipTargetScale = 0.16f;
-	bool bInDipSequence = false;
+	EPSFlickerPattern ResolvedPattern = EPSFlickerPattern::FailingBallastStutter;
+	FRandomStream FlickerRng;
+	int32 PatternStage = 0;
+	float StageElapsed = 0.0f;
+	float StageDuration = 2.0f;
+
+	float EvaluateFailingBallastStutter(float DeltaTime);
+	float EvaluateBrownoutSputter(float DeltaTime);
+	float EvaluateDyingTubeStruggle(float DeltaTime);
 };

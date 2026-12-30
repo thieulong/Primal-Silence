@@ -64,13 +64,14 @@ APSEscapeDoor::APSEscapeDoor()
 	StatusLightStripMesh->SetCanEverAffectNavigation(false);
 	StatusLightStripMesh->SetCastShadow(false);
 
-	// Wall-mounted OMNY Card Reader assembly on right jamb (X=+24, Y=+148, Z=122)
-	// OMNY GLB submeshes are ~110x68x283 cm in Blender units -> Scale 0.14 = realistic ~15x10x40 cm reader!
+	// Wall-mounted OMNY Card Reader assembly on right jamb (X=+29, Y=+155, Z=112)
+	// SM_OMNYCardReader local bounds: Min=(-62,-70,60), Max=(62,43.73,283), Front face normal = local +Y, Rear mount = local -Y.
+	// Yaw = -90 deg maps local +Y -> +X (facing outward toward player), local -Y -> -X (rear mount flush against jamb), local +X -> -Y (left-to-right).
 	CardReaderRoot = CreateDefaultSubobject<USceneComponent>(TEXT("CardReaderRoot"));
 	CardReaderRoot->SetupAttachment(SceneRoot);
-	CardReaderRoot->SetRelativeLocation(FVector(24.0f, 148.0f, 114.0f));
-	CardReaderRoot->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
-	CardReaderRoot->SetRelativeScale3D(FVector(0.14f, 0.14f, 0.14f));
+	CardReaderRoot->SetRelativeLocation(FVector(29.0f, 155.0f, 112.0f));
+	CardReaderRoot->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+	CardReaderRoot->SetRelativeScale3D(FVector(0.17f, 0.17f, 0.17f));
 
 	KeycardReaderMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("KeycardReaderMesh"));
 	KeycardReaderMesh->SetupAttachment(CardReaderRoot);
@@ -105,7 +106,7 @@ APSEscapeDoor::APSEscapeDoor()
 
 	ReaderIndicatorLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ReaderIndicatorLight"));
 	ReaderIndicatorLight->SetupAttachment(SceneRoot);
-	ReaderIndicatorLight->SetRelativeLocation(FVector(36.0f, 148.0f, 152.0f));
+	ReaderIndicatorLight->SetRelativeLocation(FVector(42.0f, 155.0f, 158.0f));
 	ReaderIndicatorLight->SetIntensityUnits(ELightUnits::Candelas);
 	ReaderIndicatorLight->SetIntensity(1.6f);
 	ReaderIndicatorLight->SetLightColor(FLinearColor(1.0f, 0.06f, 0.04f));
@@ -203,19 +204,23 @@ void APSEscapeDoor::ResolveCardReaderMeshes()
 		if (OMNYBezelMesh) { OMNYBezelMesh->SetVisibility(false); }
 		if (OMNYScreenMesh) { OMNYScreenMesh->SetVisibility(false); }
 
-		// Auto-scale cleanly to a realistic ~38 cm tall wall-mounted card reader based on imported bounds
+		// Auto-scale cleanly to a realistic ~38 cm tall wall-mounted card reader based on imported bounds.
+		// SM_OMNYCardReader front screen/bezel faces local +Y (Rear Mount at local -Y), so Yaw = -90 deg faces local +Y outward (+X toward player)!
 		const FBoxSphereBounds LocalBounds = UnifiedReaderMesh->GetBounds();
 		const float MeshHeight = FMath::Max(1.0f, LocalBounds.BoxExtent.Z * 2.0f);
 		const float UniformScale = FMath::Clamp(38.0f / MeshHeight, 0.05f, 2.5f);
-		CardReaderRoot->SetRelativeLocation(FVector(24.0f, 148.0f, 122.0f));
-		CardReaderRoot->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
+		// RightFrameMesh front face is at X = +21.0 cm; offset CardReaderRoot so rear mount sits cleanly against jamb and front face protrudes outward (+X)
+		const float RearDepthCm = FMath::Max(0.0f, -(LocalBounds.Origin.Y - LocalBounds.BoxExtent.Y)) * UniformScale;
+		const float MountX = 21.0f + FMath::Clamp(RearDepthCm * 0.72f, 4.0f, 10.0f);
+		CardReaderRoot->SetRelativeLocation(FVector(MountX, 155.0f, 112.0f));
+		CardReaderRoot->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
 		CardReaderRoot->SetRelativeScale3D(FVector(UniformScale));
 
 		if (OMNYIndicatorBarMesh)
 		{
 			const float TopZ = LocalBounds.Origin.Z + LocalBounds.BoxExtent.Z * 0.88f;
-			const float FrontY = LocalBounds.Origin.Y + LocalBounds.BoxExtent.Y * 0.92f;
-			const float WidthScale = FMath::Clamp((LocalBounds.BoxExtent.X * 1.1f) / 100.0f, 0.08f, 0.80f);
+			const float FrontY = LocalBounds.Origin.Y + LocalBounds.BoxExtent.Y * 0.98f;
+			const float WidthScale = FMath::Clamp((LocalBounds.BoxExtent.X * 1.05f) / 100.0f, 0.08f, 0.80f);
 			const float ThinScale = FMath::Clamp(2.0f / (100.0f * UniformScale), 0.02f, 0.25f);
 			OMNYIndicatorBarMesh->SetRelativeLocation(FVector(0.0f, FrontY, TopZ));
 			OMNYIndicatorBarMesh->SetRelativeScale3D(FVector(WidthScale, ThinScale, ThinScale));
@@ -318,6 +323,12 @@ void APSEscapeDoor::Tick(float DeltaTime)
 			LockedFlashTimer = 0.0f;
 			UpdateStatusVisuals(false);
 		}
+		else
+		{
+			// Crisp bright-RED denied-access blink (~6 Hz) while LockedFlashTimer is active
+			const bool bBlinkHigh = (FMath::FloorToInt(LockedFlashTimer * 6.5f) % 2) == 0;
+			UpdateStatusVisuals(bBlinkHigh);
+		}
 	}
 
 	if (bIsSlidingOpen)
@@ -389,9 +400,9 @@ void APSEscapeDoor::OnInteract(AActor* Interactor)
 		return;
 	}
 
-	// Locked without access card: error buzz SFX, red flash, notify GameMode to spawn distant access card
+	// Locked without access card: error buzz SFX, bright RED blink, notify GameMode to spawn distant access card
 	UPSAudioHelper::PlayAccessErrorAudio(this, GetActorLocation(), 1.05f, 1.0f);
-	LockedFlashTimer = 0.65f;
+	LockedFlashTimer = 0.92f;
 	UpdateStatusVisuals(true);
 	SetActorTickEnabled(true);
 

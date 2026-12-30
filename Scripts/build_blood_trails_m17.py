@@ -270,24 +270,25 @@ static inline void eval_dark_blood_pbr(
     float clot_n, float micro_n, float alpha,
     float *out_r, float *out_g, float *out_b, float *out_rough)
 {
-    // Milestone 18C.1: True deep dried-blood / dark venous crimson-brown (strictly G > B, NEVER magenta!)
-    // Flood-filled into alpha==0 pixels + matte dried edges so overhead S2 lights NEVER cause pink wash or white halos
-    float rim_r = 0.0160f + 0.0030f * (micro_n - 0.5f);   // sRGB ~34
-    float rim_g = 0.0018f + 0.0003f * (micro_n - 0.5f);   // sRGB ~5
-    float rim_b = 0.0007f + 0.0001f * (micro_n - 0.5f);   // sRGB ~2
+    // Milestone 21: Rich unmistakable dark arterial crimson-brown (strictly G > B, NEVER magenta/pink!)
+    // Clearly readable on dark rubber & dark sci-fi metal floors under moody cyan-blue lighting,
+    // with flood-filled alpha==0 pixels and matte dried rims so there are ZERO white halos.
+    float rim_r = 0.0480f + 0.0080f * (micro_n - 0.5f);   // rich dark crimson edge
+    float rim_g = 0.0038f + 0.0006f * (micro_n - 0.5f);
+    float rim_b = 0.0014f + 0.0002f * (micro_n - 0.5f);
 
-    float core_r = 0.0075f + 0.0022f * (1.0f - clot_n);   // sRGB ~21
-    float core_g = 0.0007f + 0.0002f * (1.0f - clot_n);   // sRGB ~2
-    float core_b = 0.0003f + 0.0001f * (1.0f - clot_n);   // sRGB ~1
+    float core_r = 0.0220f + 0.0055f * (1.0f - clot_n);   // deep coagulated venous core
+    float core_g = 0.0015f + 0.0004f * (1.0f - clot_n);
+    float core_b = 0.0006f + 0.0002f * (1.0f - clot_n);
 
     float mix_core = clampf(thick_pool * 0.88f + coag_ridge * 0.12f, 0.0f, 1.0f);
     float r_lin = lerpf(rim_r, core_r, mix_core);
     float g_lin = lerpf(rim_g, core_g, mix_core);
     float b_lin = lerpf(rim_b, core_b, mix_core);
 
-    float crust_r = 0.0110f + 0.0025f * micro_n;          // sRGB ~27
-    float crust_g = 0.0012f + 0.0003f * micro_n;
-    float crust_b = 0.0005f + 0.0001f * micro_n;
+    float crust_r = 0.0320f + 0.0065f * micro_n;
+    float crust_g = 0.0026f + 0.0005f * micro_n;
+    float crust_b = 0.0010f + 0.0002f * micro_n;
     float dm = clampf(dry_mix * (1.0f - thick_pool), 0.0f, 1.0f);
     r_lin = lerpf(r_lin, crust_r, dm);
     g_lin = lerpf(g_lin, crust_g, dm);
@@ -295,18 +296,18 @@ static inline void eval_dark_blood_pbr(
 
     // Flood-fill transparent/edge pixels with solid deep dark crimson-brown (zero white/pink bleed)
     if (alpha < 0.05f) {
-        r_lin = 0.0090f;
-        g_lin = 0.0009f;
-        b_lin = 0.0004f;
+        r_lin = 0.0260f;
+        g_lin = 0.0020f;
+        b_lin = 0.0008f;
     }
 
-    // Wet center is subtly glossy (0.30..0.36); dried rims & thin drag smears are matte (0.58..0.74)
-    // so bright white overhead lights never create a white specular halo around handprint streaks!
-    float wet_r = 0.30f + 0.06f * clot_n;
-    float dry_r = 0.58f + 0.14f * micro_n;
-    float rough = lerpf(dry_r, wet_r, smoothstep(0.28f, 0.82f, wet_factor));
+    // Wet center has realistic glossy sheen (0.18..0.25) so blood trails catch dim cyan/red lights;
+    // dried rims are matte (0.54..0.68) so there is never a white specular halo.
+    float wet_r = 0.18f + 0.07f * clot_n;
+    float dry_r = 0.54f + 0.14f * micro_n;
+    float rough = lerpf(dry_r, wet_r, smoothstep(0.24f, 0.80f, wet_factor));
     if (alpha < 0.05f) {
-        rough = 0.68f;
+        rough = 0.66f;
     }
 
     *out_r = r_lin;
@@ -951,7 +952,7 @@ def build_deferred_decal_material(mat_name: str, base_tex, alpha_tex, rough_tex,
     n_metal.set_editor_property("r", 0.0)
 
     n_spec = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 40)
-    n_spec.set_editor_property("r", min(float(specular_val), 0.08))
+    n_spec.set_editor_property("r", min(float(specular_val), 0.28))
 
     assert MEL.connect_material_property(n_base,  "RGB", MP.MP_BASE_COLOR)
     assert MEL.connect_material_property(n_alpha, "R",   MP.MP_OPACITY)

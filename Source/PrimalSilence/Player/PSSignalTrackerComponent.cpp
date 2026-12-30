@@ -403,35 +403,33 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	UFont* LargeFont = GEngine ? GEngine->GetLargeFont() : nullptr;
 	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : nullptr;
 
-	// Top-Right Stage Header Banner placed cleanly next to the top-left physical metal bezel plate (X = 50%..97%, Y = 3%..14.5%)
-	const float HeaderLeftX = W * 0.50f;
-	const float HeaderRightX = W - 16.0f;
+	// Top-Right Stage Header: NO box or border — clean, larger, crisp text safely inside the top-right usable screen area
+	// (clear of the top-left physical metal bezel plate/notch AND padded well inside the right screen edge)
+	const float HeaderLeftX = W * 0.44f;
+	const float HeaderRightX = W - 26.0f;
 	const float HeaderWidth = HeaderRightX - HeaderLeftX;
-	const float HeaderTopY = H * 0.03f;
-	const float HeaderHeight = H * 0.115f;
+	const float HeaderTopY = H * 0.042f;
+	const float HeaderHeight = H * 0.105f;
 	const float HeaderBottomY = HeaderTopY + HeaderHeight;
+	if (MedFont)
 	{
-		FCanvasTileItem HeaderBg(FVector2D(HeaderLeftX, HeaderTopY), FVector2D(HeaderWidth, HeaderHeight), FLinearColor(0.012f, 0.055f, 0.022f, 0.92f));
-		HeaderBg.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(HeaderBg);
-		Canvas->K2_DrawLine(FVector2D(HeaderLeftX, HeaderTopY), FVector2D(HeaderRightX, HeaderTopY), 1.5f, DimColor);
-		Canvas->K2_DrawLine(FVector2D(HeaderLeftX, HeaderBottomY), FVector2D(HeaderRightX, HeaderBottomY), 2.0f, PrimaryColor);
+		float TextW = 0.0f, TextH = 0.0f;
+		Canvas->TextSize(MedFont, StageHeader, TextW, TextH);
+		const float MaxTextW = HeaderWidth - 8.0f;
+		const float FitScale = (TextW > KINDA_SMALL_NUMBER) ? FMath::Clamp(MaxTextW / TextW, 1.00f, 1.48f) : 1.32f;
+		const float DrawW = TextW * FitScale;
+		const float DrawH = TextH * FitScale;
+		const float DrawX = FMath::Max(HeaderLeftX, HeaderRightX - DrawW);
+		const float DrawY = HeaderTopY + FMath::Max(2.0f, (HeaderHeight - DrawH) * 0.5f);
 
-		if (MedFont)
-		{
-			float TextW = 0.0f, TextH = 0.0f;
-			Canvas->TextSize(MedFont, StageHeader, TextW, TextH);
-			const float MaxTextW = HeaderWidth - 18.0f;
-			const float FitScale = (TextW > KINDA_SMALL_NUMBER) ? FMath::Clamp(MaxTextW / TextW, 0.85f, 1.24f) : 1.10f;
-			const float DrawW = TextW * FitScale;
-			const float DrawH = TextH * FitScale;
-			const float DrawX = HeaderLeftX + FMath::Max(8.0f, (HeaderWidth - DrawW) * 0.5f);
-			const float DrawY = HeaderTopY + FMath::Max(6.0f, (HeaderHeight - DrawH) * 0.5f);
+		// Subtle crisp drop shadow for clean readability against scanlines (zero box/border)
+		FCanvasTextItem ShadowItem(FVector2D(DrawX + 1.5f, DrawY + 1.5f), FText::FromString(StageHeader), MedFont, FLinearColor(0.0f, 0.0f, 0.0f, 0.72f));
+		ShadowItem.Scale = FVector2D(FitScale, FitScale);
+		Canvas->DrawItem(ShadowItem);
 
-			FCanvasTextItem HeaderItem(FVector2D(DrawX, DrawY), FText::FromString(StageHeader), MedFont, PrimaryColor);
-			HeaderItem.Scale = FVector2D(FitScale, FitScale);
-			Canvas->DrawItem(HeaderItem);
-		}
+		FCanvasTextItem HeaderItem(FVector2D(DrawX, DrawY), FText::FromString(StageHeader), MedFont, PrimaryColor);
+		HeaderItem.Scale = FVector2D(FitScale, FitScale);
+		Canvas->DrawItem(HeaderItem);
 	}
 
 	// 2. Expanded Centered Tactical Green Compass Dial cleanly in the large central area (between Y=15% and Bottom DIST/SIGNAL Bar Y=81%)
@@ -539,22 +537,20 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 		FCanvasTileItem BottomBg(FVector2D(16.0f, BarTopY), FVector2D(W - 32.0f, BarHeight), BarBgCol);
 		BottomBg.BlendMode = SE_BLEND_Translucent;
 		Canvas->DrawItem(BottomBg);
-		Canvas->K2_DrawLine(
-			FVector2D(16.0f, BarTopY),
-			FVector2D(W - 16.0f, BarTopY),
-			2.0f,
-			bEscapeDoorProximityActive ? (bRedBlinkOn ? AlertRed : AlertRedDim) : PrimaryColor);
+		const FLinearColor BarTopLineCol = bEscapeDoorProximityActive ? (bRedBlinkOn ? AlertRed : AlertRedDim) : PrimaryColor;
+		Canvas->K2_DrawLine(FVector2D(16.0f, BarTopY), FVector2D(W - 16.0f, BarTopY), 2.0f, BarTopLineCol);
+		Canvas->K2_DrawLine(FVector2D(16.0f, BarTopY + BarHeight), FVector2D(W - 16.0f, BarTopY + BarHeight), 1.2f, DimColor);
 
-		// Vertical divider between DIST (left) and SIGNAL (right)
-		const float MidX = W * 0.46f;
-		Canvas->K2_DrawLine(FVector2D(MidX, BarTopY + 8.0f), FVector2D(MidX, BarTopY + BarHeight - 8.0f), 1.5f, DimColor);
+		// Vertical divider at EXACT screen center (X = 50%), aligned straight down with the radar's center vertical crosshair
+		const float MidX = W * 0.50f;
+		Canvas->K2_DrawLine(FVector2D(MidX, BarTopY + 6.0f), FVector2D(MidX, BarTopY + BarHeight - 6.0f), 1.8f, DimColor);
 
-		// Left: DIST
+		// Left side (X < 50%): DIST + distance readout
 		if (MedFont)
 		{
 			const FLinearColor DistLabelCol = bEscapeDoorProximityActive ? (bRedBlinkOn ? AlertRed : AlertRedDim) : DimColor;
-			FCanvasTextItem DistLabel(FVector2D(28.0f, BarTopY + 6.0f), FText::FromString(bEscapeDoorProximityActive ? TEXT("EXIT PROXIMITY") : TEXT("DIST")), MedFont, DistLabelCol);
-			DistLabel.Scale = FVector2D(1.10f, 1.10f);
+			FCanvasTextItem DistLabel(FVector2D(28.0f, BarTopY + 7.0f), FText::FromString(bEscapeDoorProximityActive ? TEXT("EXIT PROXIMITY") : TEXT("DIST")), MedFont, DistLabelCol);
+			DistLabel.Scale = FVector2D(1.08f, 1.08f);
 			Canvas->DrawItem(DistLabel);
 		}
 		if (LargeFont)
@@ -564,28 +560,28 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 				: TEXT("---");
 			const FLinearColor DistValCol = bEscapeDoorProximityActive ? (bRedBlinkOn ? AlertRed : AlertRedDim) : PrimaryColor;
 			FCanvasTextItem DistVal(FVector2D(28.0f, BarTopY + 30.0f), FText::FromString(DistStr), LargeFont, DistValCol);
-			DistVal.Scale = FVector2D(1.85f, 1.85f);
+			DistVal.Scale = FVector2D(1.80f, 1.80f);
 			Canvas->DrawItem(DistVal);
 		}
 
-		// Right: SIGNAL % + 5 ascending tactical signal bars
-		const float SigX = MidX + 16.0f;
+		// Right side (X > 50%): SIGNAL + percentage + 5 ascending tactical signal bars with balanced padding
+		const float SigX = MidX + 14.0f;
 		if (MedFont)
 		{
-			FCanvasTextItem SigLabel(FVector2D(SigX, BarTopY + 6.0f), FText::FromString(TEXT("SIGNAL")), MedFont, DimColor);
-			SigLabel.Scale = FVector2D(1.10f, 1.10f);
+			FCanvasTextItem SigLabel(FVector2D(SigX, BarTopY + 7.0f), FText::FromString(TEXT("SIGNAL")), MedFont, DimColor);
+			SigLabel.Scale = FVector2D(1.08f, 1.08f);
 			Canvas->DrawItem(SigLabel);
 
 			const FString PctStr = FString::Printf(TEXT("%d%%"), SignalPct);
 			FCanvasTextItem PctText(FVector2D(SigX, BarTopY + 32.0f), FText::FromString(PctStr), MedFont, PrimaryColor);
-			PctText.Scale = FVector2D(1.65f, 1.65f);
+			PctText.Scale = FVector2D(1.55f, 1.55f);
 			Canvas->DrawItem(PctText);
 		}
 
-		const float BarsStartX = SigX + 96.0f;
+		const float BarsStartX = MidX + 106.0f;
 		const float BarsBaseY = BarTopY + BarHeight - 10.0f;
-		const float BarWidth = 18.0f;
-		const float BarGap = 7.0f;
+		const float BarWidth = 17.0f;
+		const float BarGap = 6.0f;
 		for (int32 b = 0; b < 5; ++b)
 		{
 			const float BarH = 14.0f + static_cast<float>(b) * 9.5f;

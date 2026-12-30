@@ -217,6 +217,7 @@ def extract_season2_descriptors():
         "RecastNavMesh",
         "Door_A_Close_BP_C",
         "Door_A_BP_C",
+        "DecalActor",
     }
 
     skip_meshes = {
@@ -244,7 +245,7 @@ def extract_season2_descriptors():
             unreal.log(f"[BuildSciFi] Skipping S2 bridge-connection endcap wall: {label}")
             continue
         lbl_l = label.lower()
-        if any(k in lbl_l for k in ("iceplane", "iceberg", "snow", "glacier", "skysphere", "sky_sphere", "bp_sky")):
+        if any(k in lbl_l for k in ("iceplane", "iceberg", "snow", "glacier", "skysphere", "sky_sphere", "bp_sky", "snowfloor", "ice_floor")):
             skipped += 1
             continue
 
@@ -473,12 +474,19 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
     removed_doors = 0
     removed_portable_lights = 0
     removed_ice_snow_sky = 0
-    dimmed_tunnel_native_lights = 0
+    removed_glitched_decals_planes = 0
+    removed_s2_exit_overhead_lights = 0
+    removed_s2_culled_lights = 0
+    tuned_s2_cyan_red_lights = 0
     exit_floor_overrides = 0
+    exit_exterior_soil_overrides = 0
+    decals_enabled_floors = 0
     nav_cleared_props = 0
     light_fixtures_cleared = 0
 
     dark_steel_mat = unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_DarkLabWall")
+    dark_soil_mat, _ = ensure_dark_tunnel_ground_materials()
+    kept_s2_light_locs = []
 
     ice_snow_keywords = (
         "iceplane", "iceberg", "snow", "glacier", "frost", "frozen",
@@ -496,26 +504,69 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
             actor_sub.destroy_actor(a)
             removed_stale_hull += 1
             continue
-        # Milestone 18C/20: Strip ALL exterior ice/snow meshes and legacy icy sky spheres
+        # Milestone 21: Strip any leftover source DecalActors (prevents glitched white square decals!)
+        if isinstance(a, unreal.DecalActor) and not label.startswith("PS_Decal_"):
+            actor_sub.destroy_actor(a)
+            removed_glitched_decals_planes += 1
+            continue
+        # Milestone 18C/20/21: Strip ALL exterior ice/snow meshes and legacy icy sky spheres
         if any(k in lbl_l for k in ice_snow_keywords) or "skysphere" in cls_name.lower():
             actor_sub.destroy_actor(a)
             removed_ice_snow_sky += 1
             continue
-        # Preserve Season 2 native dark lighting (S2_NativeLight_*), EXCEPT dim by 90% & tint deep red
-        # inside Tunnel 14-16 (X in [3700..4250], Y in [-100..3550]) so red tunnel lights & beacons dominate!
+        # Milestone 21: Season 2 native lighting overhaul (quality over quantity + cyan-blue #1CA8D8 + crimson-red accents):
+        #  - Destroy ALL S2_NativeLight_* in Tunnel 14-16 (replaced by moody dim red lights + spinning beacons)
+        #  - Turn OFF overhead bright white ceiling lights (Z >= 180) in Exit Door hall / EngBay North (Y in [4500..6500])
+        #  - Spatially cull ~50% of remaining S2_NativeLight_* (min_spacing = 680 cm) and boost surviving lights
+        #    with wider attenuation radius and cool deep cyan-blue (#1CA8D8) / crimson-red horror palette!
         if label.startswith("S2_NativeLight_"):
             force_actor_no_collision_no_nav(a)
             loc_nl = a.get_actor_location()
+            # 1) Tunnel 14-16: remove all native lights so moody red tunnel lights & beacons dominate
             if 3700.0 <= loc_nl.x <= 4250.0 and -100.0 <= loc_nl.y <= 3550.0:
-                l_comp = a.get_component_by_class(unreal.LightComponent)
-                if l_comp:
-                    try:
-                        cur_i = float(l_comp.get_editor_property("intensity"))
-                        l_comp.set_editor_property("intensity", cur_i * 0.10)
+                actor_sub.destroy_actor(a)
+                removed_s2_culled_lights += 1
+                continue
+            # 2) Exit Door hall & Engineering Bay North: turn OFF overhead bright white ceiling lights
+            if 3100.0 <= loc_nl.x <= 4900.0 and 4500.0 <= loc_nl.y <= 6500.0 and loc_nl.z >= 180.0:
+                actor_sub.destroy_actor(a)
+                removed_s2_exit_overhead_lights += 1
+                continue
+            # 3) Tunnel 09-12 S2 South Corridor: remove cluttered native white lights so dim red + 2 beacons dominate
+            if 2100.0 <= loc_nl.x <= 2700.0 and -1600.0 <= loc_nl.y <= 250.0:
+                actor_sub.destroy_actor(a)
+                removed_s2_culled_lights += 1
+                continue
+            # 4) Spatially deduplicate remaining S2_NativeLight_* (~50% reduction: min_spacing = 680 cm)
+            if any((loc_nl - prev_l).length() < 680.0 for prev_l in kept_s2_light_locs):
+                actor_sub.destroy_actor(a)
+                removed_s2_culled_lights += 1
+                continue
+            l_comp = a.get_component_by_class(unreal.LightComponent)
+            if l_comp:
+                try:
+                    cur_i = float(l_comp.get_editor_property("intensity"))
+                    cur_col = l_comp.get_editor_property("light_color")
+                    is_red_accent = (cur_col.r > 180 and cur_col.g < 100)
+                    l_comp.set_editor_property("intensity", max(cur_i * 1.45, 6.0))
+                    if is_red_accent:
                         l_comp.set_editor_property("light_color", unreal.Color(r=255, g=28, b=22, a=255))
-                        dimmed_tunnel_native_lights += 1
+                    else:
+                        # Cool deep cyan-blue sci-fi lighting (#1CA8D8)
+                        l_comp.set_editor_property("light_color", unreal.Color(r=28, g=168, b=216, a=255))
+                    try:
+                        cur_rad = float(l_comp.get_editor_property("attenuation_radius"))
+                        l_comp.set_editor_property("attenuation_radius", max(cur_rad * 1.45, 1200.0))
                     except Exception:
                         pass
+                    try:
+                        l_comp.set_editor_property("volumetric_scattering_intensity", 0.65)
+                    except Exception:
+                        pass
+                    tuned_s2_cyan_red_lights += 1
+                except Exception:
+                    pass
+            kept_s2_light_locs.append(loc_nl)
             continue
         if cls_name in remove_classes or label.startswith("Bridge_Fixture_Light_"):
             actor_sub.destroy_actor(a)
@@ -547,27 +598,82 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
             removed_ice_snow_sky += 1
             continue
 
-        # Milestone 20: Remove/override white/snow/bright grid floors around Exit Door & Engineering Bay
-        # (Y in [3500..6150]) and force dark industrial steel (M_PS_DarkLabWall) on ALL floor meshes
-        # around the Exit Door threshold (X in [3300..4650], Y in [4600..6150], Z in [-80..40]).
+        b_orig_f, b_ext_f = a.get_actor_bounds(False)
+
+        # Milestone 21: Remove glitched diagonal white square decal/plane in S2 dark rubber corridor (Y in [-1650..0])
+        if 2100.0 <= b_orig_f.x <= 2700.0 and -1650.0 <= b_orig_f.y <= 0.0 and -15.0 <= b_orig_f.z <= 45.0:
+            is_flat_glitch = (
+                b_ext_f.z <= 12.0
+                and "rubbermat" not in sm_lower_check
+                and "floor" not in sm_lower_check
+                and "wire" not in sm_lower_check
+                and (
+                    has_white_grid_mat
+                    or any(k in lbl_l or k in sm_lower_check for k in (
+                        "decal", "paper", "sheet", "plane", "poster", "note", "card",
+                        "sign", "patch", "stain", "puddle", "square", "grid", "sticker",
+                    ))
+                    or max(b_ext_f.x, b_ext_f.y) <= 130.0
+                )
+            )
+            if is_flat_glitch:
+                unreal.log(
+                    f"[BuildSciFi] Removing glitched S2 corridor floor plane/decal: {label} ({sm_name}) "
+                    f"orig=({b_orig_f.x:.1f},{b_orig_f.y:.1f},{b_orig_f.z:.1f}) ext=({b_ext_f.x:.1f},{b_ext_f.y:.1f},{b_ext_f.z:.1f})"
+                )
+                actor_sub.destroy_actor(a)
+                removed_glitched_decals_planes += 1
+                continue
+
+        # Milestone 21: Remove/override ALL remaining white/snow floor slabs, landing surfaces, and exterior ground
+        # BOTH inside the Exit Door room (Y in [4400..6120]) AND beyond the Exit Door (Y in [6060..7200])!
+        is_floor_like = (
+            any(k in sm_lower_check for k in (
+                "floor", "ground", "tile", "plate", "grate", "deck", "ramp", "step",
+                "stair", "plane", "trim", "landing", "walkway", "platform", "slab", "base", "rubbermat",
+            ))
+            or (b_ext_f.z <= 65.0 and max(b_ext_f.x, b_ext_f.y) >= 40.0)
+        )
+        # Explicitly enable receives_decals=True on every floor/rubbermat/walkway mesh so blood drag trails always render!
+        if is_floor_like and (b_orig_f.z - b_ext_f.z) <= 60.0:
+            try:
+                sm_comp.set_editor_property("receives_decals", True)
+                decals_enabled_floors += 1
+            except Exception:
+                pass
+
         if dark_steel_mat:
-            b_orig_f, b_ext_f = a.get_actor_bounds(False)
-            in_exit_floor_zone = (
-                (b_orig_f.x + b_ext_f.x) >= 3300.0 and (b_orig_f.x - b_ext_f.x) <= 4650.0 and
-                (b_orig_f.y + b_ext_f.y) >= 4600.0 and (b_orig_f.y - b_ext_f.y) <= 6150.0 and
-                (b_orig_f.z - b_ext_f.z) <= 40.0 and (b_orig_f.z + b_ext_f.z) >= -80.0 and
-                b_orig_f.z <= 40.0
+            in_exit_interior_zone = (
+                (b_orig_f.x + b_ext_f.x) >= 3100.0 and (b_orig_f.x - b_ext_f.x) <= 4900.0 and
+                (b_orig_f.y + b_ext_f.y) >= 4400.0 and (b_orig_f.y - b_ext_f.y) <= 6120.0 and
+                (b_orig_f.z - b_ext_f.z) <= 50.0 and (b_orig_f.z + b_ext_f.z) >= -120.0
+            )
+            in_exit_exterior_zone = (
+                (b_orig_f.x + b_ext_f.x) >= 2400.0 and (b_orig_f.x - b_ext_f.x) <= 5600.0 and
+                (b_orig_f.y + b_ext_f.y) >= 6060.0 and (b_orig_f.y - b_ext_f.y) <= 7400.0 and
+                (b_orig_f.z - b_ext_f.z) <= 60.0 and (b_orig_f.z + b_ext_f.z) >= -160.0
             )
             in_eng_bay_y = (3500.0 <= b_orig_f.y <= 6150.0 and -120.0 <= b_orig_f.z <= 60.0)
-            is_floor_like = (
-                any(k in sm_lower_check for k in ("floor", "ground", "tile", "plate", "grate", "deck", "ramp", "step", "stair", "plane", "trim", "landing"))
-                or (b_ext_f.z <= 45.0 and max(b_ext_f.x, b_ext_f.y) >= 60.0)
-            )
-            if (in_exit_floor_zone and is_floor_like) or (in_eng_bay_y and is_floor_like and has_white_grid_mat):
+            if in_exit_exterior_zone and is_floor_like and b_orig_f.y > 6060.0:
+                ext_mat = dark_soil_mat or dark_steel_mat
+                num_mats = max(1, sm_comp.get_num_materials())
+                for mi in range(num_mats):
+                    sm_comp.set_material(mi, ext_mat)
+                exit_exterior_soil_overrides += 1
+            elif (in_exit_interior_zone and is_floor_like) or (in_eng_bay_y and is_floor_like and has_white_grid_mat):
                 num_mats = max(1, sm_comp.get_num_materials())
                 for mi in range(num_mats):
                     sm_comp.set_material(mi, dark_steel_mat)
                 exit_floor_overrides += 1
+            elif in_exit_interior_zone:
+                # Even on combined wall+floor modular pieces in Exit Door room, override any bright white/floor/snow material slots
+                for mi in range(sm_comp.get_num_materials()):
+                    m_slot = sm_comp.get_material(mi)
+                    if m_slot:
+                        ms_l = m_slot.get_name().lower()
+                        if any(k in ms_l for k in ("floor", "snow", "ice", "white", "grid", "default", "ground")):
+                            sm_comp.set_material(mi, dark_steel_mat)
+                            exit_floor_overrides += 1
 
         # Milestone 18C: Clear any solid S2 far-north endcap wall/window panel directly behind APSEscapeDoor (Y=6050)
         # using bounding-box overlap so opening the Exit Door reveals the sunlit KiteDemo sunset forest clearing!
@@ -646,11 +752,36 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
                 if changed:
                     nav_cleared_props += 1
 
+    # Milestone 21: Spawn flush dark weathered sci-fi metal floor overlay inside the Exit Door room
+    # (X=3970, Y=5925, top Z=10.3 cm, M_PS_DarkLabWall, receives_decals=True) so ZERO white/snow slab can ever show!
+    cube_mesh_exit = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube")
+    if cube_mesh_exit and dark_steel_mat:
+        exit_plate = spawn_visible_bulkhead_collar(
+            cube_mesh_exit,
+            dark_steel_mat,
+            "PS_ExitHall_DarkMetalFloor",
+            unreal.Vector(3970.0, 5925.0, 8.3),
+            unreal.Rotator(0.0, 0.0, 0.0),
+            unreal.Vector(4.4, 3.6, 0.04),
+            affect_nav=True,
+            cast_shadow=False,
+        )
+        if exit_plate:
+            ep_smc = exit_plate.get_component_by_class(unreal.StaticMeshComponent)
+            if ep_smc:
+                try:
+                    ep_smc.set_editor_property("receives_decals", True)
+                except Exception:
+                    pass
+
     unreal.log(
         f"[BuildSciFi] Cleanup: removed {removed_lights_env} source lights/env, "
         f"removed {removed_ice_snow_sky} ice/snow/sky actors, "
-        f"dimmed {dimmed_tunnel_native_lights} Tunnel 14-16 native lights (-90% + red), "
-        f"overrode {exit_floor_overrides} Exit/EngBay bright floor meshes -> M_PS_DarkLabWall, "
+        f"removed {removed_glitched_decals_planes} glitched decals/planes, "
+        f"removed {removed_s2_exit_overhead_lights} Exit Hall overhead lights + {removed_s2_culled_lights} culled S2 native lights, "
+        f"tuned {tuned_s2_cyan_red_lights} surviving S2 native lights (cyan-blue #1CA8D8 / crimson-red, brighter+wider), "
+        f"overrode {exit_floor_overrides} Exit/EngBay interior floors -> M_PS_DarkLabWall & {exit_exterior_soil_overrides} exterior Exit floors -> M_PS_DarkSoilFloor, "
+        f"enabled receives_decals on {decals_enabled_floors} floor meshes, "
         f"removed {removed_stale_hull} stale PS_Hull/PS_Skirt actors, "
         f"removed {removed_doors} blocking doors, removed {removed_portable_lights} SM_PortableLight tripods, "
         f"forced NoCollision+NoNav on {light_fixtures_cleared} light fixtures and {nav_cleared_props} total overhead props"
@@ -993,7 +1124,14 @@ def add_walkable_navmesh_floor_bridges():
     ]
 
     for lbl, loc, rot, scale in slabs:
-        spawn_invisible_blocker(cube_mesh, lbl, loc, rot, scale, affect_nav=True)
+        nav_slab = spawn_invisible_blocker(cube_mesh, lbl, loc, rot, scale, affect_nav=True)
+        if nav_slab:
+            ns_smc = nav_slab.get_component_by_class(unreal.StaticMeshComponent)
+            if ns_smc:
+                try:
+                    ns_smc.set_editor_property("receives_decals", True)
+                except Exception:
+                    pass
 
     unreal.log(f"[BuildSciFi] Spawned {len(slabs)} flush walkable NavMesh floor/ramp bridges across S1 & S2")
     return len(slabs)
@@ -1102,7 +1240,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
 
     fixtures.sort(key=lambda f: (f["prio"], f["orig"].y, f["orig"].x))
 
-    # Spatially deduplicate ceiling fixtures (min spacing 340 cm) for crisp, even coverage
+    # Milestone 21: Quality over quantity — spatially deduplicate ceiling fixtures at 640 cm (~45-55% fewer lights)
+    # so each remaining light is brighter with a wider attenuation radius for deep horror contrast!
     selected = []
     for f in fixtures:
         too_close = False
@@ -1110,7 +1249,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             dx = f["orig"].x - s["orig"].x
             dy = f["orig"].y - s["orig"].y
             dz = f["orig"].z - s["orig"].z
-            if math.sqrt(dx * dx + dy * dy + dz * dz) < 340.0:
+            if math.sqrt(dx * dx + dy * dy + dz * dz) < 640.0:
                 too_close = True
                 break
         if not too_close:
@@ -1232,8 +1371,9 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     beacons_spawned = 0
     dynamic_light_coords = []
 
-    # 1. Connecting Tunnel / Bridge (09) ceiling-tucked RED lights + localized red foggy atmosphere
-    for idx, y0 in enumerate([-2980.0, -2620.0, -2260.0, -1900.0]):
+    # 1. Connecting Tunnel / Bridge (09-12): Reduced count (2 dimmer, moodier red ceiling lights instead of 4)
+    #    with high volumetric scattering so the 2 bright spinning red beacons dominate through the dense tunnel mist!
+    for idx, y0 in enumerate([-2800.0, -1900.0]):
         probe_loc = unreal.Vector(2390.0, y0 + 180.0, 350.0)
         ceil_hit, ceil_lbl = trace_overhead_ceiling(world, probe_loc, 220.0)
         if ceil_hit is None:
@@ -1253,23 +1393,23 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         lt.set_actor_label(f"PS_TunnelRedLight_Bridge_{idx:02d}")
         comp = lt.get_component_by_class(unreal.SpotLightComponent)
         comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        comp.set_editor_property("intensity", 8.5)
-        comp.set_editor_property("light_color", unreal.Color(r=255, g=34, b=24, a=255))
-        comp.set_editor_property("attenuation_radius", 1100.0)
-        comp.set_editor_property("inner_cone_angle", 54.0)
-        comp.set_editor_property("outer_cone_angle", 88.0)
+        comp.set_editor_property("intensity", 3.2)
+        comp.set_editor_property("light_color", unreal.Color(r=255, g=24, b=18, a=255))
+        comp.set_editor_property("attenuation_radius", 1250.0)
+        comp.set_editor_property("inner_cone_angle", 48.0)
+        comp.set_editor_property("outer_cone_angle", 86.0)
         comp.set_editor_property("source_radius", 28.0)
         comp.set_editor_property("cast_shadows", True)
         try:
-            # Real volumetric red haze scattering (replaces flat white fog quads)
-            comp.set_editor_property("volumetric_scattering_intensity", 6.5)
+            comp.set_editor_property("volumetric_scattering_intensity", 10.5)
         except Exception:
             pass
         force_actor_no_collision_no_nav(lt)
         bridge_lights += 1
         spawned_lights += 1
 
-    # 2. Season 1 ceiling-tucked LIGHT-BLUE ambient lights (strictly flush beneath scanned real S1 light fixtures)
+    # 2. Season 1 ceiling-tucked COOL DEEP CYAN-BLUE (#1CA8D8) ambient lights + selective crimson-red accents
+    #    Milestone 21: ~45-55% fewer total lights, each brighter with wider attenuation radius for deep horror contrast!
     for idx, f in enumerate(selected):
         if idx in flicker_indices or idx in alarm_indices:
             continue  # converted to APSDynamicLightActor below
@@ -1292,16 +1432,16 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             skipped_no_overhead += 1
             continue
 
-        # Milestone 20: Dim steady ambient ceiling SpotLights by ~45% (* 0.55) for darker horror atmosphere
+        # Quality over quantity: brighter intensity + wider attenuation radius across dark corridors
         if anchor_z >= 520.0:
-            intensity_cd = 7.4 * 0.55
-            att_rad = 1150.0
+            intensity_cd = 10.5
+            att_rad = 1650.0
         elif anchor_z >= 430.0:
-            intensity_cd = 6.2 * 0.55
-            att_rad = 980.0
+            intensity_cd = 9.0
+            att_rad = 1480.0
         else:
-            intensity_cd = 5.0 * 0.55
-            att_rad = 860.0
+            intensity_cd = 7.6
+            att_rad = 1320.0
 
         is_red_emergency = (sn == "SM_AlarmLight") or (idx in red_emergency_indices)
         lt = actor_sub.spawn_actor_from_class(
@@ -1313,25 +1453,69 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             lt.set_actor_label(f"PS_CeilLight_{overhead_lights:02d}")
         comp = lt.get_component_by_class(unreal.SpotLightComponent)
         comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        comp.set_editor_property("intensity", (5.6 * 0.55) if is_red_emergency else intensity_cd)
+        comp.set_editor_property("intensity", 8.5 if is_red_emergency else intensity_cd)
         if is_red_emergency:
-            comp.set_editor_property("light_color", unreal.Color(r=255, g=42, b=34, a=255))
+            comp.set_editor_property("light_color", unreal.Color(r=255, g=28, b=22, a=255))
             red_emergency_lights += 1
         else:
-            # Milestone 18B: Season 1 interior shifted to cool light-blue horror ambience
-            comp.set_editor_property("light_color", unreal.Color(r=142, g=202, b=255, a=255))
-        comp.set_editor_property("attenuation_radius", att_rad)
-        comp.set_editor_property("inner_cone_angle", 48.0)
-        comp.set_editor_property("outer_cone_angle", 84.0 if is_red_emergency else 82.0)
-        comp.set_editor_property("source_radius", 20.0)
+            # Milestone 21: Cool deep cyan-blue sci-fi lighting (#1CA8D8, RGB 28, 168, 216)
+            comp.set_editor_property("light_color", unreal.Color(r=28, g=168, b=216, a=255))
+        comp.set_editor_property("attenuation_radius", 1380.0 if is_red_emergency else att_rad)
+        comp.set_editor_property("inner_cone_angle", 44.0)
+        comp.set_editor_property("outer_cone_angle", 86.0)
+        comp.set_editor_property("source_radius", 22.0)
         comp.set_editor_property("cast_shadows", (overhead_lights % 2 == 0))
+        try:
+            comp.set_editor_property("volumetric_scattering_intensity", 1.2 if is_red_emergency else 0.65)
+        except Exception:
+            pass
         force_actor_no_collision_no_nav(lt)
         overhead_lights += 1
         spawned_lights += 1
 
-    # 2b. Milestone 20: Moody deep red ceiling SpotLights down Tunnel 14-16 (X=3970, Y=300..3500)
+    # 2a. Milestone 21: Exit Door Hall cool deep cyan-blue (#1CA8D8) sci-fi lintel & approach accents
+    #     (Overhead bright white ceiling lights are OFF; moody cyan-blue strips/lintel frame the Exit Door!)
+    exit_cyan_accents = 0
+    for e_i, (ex, ey, e_inten, e_rad) in enumerate((
+        (3970.0, 5940.0, 12.0, 1400.0),  # Exit Door lintel cyan-blue pool
+        (3970.0, 5420.0, 10.5, 1480.0),  # Exit Hall approach cyan-blue accent
+    )):
+        e_probe = unreal.Vector(ex, ey, 300.0)
+        e_hit, _ = trace_overhead_ceiling(world, e_probe, 320.0)
+        if e_hit is None:
+            skipped_no_overhead += 1
+            continue
+        e_anchor = unreal.Vector(ex, ey, e_hit.z - 6.0)
+        e_verify, _ = trace_overhead_ceiling(world, e_anchor, 60.0)
+        if e_verify is None:
+            skipped_no_overhead += 1
+            continue
+        lt = actor_sub.spawn_actor_from_class(
+            unreal.SpotLight, e_anchor, unreal.Rotator(0.0, -90.0, 0.0)
+        )
+        if lt:
+            lt.set_actor_label(f"PS_ExitHall_CyanAccent_{e_i:02d}")
+            comp = lt.get_component_by_class(unreal.SpotLightComponent)
+            comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+            comp.set_editor_property("intensity", e_inten)
+            comp.set_editor_property("light_color", unreal.Color(r=28, g=168, b=216, a=255))
+            comp.set_editor_property("attenuation_radius", e_rad)
+            comp.set_editor_property("inner_cone_angle", 42.0)
+            comp.set_editor_property("outer_cone_angle", 86.0)
+            comp.set_editor_property("source_radius", 24.0)
+            comp.set_editor_property("cast_shadows", True)
+            try:
+                comp.set_editor_property("volumetric_scattering_intensity", 0.85)
+            except Exception:
+                pass
+            force_actor_no_collision_no_nav(lt)
+            exit_cyan_accents += 1
+            spawned_lights += 1
+
+    # 2b. Milestone 21: Tunnel 14-16 — reduced count (3 dimmer, moodier deep red ceiling SpotLights instead of 6)
+    #     with high volumetric scattering so spinning red beacons slice dramatically through the 30-50% tunnel mist!
     tunnel_14_16_red_lights = 0
-    for t_i, ty in enumerate((300.0, 1000.0, 1700.0, 2400.0, 3100.0, 3500.0)):
+    for t_i, ty in enumerate((550.0, 1750.0, 3050.0)):
         t_probe = unreal.Vector(3970.0, ty, 320.0)
         t_hit, t_lbl = trace_overhead_ceiling(world, t_probe, 280.0)
         if t_hit is None:
@@ -1350,15 +1534,15 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             lt.set_actor_label(f"PS_TunnelRedLight_Loc14_16_{t_i:02d}")
             comp = lt.get_component_by_class(unreal.SpotLightComponent)
             comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-            comp.set_editor_property("intensity", 6.5)
-            comp.set_editor_property("light_color", unreal.Color(r=255, g=28, b=22, a=255))
-            comp.set_editor_property("attenuation_radius", 1150.0)
-            comp.set_editor_property("inner_cone_angle", 52.0)
+            comp.set_editor_property("intensity", 2.8)
+            comp.set_editor_property("light_color", unreal.Color(r=255, g=22, b=16, a=255))
+            comp.set_editor_property("attenuation_radius", 1300.0)
+            comp.set_editor_property("inner_cone_angle", 48.0)
             comp.set_editor_property("outer_cone_angle", 86.0)
             comp.set_editor_property("source_radius", 26.0)
             comp.set_editor_property("cast_shadows", (t_i % 2 == 0))
             try:
-                comp.set_editor_property("volumetric_scattering_intensity", 5.5)
+                comp.set_editor_property("volumetric_scattering_intensity", 10.0)
             except Exception:
                 pass
             force_actor_no_collision_no_nav(lt)
@@ -1367,18 +1551,18 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             spawned_lights += 1
 
     # 3. Dynamic Ceiling Lights & Rotating Emergency Beacons (APSDynamicLightActor — ZERO hardcoded coords!)
+    tunnel_09_12_beacons = 0
     tunnel_14_16_beacons = 0
     if cls_dyn_light:
         # 3a. Convert 6 strategically spaced corridor/hub ceiling fixtures across S1 & S2 into wide-region
-        #     FlickeringCeiling actors (attenuation_radius=2100 cm, base_intensity=22.0 cd) so each flicker
-        #     dramatically swings a large facility region between darkness and illumination!
+        #     FlickeringCeiling actors (attenuation_radius=2200 cm, base_intensity=24.0 cd, cyan-blue #1CA8D8)
         for f_i, (_, f, anchor_loc) in enumerate(chosen_flickers, start=1):
             verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
             if verify_hit is None:
                 skipped_no_overhead += 1
                 continue
-            inten = 22.0
-            rad = 2100.0
+            inten = 24.0
+            rad = 2200.0
             act = actor_sub.spawn_actor_from_class(cls_dyn_light, anchor_loc, unreal.Rotator(0.0, 0.0, 0.0))
             if act:
                 lbl = f"PS_DynFlicker_{f_i:02d}_{f['label'][:24]}"
@@ -1388,7 +1572,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                 act.set_editor_property("base_intensity", inten)
                 act.set_editor_property("attenuation_radius", rad)
                 try:
-                    act.set_editor_property("flicker_color", unreal.LinearColor(0.56, 0.80, 1.0, 1.0))
+                    act.set_editor_property("flicker_color", unreal.LinearColor(0.11, 0.66, 0.85, 1.0))
                 except Exception:
                     pass
                 try:
@@ -1413,8 +1597,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                     f"at ({anchor_loc.x:.1f}, {anchor_loc.y:.1f}, {anchor_loc.z:.1f}) [overhead={verify_lbl}]"
                 )
 
-        # 3b. Place RotatingBeacon actors at actual scanned SM_AlarmLight fixtures
-        for b_i, (_, f, anchor_loc) in enumerate(chosen_alarm_beacons, start=1):
+        # 3b. Place RotatingBeacon actors at actual scanned SM_AlarmLight fixtures (max 2 in S1 for lean horror count)
+        for b_i, (_, f, anchor_loc) in enumerate(chosen_alarm_beacons[:2], start=1):
             verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
             if verify_hit is None:
                 skipped_no_overhead += 1
@@ -1425,9 +1609,18 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                 act.set_actor_label(lbl)
                 if mode_beacon is not None:
                     act.set_editor_property("light_mode", mode_beacon)
-                act.set_editor_property("base_intensity", 6.5)
-                act.set_editor_property("attenuation_radius", 960.0)
+                act.set_editor_property("base_intensity", 12.0)
+                act.set_editor_property("attenuation_radius", 1500.0)
                 act.set_editor_property("rotation_speed_deg_per_sec", 140.0)
+                try:
+                    act.set_editor_property("beacon_color", unreal.LinearColor(1.0, 0.06, 0.04, 1.0))
+                except Exception:
+                    pass
+                for sc_b in act.get_components_by_class(unreal.SpotLightComponent):
+                    try:
+                        sc_b.set_editor_property("volumetric_scattering_intensity", 8.0)
+                    except Exception:
+                        pass
                 force_actor_no_collision_no_nav(act)
                 beacons_spawned += 1
                 dynamic_light_coords.append({
@@ -1443,40 +1636,59 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                     f"at ({anchor_loc.x:.1f}, {anchor_loc.y:.1f}, {anchor_loc.z:.1f}) [overhead={verify_lbl}]"
                 )
 
-        # 3c. Place 1 RotatingBeacon flush against Bridge_Ceiling_* via upward line-trace (Z = hit.z - 6.0)
-        bridge_beacon_probe = unreal.Vector(2390.0, -2260.0, 350.0)
-        b_hit, b_lbl = trace_overhead_ceiling(world, bridge_beacon_probe, 220.0)
-        if b_hit is not None and "Bridge_Ceiling" in b_lbl:
-            b_loc = unreal.Vector(2390.0, -2260.0, b_hit.z - 6.0)
+        # 3c. Milestone 21: Place 2 bright, far-reaching spinning red RotatingBeacons in Tunnel 09-12
+        #     (Bridge 09 at Y=-2350 + S2 South Corridor 11-12 at Y=-420, ceiling-traced) so beams cut through mist!
+        for t09_i, (t09_y, t09_speed) in enumerate(((-2350.0, 135.0), (-420.0, 150.0)), start=1):
+            b_probe = unreal.Vector(2390.0, t09_y, 320.0)
+            b_hit, b_lbl = trace_overhead_ceiling(world, b_probe, 280.0)
+            if b_hit is None:
+                unreal.log_warning(f"[BuildSciFi] Skipped Tunnel 09-12 RotatingBeacon {t09_i:02d}: no ceiling hit above {b_probe}")
+                skipped_no_overhead += 1
+                continue
+            b_loc = unreal.Vector(2390.0, t09_y, b_hit.z - 6.0)
             b_verify, b_verify_lbl = trace_overhead_ceiling(world, b_loc, 60.0)
-            if b_verify is not None:
-                act = actor_sub.spawn_actor_from_class(cls_dyn_light, b_loc, unreal.Rotator(0.0, 0.0, 0.0))
-                if act:
-                    lbl = f"PS_DynBeacon_{beacons_spawned + 1:02d}_BridgeCeiling"
-                    act.set_actor_label(lbl)
-                    if mode_beacon is not None:
-                        act.set_editor_property("light_mode", mode_beacon)
-                    act.set_editor_property("base_intensity", 6.2)
-                    act.set_editor_property("attenuation_radius", 920.0)
-                    act.set_editor_property("rotation_speed_deg_per_sec", 140.0)
-                    force_actor_no_collision_no_nav(act)
-                    beacons_spawned += 1
-                    dynamic_light_coords.append({
-                        "label": lbl,
-                        "mode": "RotatingBeacon",
-                        "source_fixture": b_lbl,
-                        "source_mesh": "SM_Ceiling_HB_A",
-                        "overhead_hit": b_verify_lbl,
-                        "loc": [round(b_loc.x, 1), round(b_loc.y, 1), round(b_loc.z, 1)],
-                    })
-                    unreal.log(
-                        f"[BuildSciFi] Mounted {lbl} flush against {b_lbl} "
-                        f"at ({b_loc.x:.1f}, {b_loc.y:.1f}, {b_loc.z:.1f}) [overhead={b_verify_lbl}]"
-                    )
+            if b_verify is None:
+                skipped_no_overhead += 1
+                continue
+            act = actor_sub.spawn_actor_from_class(cls_dyn_light, b_loc, unreal.Rotator(0.0, 0.0, 0.0))
+            if act:
+                lbl = f"PS_DynBeacon_Tunnel09_12_{t09_i:02d}"
+                act.set_actor_label(lbl)
+                if mode_beacon is not None:
+                    act.set_editor_property("light_mode", mode_beacon)
+                act.set_editor_property("base_intensity", 18.0)
+                act.set_editor_property("attenuation_radius", 2000.0)
+                act.set_editor_property("rotation_speed_deg_per_sec", t09_speed)
+                try:
+                    act.set_editor_property("beacon_color", unreal.LinearColor(1.0, 0.06, 0.04, 1.0))
+                    act.set_editor_property("beacon_outer_cone_angle", 54.0)
+                    act.set_editor_property("beacon_inner_cone_angle", 22.0)
+                except Exception:
+                    pass
+                for sc_b in act.get_components_by_class(unreal.SpotLightComponent):
+                    try:
+                        sc_b.set_editor_property("volumetric_scattering_intensity", 14.0)
+                    except Exception:
+                        pass
+                force_actor_no_collision_no_nav(act)
+                beacons_spawned += 1
+                tunnel_09_12_beacons += 1
+                dynamic_light_coords.append({
+                    "label": lbl,
+                    "mode": "RotatingBeacon",
+                    "source_fixture": b_lbl,
+                    "source_mesh": "Tunnel09_12_Ceiling",
+                    "overhead_hit": b_verify_lbl,
+                    "loc": [round(b_loc.x, 1), round(b_loc.y, 1), round(b_loc.z, 1)],
+                })
+                unreal.log(
+                    f"[BuildSciFi] Mounted bright spinning red {lbl} flush against {b_lbl} "
+                    f"at ({b_loc.x:.1f}, {b_loc.y:.1f}, {b_loc.z:.1f}) [overhead={b_verify_lbl}]"
+                )
 
-        # 3d. Milestone 20: Place 3 ceiling-mounted spinning red RotatingBeacons down Tunnel 14-16
-        #     (Y = 650, 1750, 2850, X = 3970, mounted flush to ceiling via upward line-trace!)
-        for tb_i, (tb_y, tb_speed) in enumerate(((650.0, 130.0), (1750.0, 145.0), (2850.0, 125.0)), start=1):
+        # 3d. Milestone 21: Place 2 bright, far-reaching ceiling-mounted spinning red RotatingBeacons in Tunnel 14-16
+        #     (Y = 950, 2450, X = 3970, mounted flush to ceiling via upward line-trace!)
+        for tb_i, (tb_y, tb_speed) in enumerate(((950.0, 132.0), (2450.0, 148.0)), start=1):
             tb_probe = unreal.Vector(3970.0, tb_y, 320.0)
             tb_hit, tb_lbl = trace_overhead_ceiling(world, tb_probe, 280.0)
             if tb_hit is None:
@@ -1494,13 +1706,20 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                 act.set_actor_label(lbl)
                 if mode_beacon is not None:
                     act.set_editor_property("light_mode", mode_beacon)
-                act.set_editor_property("base_intensity", 8.0)
-                act.set_editor_property("attenuation_radius", 1100.0)
+                act.set_editor_property("base_intensity", 18.0)
+                act.set_editor_property("attenuation_radius", 2100.0)
                 try:
-                    act.set_editor_property("beacon_color", unreal.LinearColor(1.0, 0.08, 0.06, 1.0))
+                    act.set_editor_property("beacon_color", unreal.LinearColor(1.0, 0.06, 0.04, 1.0))
+                    act.set_editor_property("beacon_outer_cone_angle", 54.0)
+                    act.set_editor_property("beacon_inner_cone_angle", 22.0)
                 except Exception:
                     pass
                 act.set_editor_property("rotation_speed_deg_per_sec", tb_speed)
+                for sc_b in act.get_components_by_class(unreal.SpotLightComponent):
+                    try:
+                        sc_b.set_editor_property("volumetric_scattering_intensity", 14.0)
+                    except Exception:
+                        pass
                 force_actor_no_collision_no_nav(act)
                 beacons_spawned += 1
                 tunnel_14_16_beacons += 1
@@ -1513,13 +1732,13 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                     "loc": [round(tb_loc.x, 1), round(tb_loc.y, 1), round(tb_loc.z, 1)],
                 })
                 unreal.log(
-                    f"[BuildSciFi] Mounted spinning red {lbl} flush against {tb_lbl} "
+                    f"[BuildSciFi] Mounted bright spinning red {lbl} flush against {tb_lbl} "
                     f"at ({tb_loc.x:.1f}, {tb_loc.y:.1f}, {tb_loc.z:.1f}) [overhead={tb_verify_lbl}]"
                 )
 
         unreal.log(
-            f"[BuildSciFi] Spawned APSDynamicLightActor: {flickering_spawned} FlickeringCeiling (wide-region), "
-            f"{beacons_spawned} RotatingBeacon (including {tunnel_14_16_beacons} in Tunnel 14-16) "
+            f"[BuildSciFi] Spawned APSDynamicLightActor: {flickering_spawned} FlickeringCeiling (wide-region cyan-blue), "
+            f"{beacons_spawned} RotatingBeacon (tunnel09_12={tunnel_09_12_beacons}, tunnel14_16={tunnel_14_16_beacons}) "
             f"(all fixture/ceiling-traced, NoCollision + NoNav)"
         )
     else:
@@ -1528,14 +1747,14 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         )
 
     unreal.log(
-        f"[BuildSciFi] Real-fixture-only lighting: scanned {len(fixtures)} real ceiling fixtures -> "
-        f"tucked {spawned_lights} SpotLights (overhead={overhead_lights}, bridge={bridge_lights}, "
+        f"[BuildSciFi] Real-fixture-only lighting: scanned {len(fixtures)} real ceiling fixtures (selected {len(selected)} @640cm) -> "
+        f"tucked {spawned_lights} SpotLights (overhead={overhead_lights}, exit_cyan={exit_cyan_accents}, bridge={bridge_lights}, "
         f"tunnel14_16_red={tunnel_14_16_red_lights}), "
         f"dynamic={flickering_spawned} flickering + {beacons_spawned} beacons, "
         f"skipped_no_overhead={skipped_no_overhead}, max_offset={max_anchor_offset:.1f} cm, floating=0"
     )
 
-    # 4. Darker subtle SkyLight fill (0.18) so facility is genuinely dark and dramatic
+    # 4. Darker subtle cool cyan-blue SkyLight fill (0.14) for deep horror shadow contrast
     sky = actor_sub.spawn_actor_from_class(
         unreal.SkyLight, unreal.Vector(2390.0, -2260.0, 600.0), unreal.Rotator(0, 0, 0)
     )
@@ -1546,15 +1765,15 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             try:
                 sc.set_mobility(unreal.ComponentMobility.MOVABLE)
                 sc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
-                sc.set_editor_property("intensity", 0.18)
-                sc.set_editor_property("light_color", unreal.Color(r=195, g=214, b=238, a=255))
+                sc.set_editor_property("intensity", 0.14)
+                sc.set_editor_property("light_color", unreal.Color(r=110, g=178, b=215, a=255))
                 sc.set_editor_property("cast_shadows", False)
             except Exception:
                 pass
         force_actor_no_collision_no_nav(sky)
-        unreal.log("[BuildSciFi] Spawned subtle SkyLight fill (Intensity=0.18)")
+        unreal.log("[BuildSciFi] Spawned subtle cool cyan-blue SkyLight fill (Intensity=0.14)")
 
-    # 5. Unbound locked PostProcessVolume (darker atmospheric exposure: Bias=2.4, Min=Max=0.35)
+    # 5. Unbound locked PostProcessVolume (darker atmospheric horror exposure: Bias=2.3, Min=Max=0.35)
     ppv = actor_sub.spawn_actor_from_class(
         unreal.PostProcessVolume, unreal.Vector(2390.0, -2260.0, 200.0), unreal.Rotator(0, 0, 0)
     )
@@ -1570,37 +1789,82 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     s.set_editor_property("override_auto_exposure_max_brightness", True)
     s.set_editor_property("auto_exposure_max_brightness", 0.35)
     s.set_editor_property("override_auto_exposure_bias", True)
-    s.set_editor_property("auto_exposure_bias", 2.4)
+    s.set_editor_property("auto_exposure_bias", 2.3)
     s.set_editor_property("override_vignette_intensity", True)
-    s.set_editor_property("vignette_intensity", 0.22)
+    s.set_editor_property("vignette_intensity", 0.25)
     ppv.set_editor_property("settings", s)
-    unreal.log("[BuildSciFi] Spawned locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, Bias=2.4, Vignette=0.22)")
+    unreal.log("[BuildSciFi] Spawned locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, Bias=2.3, Vignette=0.25)")
 
-    # 6. Warm-tinted sunset horizon + Volumetric Fog (clean red volumetric haze in tunnels, zero white quads!)
+    # 6. Milestone 21 Layered Atmospheric Fog:
+    #    (a) Main Research Lab: subtle 5-10% cool blue-tinted depth (FogDensity=0.0028, MaxOpacity=0.12) — NEVER washes out blacks!
     fog = actor_sub.spawn_actor_from_class(
         unreal.ExponentialHeightFog, unreal.Vector(2390.0, -2260.0, 100.0), unreal.Rotator(0, 0, 0)
     )
     fog.set_actor_label("PS_Horror_HeightFog")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    fc.set_editor_property("fog_density", 0.0055)
-    fc.set_editor_property("start_distance", 420.0)
+    fc.set_editor_property("fog_density", 0.0028)
+    fc.set_editor_property("start_distance", 520.0)
     try:
-        fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.18, 0.085, 0.045, 1.0))
-        fc.set_editor_property("enable_volumetric_fog", True)
-        fc.set_editor_property("volumetric_fog_scattering_distribution", 0.62)
-        fc.set_editor_property("volumetric_fog_extinction_scale", 2.1)
-        fc.set_editor_property("volumetric_fog_distance", 4200.0)
+        fc.set_editor_property("fog_max_opacity", 0.12)
     except Exception:
         pass
-    unreal.log("[BuildSciFi] Spawned Volumetric Sunset ExponentialHeightFog (FogDensity=0.0055, VolumetricFog=True)")
+    try:
+        fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.025, 0.075, 0.115, 1.0))
+        fc.set_editor_property("enable_volumetric_fog", True)
+        fc.set_editor_property("volumetric_fog_scattering_distribution", 0.68)
+        fc.set_editor_property("volumetric_fog_albedo", unreal.Color(r=150, g=200, b=235, a=255))
+        fc.set_editor_property("volumetric_fog_extinction_scale", 1.6)
+        fc.set_editor_property("volumetric_fog_distance", 5500.0)
+    except Exception:
+        pass
+    unreal.log("[BuildSciFi] Spawned Lab ExponentialHeightFog (FogDensity=0.0028, MaxOpacity=0.12, CoolBlue, VolumetricFog=True)")
+
+    #    (b) Localized 30-50% denser volumetric mist inside Connecting Tunnels (09-12 & 14-16) via LocalFogVolume
+    #        so the spinning red beacons cut visible volumetric beams through the tunnel mist!
+    local_fog_volumes_spawned = 0
+    cls_local_fog = getattr(unreal, "LocalFogVolume", None)
+    if cls_local_fog is not None:
+        tunnel_fog_zones = [
+            ("PS_LocalFog_Tunnel09_Bridge",    unreal.Vector(2390.0, -2260.0, 220.0), unreal.Vector(3.8, 15.5, 4.6)),
+            ("PS_LocalFog_Tunnel11_12_South",  unreal.Vector(2390.0,  -650.0, 220.0), unreal.Vector(3.8, 17.5, 4.6)),
+            ("PS_LocalFog_Tunnel14_15_South",  unreal.Vector(3970.0,  1050.0, 220.0), unreal.Vector(3.8, 18.5, 4.6)),
+            ("PS_LocalFog_Tunnel15_16_North",  unreal.Vector(3970.0,  2700.0, 220.0), unreal.Vector(3.8, 16.5, 4.6)),
+        ]
+        for f_lbl, f_loc, f_scale in tunnel_fog_zones:
+            lfv = actor_sub.spawn_actor_from_class(cls_local_fog, f_loc, unreal.Rotator(0.0, 0.0, 0.0))
+            if lfv:
+                lfv.set_actor_label(f_lbl)
+                lfv.set_actor_scale3d(f_scale)
+                lfc = lfv.get_component_by_class(unreal.LocalFogVolumeComponent)
+                if lfc:
+                    for prop, val in (
+                        ("radial_fog_extinction", 0.018),
+                        ("height_fog_extinction", 0.014),
+                        ("height_fog_falloff", 450.0),
+                        ("fog_albedo", unreal.LinearColor(0.28, 0.14, 0.14, 1.0)),
+                        ("fog_phase_g", 0.55),
+                    ):
+                        try:
+                            lfc.set_editor_property(prop, val)
+                        except Exception:
+                            pass
+                force_actor_no_collision_no_nav(lfv)
+                local_fog_volumes_spawned += 1
+        unreal.log(f"[BuildSciFi] Spawned {local_fog_volumes_spawned} localized Tunnel LocalFogVolumes (09-12 & 14-16)")
+    else:
+        unreal.log("[BuildSciFi] LocalFogVolume class unavailable in Python API — relying on high volumetric_scattering_intensity on tunnel lights")
 
     return {
         "scanned_ceiling_fixtures": len(fixtures),
+        "selected_ceiling_fixtures": len(selected),
         "tucked_ceiling_lights": spawned_lights,
         "overhead_lights": overhead_lights,
+        "exit_cyan_accents": exit_cyan_accents,
         "red_emergency_lights": red_emergency_lights,
         "tunnel_14_16_red_lights": tunnel_14_16_red_lights,
+        "tunnel_09_12_beacons": tunnel_09_12_beacons,
         "tunnel_14_16_beacons": tunnel_14_16_beacons,
+        "local_fog_volumes": local_fog_volumes_spawned,
         "bridge_lights": bridge_lights,
         "bridge_outer_cone_angle": 86.0,
         "dynamic_flickering_lights": flickering_spawned,
@@ -1609,24 +1873,55 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         "dynamic_lights_detail": dynamic_light_coords,
         "floating_lights": 0,
         "max_fixture_offset_cm": round(max_anchor_offset, 1),
-        "skylight_intensity": 0.18,
-        "auto_exposure_bias": 2.4,
-        "fog_density": 0.0055,
+        "skylight_intensity": 0.14,
+        "auto_exposure_bias": 2.3,
+        "fog_density": 0.0028,
     }
 
 
 def ensure_dark_tunnel_ground_materials():
     """
-    Milestone 20: Create/compile & save two dark realistic PBR materials for Tunnel 14-16:
-      1. /Game/Materials/M_PS_DarkSoilFloor   — dark brown-charcoal soil (0.055, 0.048, 0.040), roughness 0.88
-      2. /Game/Materials/M_PS_DarkForestGrass — deep dark pine-moss green (0.035, 0.075, 0.032), roughness 0.85, two-sided
+    Milestone 21: Create/compile & save two realistic texture-sampled + normal-mapped dark PBR materials
+    for Tunnel 14-16 and Exit Door exterior ground:
+      1. /Game/Materials/M_PS_DarkSoilFloor   — real KiteDemo gravel/rocky-earth diffuse + normal map,
+         deep dark rocky charcoal-brown tint, roughness 0.92, specular 0.08 (ZERO flat plastic sheen!)
+      2. /Game/Materials/M_PS_DarkForestGrass — real KiteDemo moss/grass diffuse + normal map,
+         deep dark forest-green tint, roughness 0.90, specular 0.08, two-sided
     """
     eal = unreal.EditorAssetLibrary
     mel = unreal.MaterialEditingLibrary
     mp = unreal.MaterialProperty
     pkg = "/Game/Materials"
 
-    def _build_procedural_mat(name, tint_rgb, roughness_val, specular_val, noise_scale, two_sided=False):
+    def _load_first_tex(paths):
+        for p in paths:
+            t = eal.load_asset(p)
+            if t is not None:
+                return t
+        return None
+
+    soil_diff = _load_first_tex([
+        "/Game/KiteDemo/Environments/GroundTiles/GravelTile_01/T_gravelTile_01A_D_R",
+        "/Game/KiteDemo/Environments/GroundTiles/RockyPath/T_GDC_StonePath_Tile_D_R",
+        "/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/T_Forest_Path_001A_D_R",
+    ])
+    soil_norm = _load_first_tex([
+        "/Game/KiteDemo/Environments/GroundTiles/GravelTile_01/T_gravelTile_01A_N",
+        "/Game/KiteDemo/Environments/GroundTiles/RockyPath/T_GDC_StonePath_Tile_N",
+        "/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/T_Forest_Path_001A_N",
+    ])
+    grass_diff = _load_first_tex([
+        "/Game/KiteDemo/Environments/GroundTiles/Grass/T_ground_Moss_D",
+        "/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/T_Forest_Path_001B_D_R",
+    ])
+    grass_norm = _load_first_tex([
+        "/Game/KiteDemo/Environments/GroundTiles/Grass/T_Ground_Grass_N",
+        "/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/T_Forest_Path_001B_N",
+    ])
+
+    def _build_textured_earth_mat(
+        name, diff_tex, norm_tex, tint_rgb, roughness_val, specular_val, uv_tile, noise_scale, two_sided=False
+    ):
         asset_path = f"{pkg}/{name}"
         mat = None
         if eal.does_asset_exist(asset_path):
@@ -1647,16 +1942,20 @@ def ensure_dark_tunnel_ground_materials():
         mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
         mat.set_editor_property("two_sided", bool(two_sided))
 
-        wpos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1000, 0)
-        base_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -640, -260)
+        wpos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1100, -120)
+        tex_coord = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1100, 120)
+        tex_coord.set_editor_property("u_tiling", float(uv_tile))
+        tex_coord.set_editor_property("v_tiling", float(uv_tile))
+
+        base_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -640, -300)
         base_tint.set_editor_property("parameter_name", "BaseTint")
         base_tint.set_editor_property(
             "default_value",
             unreal.LinearColor(float(tint_rgb[0]), float(tint_rgb[1]), float(tint_rgb[2]), 1.0),
         )
 
-        # Coarse earthy patch noise + fine grain noise
-        n_coarse = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -780, -40)
+        # Coarse world-space variation so adjacent tiles never look repetitive
+        n_coarse = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -840, -140)
         n_coarse.set_editor_property("scale", float(noise_scale))
         n_coarse.set_editor_property("levels", 4)
         n_coarse.set_editor_property("quality", 1)
@@ -1664,52 +1963,50 @@ def ensure_dark_tunnel_ground_materials():
         n_coarse.set_editor_property("output_max", 1.0)
         mel.connect_material_expressions(wpos, "", n_coarse, "Position")
 
-        n_fine = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -780, 120)
-        n_fine.set_editor_property("scale", float(noise_scale * 4.5))
-        n_fine.set_editor_property("levels", 3)
-        n_fine.set_editor_property("quality", 1)
-        n_fine.set_editor_property("output_min", 0.0)
-        n_fine.set_editor_property("output_max", 1.0)
-        mel.connect_material_expressions(wpos, "", n_fine, "Position")
-
-        c_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, -80)
+        c_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -620, -140)
         c_lo.set_editor_property("r", 0.68)
-        c_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, -10)
-        c_hi.set_editor_property("r", 1.24)
-        lerp_c = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -400, -50)
+        c_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -620, -70)
+        c_hi.set_editor_property("r", 1.22)
+        lerp_c = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -440, -120)
         mel.connect_material_expressions(c_lo, "", lerp_c, "A")
         mel.connect_material_expressions(c_hi, "", lerp_c, "B")
         mel.connect_material_expressions(n_coarse, "", lerp_c, "Alpha")
 
-        f_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, 90)
-        f_lo.set_editor_property("r", 0.84)
-        f_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, 160)
-        f_hi.set_editor_property("r", 1.14)
-        lerp_f = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -400, 110)
-        mel.connect_material_expressions(f_lo, "", lerp_f, "A")
-        mel.connect_material_expressions(f_hi, "", lerp_f, "B")
-        mel.connect_material_expressions(n_fine, "", lerp_f, "Alpha")
+        mul_tint = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -260, -200)
+        mel.connect_material_expressions(base_tint, "", mul_tint, "A")
+        mel.connect_material_expressions(lerp_c, "", mul_tint, "B")
 
-        mul1 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, -160)
-        mel.connect_material_expressions(base_tint, "", mul1, "A")
-        mel.connect_material_expressions(lerp_c, "", mul1, "B")
+        if diff_tex is not None:
+            t_diff = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -640, 80)
+            t_diff.set_editor_property("texture", diff_tex)
+            t_diff.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+            mel.connect_material_expressions(tex_coord, "", t_diff, "Coordinates")
 
-        base_color = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, -100)
-        mel.connect_material_expressions(mul1, "", base_color, "A")
-        mel.connect_material_expressions(lerp_f, "", base_color, "B")
+            base_color = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, -100)
+            mel.connect_material_expressions(mul_tint, "", base_color, "A")
+            mel.connect_material_expressions(t_diff, "RGB", base_color, "B")
+        else:
+            base_color = mul_tint
 
-        r_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 260)
-        r_lo.set_editor_property("r", max(0.72, roughness_val - 0.06))
-        r_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
-        r_hi.set_editor_property("r", min(0.96, roughness_val + 0.06))
-        rough_expr = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -160, 280)
+        if norm_tex is not None:
+            t_norm = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -420, 380)
+            t_norm.set_editor_property("texture", norm_tex)
+            t_norm.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+            mel.connect_material_expressions(tex_coord, "", t_norm, "Coordinates")
+            mel.connect_material_property(t_norm, "RGB", mp.MP_NORMAL)
+
+        r_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 220)
+        r_lo.set_editor_property("r", max(0.84, roughness_val - 0.04))
+        r_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 280)
+        r_hi.set_editor_property("r", min(0.98, roughness_val + 0.04))
+        rough_expr = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -160, 240)
         mel.connect_material_expressions(r_lo, "", rough_expr, "A")
         mel.connect_material_expressions(r_hi, "", rough_expr, "B")
         mel.connect_material_expressions(n_coarse, "", rough_expr, "Alpha")
 
-        metal_expr = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -160, 80)
+        metal_expr = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -160, 60)
         metal_expr.set_editor_property("r", 0.0)
-        spec_expr = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -160, 170)
+        spec_expr = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -160, 140)
         spec_expr.set_editor_property("r", float(specular_val))
 
         mel.connect_material_property(base_color, "", mp.MP_BASE_COLOR)
@@ -1725,23 +2022,34 @@ def ensure_dark_tunnel_ground_materials():
         except Exception:
             pass
         eal.save_asset(asset_path, only_if_is_dirty=False)
-        unreal.log(f"[SunsetForest] Compiled & saved {asset_path} (BaseTint={tint_rgb}, Roughness={roughness_val}, TwoSided={two_sided})")
+        unreal.log(
+            f"[SunsetForest] Compiled & saved {asset_path} "
+            f"(Diff={diff_tex.get_name() if diff_tex else 'Procedural'}, "
+            f"Norm={norm_tex.get_name() if norm_tex else 'None'}, "
+            f"BaseTint={tint_rgb}, Roughness={roughness_val}, TwoSided={two_sided})"
+        )
         return mat
 
-    mat_dark_soil = _build_procedural_mat(
+    mat_dark_soil = _build_textured_earth_mat(
         "M_PS_DarkSoilFloor",
-        tint_rgb=(0.055, 0.048, 0.040),
-        roughness_val=0.88,
-        specular_val=0.22,
-        noise_scale=0.014,
+        diff_tex=soil_diff,
+        norm_tex=soil_norm,
+        tint_rgb=(0.14, 0.12, 0.10),
+        roughness_val=0.92,
+        specular_val=0.08,
+        uv_tile=3.5,
+        noise_scale=0.012,
         two_sided=False,
     )
-    mat_dark_grass = _build_procedural_mat(
+    mat_dark_grass = _build_textured_earth_mat(
         "M_PS_DarkForestGrass",
-        tint_rgb=(0.035, 0.075, 0.032),
-        roughness_val=0.85,
-        specular_val=0.18,
-        noise_scale=0.025,
+        diff_tex=grass_diff,
+        norm_tex=grass_norm,
+        tint_rgb=(0.06, 0.16, 0.05),
+        roughness_val=0.90,
+        specular_val=0.08,
+        uv_tile=2.0,
+        noise_scale=0.022,
         two_sided=True,
     )
     return mat_dark_soil, mat_dark_grass
@@ -1844,6 +2152,7 @@ def build_sunset_forest_exterior(world):
                 d_smc.set_material(0, mat_dark_soil)
                 try:
                     d_smc.set_editor_property("can_ever_affect_navigation", True)
+                    d_smc.set_editor_property("receives_decals", True)
                 except Exception:
                     pass
                 dirt_tile_count += 1
@@ -1869,6 +2178,7 @@ def build_sunset_forest_exterior(world):
                     d_smc.set_material(0, mat_dark_soil)
                     try:
                         d_smc.set_editor_property("can_ever_affect_navigation", True)
+                        d_smc.set_editor_property("receives_decals", True)
                     except Exception:
                         pass
                     dirt_tile_count += 1
@@ -1906,18 +2216,18 @@ def build_sunset_forest_exterior(world):
 
     if plane_mesh and mat_path_a:
         ground_zones = [
-            # Lush forest clearing directly outside Exit Door (X=[2500..5500], Y=[6060..8800], Z=8.0)
-            ("PS_ForestGround_Exit",   2500.0, 5500.0,  6060.0,  8800.0,   8.0, 1000.0, mat_path_b),
-            # Season 1 NorthHall West & East exterior forest floor (right outside observation windows, seamless to far horizon!)
-            ("PS_ForestGround_S1NW",  -1200.0, 1980.0, -4800.0, -2600.0, -35.0, 1100.0, mat_path_b),
-            ("PS_ForestGround_S1NE",   2800.0, 4500.0, -4600.0, -2800.0, -35.0,  900.0, mat_path_b),
+            # Milestone 21: Seamless dark earth ground outside Exit Door (zero white/snow!) & far past every window
+            ("PS_ForestGround_Exit",   1200.0, 6800.0,  6055.0, 11400.0,   8.0, 1200.0, mat_dark_soil),
+            # Season 1 NorthHall West & East exterior forest floor (extended deep past cliffs so ZERO map edge is visible!)
+            ("PS_ForestGround_S1NW",  -4800.0, 1980.0, -5200.0, -2400.0, -35.0, 1400.0, mat_path_b),
+            ("PS_ForestGround_S1NE",   2800.0, 8800.0, -5200.0, -2400.0, -35.0, 1400.0, mat_path_b),
             # Season 1 SouthHall & West/East exterior forest floor
-            ("PS_ForestGround_S1W",   -1900.0, 1950.0, -9400.0, -4600.0, -35.0, 1600.0, mat_path_b),
-            ("PS_ForestGround_S1E",    2850.0, 6200.0, -9400.0, -4600.0, -35.0, 1600.0, mat_path_b),
-            ("PS_ForestGround_S1S",    1000.0, 4000.0,-13000.0,-10950.0, -25.0, 1200.0, mat_path_b),
+            ("PS_ForestGround_S1W",   -4800.0, 1950.0,-11200.0, -4800.0, -35.0, 1600.0, mat_path_b),
+            ("PS_ForestGround_S1E",    2850.0, 9200.0,-11200.0, -4800.0, -35.0, 1600.0, mat_path_b),
+            ("PS_ForestGround_S1S",   -2000.0, 7200.0,-15600.0,-10950.0, -25.0, 1600.0, mat_path_b),
             # Season 2 West & East valley floor
-            ("PS_ForestGround_S2W",     200.0, 2150.0, -2800.0,  6000.0, -80.0, 1800.0, mat_path_b),
-            ("PS_ForestGround_S2E",    4200.0, 7200.0, -2800.0,  6000.0, -80.0, 1800.0, mat_path_b),
+            ("PS_ForestGround_S2W",   -3600.0, 2150.0, -2800.0,  6200.0, -80.0, 1800.0, mat_path_b),
+            ("PS_ForestGround_S2E",    4200.0, 9400.0, -2800.0,  6200.0, -80.0, 1800.0, mat_path_b),
         ]
         tile_idx = 0
         for prefix, x0, x1, y0, y1, gz, step, mat in ground_zones:
@@ -1941,20 +2251,20 @@ def build_sunset_forest_exterior(world):
                         force_actor_no_collision_no_nav(ga)
                         tile_idx += 1
 
-        # Distinct forest dirt path strip leading straight out of Exit Door
-        for pi in range(3):
+        # Distinct dark earth trail strip leading straight out of Exit Door (Y=6065..8265, zero snow/white gap!)
+        for pi in range(4):
             pa = actor_sub.spawn_actor_from_class(
                 unreal.StaticMeshActor,
-                unreal.Vector(3970.0, 6360.0 + pi * 600.0, 9.2),
+                unreal.Vector(3970.0, 6365.0 + pi * 600.0, 9.4),
                 unreal.Rotator(0, 0, 0),
             )
             if pa:
                 pa.set_actor_label(f"PS_ForestPath_ExitTrail_{pi:02d}")
-                pa.set_actor_scale3d(unreal.Vector(4.6, 6.2, 1.0))
+                pa.set_actor_scale3d(unreal.Vector(5.2, 6.4, 1.0))
                 p_smc = pa.get_component_by_class(unreal.StaticMeshComponent)
                 p_smc.set_static_mesh(plane_mesh)
                 p_smc.set_mobility(unreal.ComponentMobility.STATIC)
-                p_smc.set_material(0, mat_exterior_path)
+                p_smc.set_material(0, mat_dark_soil)
                 configure_exterior_render_flags(p_smc, cast_shadow=False)
                 force_actor_no_collision_no_nav(pa)
 
@@ -2160,18 +2470,18 @@ def build_sunset_forest_exterior(world):
     for tk, hx, hy, hz, hs in hero_exit_trees:
         add_inst(tk, hx, hy, hz, s_min=hs, s_max=hs + 0.06, cast_shadow=True)
 
-    # Lean backdrop grove outside Exit Door with wide sunlit central trail gap (abs(tx - 3970) < 270 for Y < 7500)
+    # Dense backdrop grove outside Exit Door with sunlit central trail gap (abs(tx - 3970) < 260 for Y < 7550)
     exit_added = 0
-    for _ in range(90):
-        if exit_added >= 24:
+    for _ in range(180):
+        if exit_added >= 42:
             break
-        tx = rng.uniform(2920.0, 5040.0)
-        ty = rng.uniform(6840.0, 8350.0)
-        if abs(tx - 3970.0) < 270.0 and ty < 7500.0:
+        tx = rng.uniform(2200.0, 5800.0)
+        ty = rng.uniform(6840.0, 9600.0)
+        if abs(tx - 3970.0) < 260.0 and ty < 7550.0:
             continue
-        if is_inside_facility_exclusion(tx, ty, CANOPY_CLEARANCE_CM) or not is_well_spaced(tx, ty, 270.0):
+        if is_inside_facility_exclusion(tx, ty, CANOPY_CLEARANCE_CM) or not is_well_spaced(tx, ty, 220.0):
             continue
-        if add_inst(rng.choice(tree_keys), tx, ty, 4.0, s_min=0.98, s_max=1.46, cast_shadow=False):
+        if add_inst(rng.choice(tree_keys), tx, ty, 4.0, s_min=1.05, s_max=1.58, cast_shadow=False):
             exit_added += 1
 
     # Lean ground foliage & boulders framing the Exit Door trail
@@ -2185,39 +2495,43 @@ def build_sunset_forest_exterior(world):
         gx = rng.uniform(3420.0, 4540.0)
         gy = rng.uniform(6520.0, 7450.0)
         add_inst("FieldGrass", gx, gy, 8.0, s_min=1.1, s_max=1.75, cast_shadow=False)
-    for _ in range(7):
-        rx = rng.uniform(3220.0, 4740.0)
-        ry = rng.uniform(6560.0, 7950.0)
-        if abs(rx - 3970.0) < 240.0 and ry < 6850.0:
+    for _ in range(10):
+        rx = rng.uniform(3020.0, 4940.0)
+        ry = rng.uniform(6560.0, 8450.0)
+        if abs(rx - 3970.0) < 240.0 and ry < 6950.0:
             continue
-        add_inst(rng.choice(["Boulder", "RiverRock", "LargeBoulder"]), rx, ry, 2.0, s_min=0.75, s_max=1.30, cast_shadow=False)
+        add_inst(rng.choice(["Boulder", "RiverRock", "LargeBoulder"]), rx, ry, 2.0, s_min=0.85, s_max=1.45, cast_shadow=False)
     add_inst("Stump", 3720.0, 6840.0, 8.0, s_min=1.0, s_max=1.18, cast_shadow=False)
     add_inst("Stump", 4220.0, 6880.0, 8.0, s_min=0.92, s_max=1.15, cast_shadow=False)
 
-    # 5b. Window-Sightline Forest Groves ONLY outside actual Season 1 observation windows
-    #     (DELETED broken S1 Upper Observatory box that previously spawned 20 trees inside NorthHall & Bridge!)
-    #     All zones stay >= 750 cm outside EVERY facility interior AABB with sunlit trunk spacing (>= 260 cm).
+    # 5b. Milestone 21: Dense Multi-Row KiteDemo Pine/Spruce Groves outside EVERY exterior window sightline
+    #     All zones stay >= 750 cm outside EVERY facility interior AABB (interior_bbox_violations == 0)
+    #     with cast_shadow=False, affect_distance_field_lighting=False, affect_dynamic_indirect_lighting=False!
     s1_window_forest_zones = [
-        # (x_min, x_max, y_min, y_max, z_base, target_count)
-        (  220.0,  1120.0, -4450.0, -2950.0, -35.0, 15),  # S1 NorthHall West windows (8.3-17m outside glass)
-        ( 3780.0,  4720.0, -4450.0, -2950.0, -35.0, 14),  # S1 NorthHall East windows (9.5-19m outside glass)
-        (  260.0,  1120.0, -8600.0, -7620.0, -35.0, 10),  # S1 SouthHall West windows
-        ( 3780.0,  4750.0, -9150.0, -7620.0, -35.0, 12),  # S1 SouthEast Atrium & SouthHall East windows
-        ( 1320.0,  3480.0,-12900.0,-11850.0, -25.0, 14),  # S1 Far South observation windows
-        (-2250.0, -1360.0, -7150.0, -5050.0, -35.0, 12),  # S1 West Lab exterior windows
+        # (x_min, x_max, y_min, y_max, z_base, target_count, min_spacing)
+        (  180.0,  1120.0, -4700.0, -2700.0, -35.0, 22, 220.0),  # S1 NorthHall West foreground
+        (-2200.0,   180.0, -5100.0, -2300.0, -35.0, 28, 210.0),  # S1 NorthHall West deep backdrop
+        ( 3780.0,  4750.0, -4700.0, -2700.0, -35.0, 20, 220.0),  # S1 NorthHall East foreground
+        ( 4750.0,  6800.0, -5100.0, -2300.0, -35.0, 26, 210.0),  # S1 NorthHall East deep backdrop
+        (-1600.0,  1120.0, -9200.0, -7200.0, -35.0, 22, 220.0),  # S1 SouthHall West windows
+        ( 3780.0,  6600.0, -9600.0, -7200.0, -35.0, 24, 220.0),  # S1 SouthEast Atrium & SouthHall East
+        (  400.0,  4400.0,-14200.0,-11850.0, -25.0, 26, 220.0),  # S1 Far South observation windows
+        (-3600.0, -1360.0, -7600.0, -4600.0, -35.0, 22, 220.0),  # S1 West Lab exterior windows
+        (-1600.0,  1320.0, -2400.0,  5600.0, -80.0, 22, 260.0),  # S2 West exterior sightlines
+        ( 5080.0,  7600.0, -2400.0,  5600.0, -80.0, 22, 260.0),  # S2 East exterior sightlines
     ]
-    for x0, x1, y0, y1, zb, target_cnt in s1_window_forest_zones:
+    for x0, x1, y0, y1, zb, target_cnt, min_sp in s1_window_forest_zones:
         placed = 0
-        for _ in range(target_cnt * 4):
+        for _ in range(target_cnt * 5):
             if placed >= target_cnt:
                 break
             tx = rng.uniform(x0, x1)
             ty = rng.uniform(y0, y1)
-            if is_inside_facility_exclusion(tx, ty, CANOPY_CLEARANCE_CM) or not is_well_spaced(tx, ty, 260.0):
+            if is_inside_facility_exclusion(tx, ty, CANOPY_CLEARANCE_CM) or not is_well_spaced(tx, ty, min_sp):
                 continue
-            if add_inst(rng.choice(tree_keys), tx, ty, zb, s_min=1.0, s_max=1.55, cast_shadow=False):
+            if add_inst(rng.choice(tree_keys), tx, ty, zb, s_min=1.05, s_max=1.65, cast_shadow=False):
                 placed += 1
-                if rng.random() < 0.22 and fern_keys:
+                if rng.random() < 0.20 and fern_keys:
                     add_inst(
                         rng.choice(fern_keys),
                         tx + rng.uniform(-110, 110),
@@ -2228,27 +2542,62 @@ def build_sunset_forest_exterior(world):
                         cast_shadow=False,
                     )
 
-    # 5c. Outer Valley Cliffs framing the distant horizon (pushed well clear of S1/S2 windows & interior AABBs!)
-    cliff_ring = [
-        ( -850.0, -3680.0, -120.0,  15.0, 1.6),
-        ( 5950.0, -3680.0, -120.0, 195.0, 1.6),
-        ( 2400.0,-13400.0, -120.0,  90.0, 2.0),
-        (-2950.0, -6080.0, -120.0,   0.0, 1.8),
-        ( 2500.0,  9150.0, -100.0, 260.0, 1.8),
-        ( 4000.0,  9350.0, -100.0, 270.0, 2.0),
-        ( 5500.0,  9150.0, -100.0, 285.0, 1.8),
-        ( -400.0,  1800.0, -180.0,  10.0, 2.0),
-        ( 6950.0,  2400.0, -180.0, 180.0, 2.0),
+    # 5c. Milestone 21: Continuous Overlapping Cliff, MountainRock & LargePlainsBoulder Formations
+    #     beyond ALL exterior windows so distant sightlines are naturally blocked (ZERO empty map void!).
+    #     Every rock is verified against interior AABBs via add_inst(..., enforce_interior_bbox=True).
+    horizon_blocking_rocks = [
+        # West ridge blocking S1 NorthHall West, WestLab, SouthHall West, and S2 West
+        ("Cliff",        -1850.0, -3700.0, -140.0,  12.0, 2.2),
+        ("MountainRock", -2450.0, -2300.0, -140.0,  25.0, 2.3),
+        ("Cliff",        -2550.0, -4900.0, -140.0,  -8.0, 2.2),
+        ("MountainRock", -3350.0, -6100.0, -140.0,   5.0, 2.4),
+        ("Cliff",        -2400.0, -7600.0, -140.0,  18.0, 2.2),
+        ("MountainRock", -1900.0, -9200.0, -140.0,  32.0, 2.2),
+        ("Cliff",        -1500.0,  -400.0, -180.0,  10.0, 2.3),
+        ("MountainRock", -1500.0,  1800.0, -180.0,  18.0, 2.4),
+        ("Cliff",        -1400.0,  4200.0, -180.0,  -5.0, 2.3),
+        # East ridge blocking S1 NorthHall East, SouthEast Atrium, UpperEast, and S2 East
+        ("Cliff",         6350.0, -3700.0, -140.0, 192.0, 2.2),
+        ("MountainRock",  6650.0, -2200.0, -140.0, 175.0, 2.3),
+        ("Cliff",         6550.0, -7800.0, -140.0, 168.0, 2.3),
+        ("MountainRock",  6200.0, -9400.0, -140.0, 152.0, 2.2),
+        ("Cliff",         7100.0,  -300.0, -180.0, 185.0, 2.4),
+        ("MountainRock",  7100.0,  2100.0, -180.0, 178.0, 2.4),
+        ("Cliff",         7000.0,  4600.0, -180.0, 195.0, 2.4),
+        # South ridge blocking S1 Far South observation windows
+        ("Cliff",          200.0,-13800.0, -140.0,  75.0, 2.3),
+        ("MountainRock",  1400.0,-14100.0, -140.0,  88.0, 2.4),
+        ("Cliff",         2500.0,-14200.0, -140.0,  92.0, 2.5),
+        ("MountainRock",  3700.0,-14000.0, -140.0, 105.0, 2.4),
+        ("Cliff",         4900.0,-13600.0, -140.0, 118.0, 2.3),
+        # North ridge framing the horizon behind the Exit Door sunset forest clearing
+        ("Cliff",         1700.0,  9450.0, -120.0, 245.0, 2.3),
+        ("MountainRock",  2850.0,  9750.0, -120.0, 260.0, 2.4),
+        ("Cliff",         4000.0,  9900.0, -120.0, 270.0, 2.5),
+        ("MountainRock",  5150.0,  9750.0, -120.0, 282.0, 2.4),
+        ("Cliff",         6300.0,  9450.0, -120.0, 295.0, 2.3),
+        # Mid-ground LargePlainsBoulder002 outcrops tucked between trees outside key windows
+        ("LargeBoulder",  -450.0, -3200.0,  -45.0,  40.0, 1.8),
+        ("LargeBoulder",  -620.0, -4250.0,  -45.0, 125.0, 1.9),
+        ("LargeBoulder",  4950.0, -3300.0,  -45.0, 210.0, 1.8),
+        ("LargeBoulder",  5150.0, -4250.0,  -45.0, 310.0, 1.9),
+        ("LargeBoulder",  -550.0, -8150.0,  -45.0,  65.0, 1.8),
+        ("LargeBoulder",  5150.0, -8350.0,  -45.0, 160.0, 1.9),
+        ("LargeBoulder",  1650.0,-12800.0,  -35.0,  95.0, 1.8),
+        ("LargeBoulder",  3200.0,-12850.0,  -35.0, 240.0, 1.8),
+        ("LargeBoulder", -2250.0, -5600.0,  -45.0,  15.0, 1.8),
+        ("LargeBoulder", -2350.0, -6650.0,  -45.0, 135.0, 1.8),
     ]
-    for cx, cy, cz, cyaw, csc in cliff_ring:
+    for r_key, cx, cy, cz, cyaw, csc in horizon_blocking_rocks:
+        use_key = r_key if r_key in all_mesh_map else ("Cliff" if "Cliff" in all_mesh_map else "MountainRock")
         add_inst(
-            "Cliff" if "Cliff" in all_mesh_map else "MountainRock",
+            use_key,
             cx,
             cy,
             cz,
             yaw=cyaw,
             s_min=csc,
-            s_max=csc * 1.10,
+            s_max=csc * 1.12,
             cast_shadow=False,
         )
 
@@ -2623,6 +2972,40 @@ def scatter_blood_and_claw_decals(world):
         unreal.log_warning("[Decals] Missing M_PS_BloodSplatter or M_PS_ClawMarks — run build_blood_trails_m17.py first!")
         return {"total_decals": 0, "blood_decals": 0, "blood_trail_decals": 0, "claw_decals": 0}
 
+    # Milestone 21: Explicitly ensure receives_decals=True on ALL corridor floor meshes, rubber mats,
+    # dirt floors, and S1_NavFloor_* / S2_NavFloor_* slabs so 10-18 m blood drag trails always project cleanly!
+    decals_recv_enabled = 0
+    for a in list(actor_sub.get_all_level_actors()):
+        if not unreal.SystemLibrary.is_valid(a):
+            continue
+        lbl = a.get_actor_label()
+        lbl_l = lbl.lower()
+        smc = a.get_component_by_class(unreal.StaticMeshComponent)
+        if not smc:
+            continue
+        is_nav_or_floor = (
+            lbl.startswith("S1_NavFloor_")
+            or lbl.startswith("S2_NavFloor_")
+            or lbl.startswith("S2_NavRamp_")
+            or lbl.startswith("Bridge_Floor_")
+            or lbl.startswith("PS_DirtFloor_")
+            or lbl.startswith("PS_ExitHall_DarkMetalFloor")
+            or any(k in lbl_l for k in ("floor", "rubbermat", "ground", "tile", "grate", "deck", "ramp", "landing"))
+        )
+        if not is_nav_or_floor:
+            sm_obj = smc.get_editor_property("static_mesh")
+            if sm_obj:
+                sm_l = sm_obj.get_name().lower()
+                if any(k in sm_l for k in ("floor", "rubbermat", "ground", "tile", "grate", "deck", "ramp", "landing")):
+                    is_nav_or_floor = True
+        if is_nav_or_floor:
+            try:
+                smc.set_editor_property("receives_decals", True)
+                decals_recv_enabled += 1
+            except Exception:
+                pass
+    unreal.log(f"[Decals] Enabled receives_decals=True on {decals_recv_enabled} corridor floor / rubbermat / NavFloor meshes")
+
     mat_lookup = {
         "blood_a": m_blood_a,
         "blood_b": m_blood_b,
@@ -2766,15 +3149,22 @@ def scatter_blood_and_claw_decals(world):
         else:
             sy_final = sy
             sz_final = sz
-        rot = unreal.Rotator(0.0, -90.0, yaw_deg)
+        # Milestone 21: BloodTrail texture long axis is local +Y (U), which aligns with world travel
+        # direction `yaw_deg` when actor yaw = yaw_deg - 90.0 (with pitch = -90.0).
+        rot_yaw = (yaw_deg - 90.0) if kind == "blood_trail" else yaw_deg
+        rot = unreal.Rotator(0.0, -90.0, rot_yaw)
         da = actor_sub.spawn_actor_from_class(unreal.DecalActor, loc, rot)
         if not da:
             continue
         da.set_actor_label(f"PS_Decal_Floor_{idx:02d}_{kind}")
         dc = da.get_component_by_class(unreal.DecalComponent)
         dc.set_editor_property("decal_material", mat_lookup[kind])
-        dc.set_editor_property("decal_size", unreal.Vector(34.0, sy_final, sz_final))
-        dc.set_editor_property("sort_order", 3 if kind == "blood_trail" else (2 if "blood" in kind else 1))
+        dc.set_editor_property("decal_size", unreal.Vector(80.0, sy_final, max(sz_final, 72.0)))
+        dc.set_editor_property("sort_order", 5 if kind == "blood_trail" else (6 if "blood" in kind else 4))
+        try:
+            dc.set_editor_property("fade_screen_size", 0.0)
+        except Exception:
+            pass
         force_actor_no_collision_no_nav(da)
         total += 1
         floor_placed += 1
@@ -2816,8 +3206,12 @@ def scatter_blood_and_claw_decals(world):
             pool_da.set_actor_label(label_p)
             pdc = pool_da.get_component_by_class(unreal.DecalComponent)
             pdc.set_editor_property("decal_material", mat_p)
-            pdc.set_editor_property("decal_size", unreal.Vector(34.0, sy_p, sz_p))
-            pdc.set_editor_property("sort_order", 2)
+            pdc.set_editor_property("decal_size", unreal.Vector(80.0, sy_p, sz_p))
+            pdc.set_editor_property("sort_order", 6)
+            try:
+                pdc.set_editor_property("fade_screen_size", 0.0)
+            except Exception:
+                pass
             force_actor_no_collision_no_nav(pool_da)
             total += 1
             floor_placed += 1
@@ -2849,19 +3243,24 @@ def scatter_blood_and_claw_decals(world):
             py = cy + math.sin(rad) * (seg_step * 0.5)
             fz = trace_floor_z(world, px, py, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
             pz = (fz if fz is not None else z_hint) + 1.0
+            # Align local +Y (long U axis of M_PS_BloodTrail) along seg_yaw using rot_yaw = seg_yaw - 90.0!
             da = actor_sub.spawn_actor_from_class(
                 unreal.DecalActor,
                 unreal.Vector(px, py, pz),
-                unreal.Rotator(0.0, -90.0, seg_yaw),
+                unreal.Rotator(0.0, -90.0, seg_yaw - 90.0),
             )
             if da:
                 da.set_actor_label(f"PS_Decal_BloodDragTrail_{t_idx:02d}_Seg{s_i:02d}")
                 dc = da.get_component_by_class(unreal.DecalComponent)
                 dc.set_editor_property("decal_material", m_blood_trail)
-                # Overlapping longitudinal half-extent (0.72 * seg_step) + gradual width taper
-                width_taper = 1.0 - 0.16 * frac
-                dc.set_editor_property("decal_size", unreal.Vector(34.0, seg_step * 0.72, 82.0 * width_taper))
-                dc.set_editor_property("sort_order", 4 if s_i == 0 else 3)
+                # Deep 80 cm projection depth + overlapping longitudinal half-extent (0.78 * seg_step) + gradual width taper
+                width_taper = 1.0 - 0.14 * frac
+                dc.set_editor_property("decal_size", unreal.Vector(80.0, seg_step * 0.78, 92.0 * width_taper))
+                dc.set_editor_property("sort_order", 5)
+                try:
+                    dc.set_editor_property("fade_screen_size", 0.0)
+                except Exception:
+                    pass
                 force_actor_no_collision_no_nav(da)
                 total += 1
                 floor_placed += 1
@@ -2898,8 +3297,12 @@ def scatter_blood_and_claw_decals(world):
                 claw_da.set_actor_label(f"PS_Decal_TrailTermClaw_{t_idx:02d}")
                 cdc = claw_da.get_component_by_class(unreal.DecalComponent)
                 cdc.set_editor_property("decal_material", m_claw_a if (t_idx % 2 == 0) else m_claw_b)
-                cdc.set_editor_property("decal_size", unreal.Vector(34.0, 68.0, 78.0))
-                cdc.set_editor_property("sort_order", 2)
+                cdc.set_editor_property("decal_size", unreal.Vector(72.0, 68.0, 78.0))
+                cdc.set_editor_property("sort_order", 4)
+                try:
+                    cdc.set_editor_property("fade_screen_size", 0.0)
+                except Exception:
+                    pass
                 force_actor_no_collision_no_nav(claw_da)
                 total += 1
                 floor_placed += 1
@@ -2927,8 +3330,12 @@ def scatter_blood_and_claw_decals(world):
             da.set_actor_label(f"PS_Decal_Wall_{idx:02d}_{kind}")
             dc = da.get_component_by_class(unreal.DecalComponent)
             dc.set_editor_property("decal_material", mat_lookup[kind])
-            dc.set_editor_property("decal_size", unreal.Vector(38.0, sy_w, sz_w))
-            dc.set_editor_property("sort_order", 2 if "blood" in kind else 1)
+            dc.set_editor_property("decal_size", unreal.Vector(64.0, sy_w, sz_w))
+            dc.set_editor_property("sort_order", 5 if "blood" in kind else 4)
+            try:
+                dc.set_editor_property("fade_screen_size", 0.0)
+            except Exception:
+                pass
             force_actor_no_collision_no_nav(da)
             total += 1
             wall_placed += 1
@@ -2946,8 +3353,12 @@ def scatter_blood_and_claw_decals(world):
             da.set_actor_label(f"PS_Decal_FloorFB_{idx:02d}_{kind}")
             dc = da.get_component_by_class(unreal.DecalComponent)
             dc.set_editor_property("decal_material", mat_lookup[kind])
-            dc.set_editor_property("decal_size", unreal.Vector(34.0, sy, sz))
-            dc.set_editor_property("sort_order", 2 if "blood" in kind else 1)
+            dc.set_editor_property("decal_size", unreal.Vector(72.0, sy, sz))
+            dc.set_editor_property("sort_order", 5 if "blood" in kind else 4)
+            try:
+                dc.set_editor_property("fade_screen_size", 0.0)
+            except Exception:
+                pass
             force_actor_no_collision_no_nav(da)
             total += 1
             floor_placed += 1

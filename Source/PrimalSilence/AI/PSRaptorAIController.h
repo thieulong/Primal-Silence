@@ -182,7 +182,7 @@ protected:
 	float PatrolIdleRetryTimer = 0.f;
 	float PatrolStuckTimer = 0.f;
 	bool bPatrolCrouchStalking = false;
-	float PatrolCurrentSpeed = 165.f;
+	float PatrolCurrentSpeed = 182.f;
 	float PatrolTrotBurstRemaining = 0.f;
 	float PatrolNextBurstCheckTimer = 5.f;
 	float PatrolStandUpScanTimer = 18.f;
@@ -190,7 +190,7 @@ protected:
 	int32 ForcedPatrolWaypointIndex = INDEX_NONE;
 	float ForcedPatrolOverrideSpeed = -1.f;
 	bool bLeavingToDistantZone = false;
-	float PatrolAmbientRoarTimer = 42.f;
+	float PatrolAmbientRoarTimer = 28.f;
 	float DoorTraversalCheckTimer = 0.f;
 
 	TWeakObjectPtr<AActor> TrackedPlayer;
@@ -356,7 +356,7 @@ protected:
 	float SneakAttackMaxRange = 2400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SneakAttackSpeed = 286.f;
+	float SneakAttackSpeed = 315.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float AmbushLockOnDuration = 2.0f;
@@ -416,7 +416,7 @@ protected:
 	float PeekingMaxDetectRange = 1000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float SurfaceTapSprintSpeed = 460.f;
+	float SurfaceTapSprintSpeed = 506.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float FlareDistractDetectRange = 1400.f;
@@ -470,10 +470,10 @@ protected:
 	float StareDownPointBlankRange = 280.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolMinSpeed = 165.f;
+	float PatrolMinSpeed = 182.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
-	float PatrolMaxSpeed = 506.f;
+	float PatrolMaxSpeed = 557.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolCrouchStalkChance = 0.25f;

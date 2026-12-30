@@ -5,6 +5,7 @@
 #include "Core/PSGameMode.h"
 #include "Core/PSTypes.h"
 
+#include "Components/InputComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/PostProcessVolume.h"
@@ -34,7 +35,7 @@ void APSPlayerController::BeginPlay()
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
 		{
-			if (ControllerMappingContext)
+			if (ControllerMappingContext && !Subsystem->HasMappingContext(ControllerMappingContext))
 			{
 				Subsystem->AddMappingContext(ControllerMappingContext, 1);
 			}
@@ -70,7 +71,6 @@ void APSPlayerController::BuildControllerInputMappings()
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::Tab);
-	ControllerMappingContext->MapKey(ToggleDinoStatusHUDAction, EKeys::H);
 	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::X);
 	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::B);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
@@ -82,10 +82,30 @@ void APSPlayerController::SetupInputComponent()
 
 	BuildControllerInputMappings();
 
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			if (ControllerMappingContext && !Subsystem->HasMappingContext(ControllerMappingContext))
+			{
+				Subsystem->AddMappingContext(ControllerMappingContext, 1);
+			}
+		}
+	}
+
+	// Bind [H] Dino Status HUD directly via InputComponent->BindKey so it never depends on IMC registration order,
+	// priority conflicts, or pause state, and never double-fires with Enhanced Input.
+	if (InputComponent)
+	{
+		FInputKeyBinding& DinoHudKeyBinding = InputComponent->BindKey(
+			EKeys::H, IE_Pressed, this, &APSPlayerController::HandleToggleDinoStatusHUD);
+		DinoHudKeyBinding.bConsumeInput = false;
+		DinoHudKeyBinding.bExecuteWhenPaused = true;
+	}
+
 	if (UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
 	{
 		EnhancedInput->BindAction(ToggleDebugHUDAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleDebugHUD);
-		EnhancedInput->BindAction(ToggleDinoStatusHUDAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleDinoStatusHUD);
 		EnhancedInput->BindAction(ToggleGhostModeAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleGhostMode);
 		EnhancedInput->BindAction(CycleBrightnessAction, ETriggerEvent::Started, this, &APSPlayerController::HandleCycleBrightnessPreset);
 		EnhancedInput->BindAction(RestartRunAction, ETriggerEvent::Started, this, &APSPlayerController::HandleRestartRun);
@@ -102,9 +122,22 @@ void APSPlayerController::HandleToggleDebugHUD()
 
 void APSPlayerController::HandleToggleDinoStatusHUD()
 {
-	if (APSDebugHUD* DebugHUD = Cast<APSDebugHUD>(GetHUD()))
+	APSDebugHUD* DebugHUD = Cast<APSDebugHUD>(GetHUD());
+	if (!DebugHUD)
+	{
+		ClientSetHUD(APSDebugHUD::StaticClass());
+		DebugHUD = Cast<APSDebugHUD>(GetHUD());
+	}
+
+	if (DebugHUD)
 	{
 		DebugHUD->ToggleDinoStatusHUD();
+		UE_LOG(LogTemp, Log, TEXT("[HUD] [H] Dino Status HUD: %s"),
+			DebugHUD->IsDinoStatusHUDVisible() ? TEXT("VISIBLE") : TEXT("HIDDEN"));
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[HUD] [H] ToggleDinoStatusHUD failed: HUD is not APSDebugHUD."));
 	}
 }
 

@@ -6,6 +6,7 @@
 #include "Core/PSAudioHelper.h"
 #include "Core/PSGameMode.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Player/PSPlayerCharacter.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -52,14 +53,14 @@ APSAccessCardPickup::APSAccessCardPickup()
 	PickupProximitySphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	PickupProximitySphere->SetCanEverAffectNavigation(false);
 
-	// Subtle cyan-white glinting indicator light so the player can spot the card on dark facility floors
+	// Subtle cyan-white glinting indicator light (-50% brightness for subtle ground readability without glare)
 	GlintLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlintLight"));
 	GlintLight->SetupAttachment(SceneRoot);
 	GlintLight->SetRelativeLocation(FVector(0.0f, 0.0f, 16.0f));
 	GlintLight->SetIntensityUnits(ELightUnits::Candelas);
-	GlintLight->SetIntensity(1.2f);
+	GlintLight->SetIntensity(0.60f);
 	GlintLight->SetLightColor(FLinearColor(0.35f, 0.88f, 1.0f));
-	GlintLight->SetAttenuationRadius(190.0f);
+	GlintLight->SetAttenuationRadius(140.0f);
 	GlintLight->SetCastShadows(false);
 	GlintLight->SetCanEverAffectNavigation(false);
 }
@@ -67,6 +68,34 @@ APSAccessCardPickup::APSAccessCardPickup()
 void APSAccessCardPickup::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Reduce floor ID card emissive material brightness by 50% if the assigned material exposes emissive parameters
+	if (CardMesh)
+	{
+		static const FName EmissiveParamNames[] = {
+			TEXT("EmissiveStrength"),
+			TEXT("EmissiveBoost"),
+			TEXT("EmissiveIntensity"),
+			TEXT("EmissiveScale"),
+			TEXT("Emissive")
+		};
+
+		const int32 NumMats = CardMesh->GetNumMaterials();
+		for (int32 i = 0; i < NumMats; ++i)
+		{
+			if (UMaterialInstanceDynamic* CardMID = CardMesh->CreateAndSetMaterialInstanceDynamic(i))
+			{
+				for (const FName& ParamName : EmissiveParamNames)
+				{
+					float CurVal = 0.0f;
+					if (CardMID->GetScalarParameterValue(FMaterialParameterInfo(ParamName), CurVal) && CurVal > KINDA_SMALL_NUMBER)
+					{
+						CardMID->SetScalarParameterValue(ParamName, CurVal * 0.5f);
+					}
+				}
+			}
+		}
+	}
 }
 
 void APSAccessCardPickup::Tick(float DeltaTime)
@@ -82,7 +111,7 @@ void APSAccessCardPickup::Tick(float DeltaTime)
 	if (GlintLight)
 	{
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(GlintPulseTime * 3.4f);
-		GlintLight->SetIntensity(FMath::Lerp(0.45f, 1.85f, Pulse));
+		GlintLight->SetIntensity(FMath::Lerp(0.225f, 0.925f, Pulse));
 	}
 }
 

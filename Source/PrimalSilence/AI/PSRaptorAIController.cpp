@@ -115,7 +115,7 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	ForcedPatrolWaypointIndex = INDEX_NONE;
 	ForcedPatrolOverrideSpeed = -1.f;
 	bLeavingToDistantZone = false;
-	PatrolAmbientRoarTimer = FMath::FRandRange(35.f, 55.f);
+	PatrolAmbientRoarTimer = FMath::FRandRange(20.f, 35.f);
 	DoorTraversalCheckTimer = 0.f;
 	bIsBentDownCamping = false;
 	bPendingBentDownCamp = false;
@@ -616,7 +616,7 @@ void APSRaptorAIController::ApplyOrganicPatrolSpeed(bool bForceTrotBurst)
 
 	if (bPatrolCrouchStalking)
 	{
-		PatrolCurrentSpeed = 165.f;
+		PatrolCurrentSpeed = 182.f;
 		PatrolTrotBurstRemaining = 0.f;
 		const float ClampedSpeed = FMath::Clamp(PatrolCurrentSpeed, PatrolMinSpeed, PatrolMaxSpeed);
 		Raptor->SetCurrentPatrolSpeed(ClampedSpeed);
@@ -624,16 +624,16 @@ void APSRaptorAIController::ApplyOrganicPatrolSpeed(bool bForceTrotBurst)
 		return;
 	}
 
-	// Dynamic Patrol pacing: 70% slow prowl (~165 cm/s), 30% random quick burst (390-460 cm/s)
+	// Dynamic Patrol pacing: 70% slow prowl (~182 cm/s), 30% random quick burst (429-506 cm/s)
 	const bool bDoFastBurst = bForceTrotBurst || (FMath::FRand() < 0.30f);
 	if (bDoFastBurst)
 	{
-		PatrolCurrentSpeed = FMath::FRandRange(390.f, 460.f);
+		PatrolCurrentSpeed = FMath::FRandRange(429.f, 506.f);
 		PatrolTrotBurstRemaining = FMath::FRandRange(2.5f, 4.5f);
 	}
 	else
 	{
-		PatrolCurrentSpeed = 165.f;
+		PatrolCurrentSpeed = 182.f;
 		PatrolTrotBurstRemaining = 0.f;
 	}
 
@@ -1097,7 +1097,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 					Raptor->SetQuadrupedStance(true);
 					if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 					{
-						MoveComp->MaxWalkSpeed = 240.f;
+						MoveComp->MaxWalkSpeed = 264.f;
 					}
 				}
 				MoveToLocationSafe(AmbushLocation, 75.f);
@@ -1158,7 +1158,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 					Raptor->SetCrouchStalking(true);
 					if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 					{
-						MoveComp->MaxWalkSpeed = 240.f;
+						MoveComp->MaxWalkSpeed = 264.f;
 					}
 				}
 				MoveToLocationSafe(AmbushLocation, 75.f);
@@ -1348,7 +1348,7 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 			Raptor->SetQuadrupedStance(true);
 			if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 			{
-				MoveComp->MaxWalkSpeed = 180.f; // Slow local patrol investigation
+				MoveComp->MaxWalkSpeed = 198.f; // Slow local patrol investigation (+10%)
 			}
 		}
 
@@ -2142,7 +2142,7 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 			if (PatrolTrotBurstRemaining <= 0.f)
 			{
 				PatrolTrotBurstRemaining = 0.f;
-				PatrolCurrentSpeed = 165.f;
+				PatrolCurrentSpeed = 182.f;
 				const float ClampedSpeed = FMath::Clamp(PatrolCurrentSpeed, PatrolMinSpeed, PatrolMaxSpeed);
 				Raptor->SetCurrentPatrolSpeed(ClampedSpeed);
 				if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
@@ -2262,7 +2262,7 @@ void APSRaptorAIController::TickSuspiciousLockOn(float DeltaTime)
 		Raptor->SetTargetHeadTilt(0.f);
 		if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 		{
-			MoveComp->MaxWalkSpeed = 165.f;
+			MoveComp->MaxWalkSpeed = 182.f;
 		}
 
 		if (bCurrentlySeesPlayer)
@@ -2304,7 +2304,7 @@ void APSRaptorAIController::TickSuspiciousLockOn(float DeltaTime)
 			// 50%: Disappointed Head Shake + 8s dismiss cooldown + run away in opposite direction at fast speed
 			SuspiciousDismissCooldown = CuriousDismissCooldownDuration;
 			Raptor->TriggerDisappointedHeadShake();
-			LeaveToDistantZonePatrol(Player->GetActorLocation(), 2000.f, 460.f, /*bPreferOppositeFromPlayer=*/true);
+			LeaveToDistantZonePatrol(Player->GetActorLocation(), 2000.f, 506.f, /*bPreferOppositeFromPlayer=*/true);
 		}
 		else
 		{
@@ -2315,7 +2315,7 @@ void APSRaptorAIController::TickSuspiciousLockOn(float DeltaTime)
 			Raptor->SetQuadrupedStance(true);
 			if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 			{
-				MoveComp->MaxWalkSpeed = 165.f;
+				MoveComp->MaxWalkSpeed = 182.f;
 			}
 			MoveToLocationSafe(Player->GetActorLocation(), 60.f);
 		}
@@ -2602,7 +2602,7 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 		ChaseRepathTimer = ChaseRepathInterval;
 	}
 
-	// Ensure exact 2-legged ChaseSpeed (435 cm/s) is always active after telegraph (never slow-walking or overspeeding!)
+	// Ensure exact 2-legged ChaseSpeed (528 cm/s) is always active after telegraph (never slow-walking or overspeeding!)
 	Raptor->SetQuadrupedStance(false);
 	Raptor->SetCrouchStalking(false);
 	if (GlassBarrierPhase != EGlassBarrierPhase::TestingGlass)
@@ -3396,7 +3396,7 @@ bool APSRaptorAIController::TickGlassBarrierReroute(APSRaptorCharacter* Raptor, 
 		{
 			if (MoveComp)
 			{
-				MoveComp->MaxWalkSpeed = 390.f;
+				MoveComp->MaxWalkSpeed = 429.f;
 			}
 			const FVector ToWindUp2D = (GlassWindUpPoint - RaptorLoc).GetSafeNormal2D();
 			if (FVector::Dist2D(RaptorLoc, GlassWindUpPoint) > 20.f && !ToWindUp2D.IsNearlyZero())
@@ -3409,7 +3409,7 @@ bool APSRaptorAIController::TickGlassBarrierReroute(APSRaptorCharacter* Raptor, 
 		{
 			if (MoveComp)
 			{
-				MoveComp->MaxWalkSpeed = 520.f;
+				MoveComp->MaxWalkSpeed = 572.f;
 			}
 			const float DistToGlass2D = FVector::Dist2D(RaptorLoc, GlassImpactPoint);
 			if (!bGlassChargeImpactPlayed && DistToGlass2D > 188.f)
@@ -3447,7 +3447,7 @@ bool APSRaptorAIController::TickGlassBarrierReroute(APSRaptorCharacter* Raptor, 
 			{
 				if (MoveComp)
 				{
-					MoveComp->MaxWalkSpeed = 310.f;
+					MoveComp->MaxWalkSpeed = 341.f;
 				}
 				const FVector ToRecoil2D = (GlassRecoilPoint - RaptorLoc).GetSafeNormal2D();
 				if (FVector::Dist2D(RaptorLoc, GlassRecoilPoint) > 18.f && !ToRecoil2D.IsNearlyZero())
@@ -3756,7 +3756,7 @@ void APSRaptorAIController::BeginFlareDistraction(APSFlareActor* Flare, const FV
 	Raptor->SetQuadrupedStance(true);
 	if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 	{
-		MoveComp->MaxWalkSpeed = 360.f;
+		MoveComp->MaxWalkSpeed = 396.f;
 	}
 
 	MoveToLocationSafe(ActiveFlareLocation, 140.f);
@@ -3825,7 +3825,7 @@ void APSRaptorAIController::TickFlareDistraction(float DeltaTime, APSRaptorChara
 			{
 				if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 				{
-					MoveComp->MaxWalkSpeed = 165.f;
+					MoveComp->MaxWalkSpeed = 182.f;
 				}
 				MoveToLocationSafe(AroundLoc.Location, 55.f);
 			}
@@ -3983,13 +3983,13 @@ void APSRaptorAIController::UpdateAmbientHorrorCues(float DeltaTime, APSRaptorCh
 		return;
 	}
 
-	// Rare ambient roars (~every 35–55s) during Patrol
+	// Ambient roars (~every 20–35s) during Patrol
 	if (CurrentState == EPSRaptorState::Patrol)
 	{
 		PatrolAmbientRoarTimer -= DeltaTime;
 		if (PatrolAmbientRoarTimer <= 0.f)
 		{
-			PatrolAmbientRoarTimer = FMath::FRandRange(35.f, 55.f);
+			PatrolAmbientRoarTimer = FMath::FRandRange(20.f, 35.f);
 			Raptor->TriggerAmbientRoar();
 		}
 	}
@@ -4186,7 +4186,7 @@ FString APSRaptorAIController::GetAIDebugSubStatus() const
 		}
 		if (bCurrentlySeesPlayer)
 		{
-			return FString::Printf(TEXT("LOS %.0fcm/s"), Raptor ? Raptor->ChaseSpeed : 435.f);
+			return FString::Printf(TEXT("LOS %.0fcm/s"), Raptor ? Raptor->ChaseSpeed : 528.f);
 		}
 		else
 		{

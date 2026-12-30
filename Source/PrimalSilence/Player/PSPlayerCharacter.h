@@ -355,7 +355,7 @@ protected:
 	float CrouchedCameraHeight = 32.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float MaxStamina = 180.0f;
+	float MaxStamina = 144.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float StaminaDrainRate = 16.0f;
@@ -390,7 +390,7 @@ protected:
 	float FlareThrowImpulse = 900.0f;
 
 	// Runtime state
-	float CurrentStamina = 150.0f;
+	float CurrentStamina = 144.0f;
 	float StaminaRegenDelayTimer = 0.0f;
 	bool bWantsSprint = false;
 	bool bIsSprinting = false;

@@ -144,6 +144,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewQuadrupedPose(float GaitPhase = 0.25f);
 
+	/** Applies an immediate in-memory deep Bent-Down Camp pose (CampDrop=66cm, Pitch=-27, Spine=-34, closed jaw, cat-like tail sway, full leg+arm floor IK). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void ApplyPreviewBentDownCampPose();
+
 	/** Applies an immediate in-memory Curious pose (32 deg head tilt, aligned open jaw, alert upward tail) for verification inspection. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewCuriousPose();
@@ -160,27 +164,27 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Raptor|Movement")
 	bool bPreferQuadruped = true;
 
-	/** Movement speeds (cm/s) per state (+10% Milestone 18A). */
+	/** Movement speeds (cm/s) per state (+10% Milestone 21). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float PatrolSpeed = 182.f;
+	float PatrolSpeed = 200.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float InvestigateSpeed = 462.f;
+	float InvestigateSpeed = 508.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SuspiciousStepSpeed = 176.f;
+	float SuspiciousStepSpeed = 194.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float StalkAmbushSpeed = 418.f;
+	float StalkAmbushSpeed = 460.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SneakAttackSpeed = 286.f;
+	float SneakAttackSpeed = 315.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float ChaseSpeed = 480.f;
+	float ChaseSpeed = 528.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Movement")
-	float SearchSpeed = 264.f;
+	float SearchSpeed = 290.f;
 
 	/** Flare flinch duration and cooldown (seconds). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Combat")
@@ -215,13 +219,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float GlassSlamShakeRadius = 1400.f;
 
-	/** Uniform vertical/IK reference scale for the imported Indoraptor skeletal mesh (2.62 -> +10% Milestone 18A). */
+	/** Uniform vertical/IK reference scale for the JWE2 Indoraptor skeletal mesh (native 329.7 cm * 0.95 = 313 cm / ~3.1m standing height). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 2.62f;
+	float IndoraptorMeshScale = 0.95f;
 
-	/** Non-uniform actor-space scale for a muscular silhouette (+10%: X=length 2.64, Y=lateral bulk 2.97, Z=height 2.62). */
+	/** Non-uniform actor-space scale for JWE2 Indoraptor matching ~3.1m standing height & capsule fit (X=length, Y=width, Z=height). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	FVector IndoraptorMeshScale3D = FVector(2.64f, 2.97f, 2.62f);
+	FVector IndoraptorMeshScale3D = FVector(0.95f, 0.98f, 0.95f);
 
 protected:
 	struct FPSRaptorBonePoseParams
@@ -259,7 +263,9 @@ protected:
 	struct FPSRaptorLegChainIndices
 	{
 		int32 Thigh = INDEX_NONE;
+		int32 ThighPivot = INDEX_NONE;
 		int32 Knee = INDEX_NONE;
+		int32 KneePivot = INDEX_NONE;
 		int32 Horselink = INDEX_NONE;
 		int32 Ankle = INDEX_NONE;
 		int32 ToeTips[3] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
@@ -272,7 +278,9 @@ protected:
 	struct FPSRaptorArmChainIndices
 	{
 		int32 Shoulder2 = INDEX_NONE;
+		int32 ShoulderPivot = INDEX_NONE;
 		int32 Elbow = INDEX_NONE;
+		int32 ElbowPivot = INDEX_NONE;
 		int32 Wrist = INDEX_NONE;
 		int32 Palms[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
 		int32 Finger1[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
@@ -305,13 +313,23 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
 	TObjectPtr<USceneComponent> IndoraptorPivot;
 
-	/** Poseable skeletal mesh for real per-bone procedural animation of Object_178. */
+	/** Poseable skeletal mesh for real per-bone procedural animation of JWE2 Indoraptor. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
 	TObjectPtr<UPoseableMeshComponent> IndoraptorPoseableMesh;
 
-	/** Companion skeletal mesh for the Indoraptor eyes (Object_180, follows IndoraptorPoseableMesh pose). */
+	/** Legacy companion skeletal mesh slot (hidden on single-mesh JWE2 rig; kept for CDO compatibility). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
 	TObjectPtr<USkeletalMeshComponent> IndoraptorEyesMesh;
+
+	/** Subtle glowing predator eye lenses attached directly to def_eye_joint_L_079 and def_eye_joint_R_086. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> LeftPredatorEyeLens;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Raptor|Visuals")
+	TObjectPtr<UStaticMeshComponent> RightPredatorEyeLens;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PredatorEyeLensMat;
 
 	bool bHasIndoraptorMesh = false;
 
@@ -427,8 +445,8 @@ protected:
 	int32 PatrolPostureMode = 1; // 1 = Quadruped Prowl (default), 2 = Upright Bipedal Scan/Walk burst
 	float SuspiciousTiltSign = 1.f;
 
-	// Dynamic Patrol speed override (for AI random trot bursts up to 320 cm/s)
-	float ActivePatrolSpeed = 165.f;
+	// Dynamic Patrol speed override (for AI random trot bursts up to 352 cm/s)
+	float ActivePatrolSpeed = 200.f;
 
 	// Bent-down camp/ambush state (closed jaw, eyes locked on target)
 	bool bIsBentDownCamping = false;

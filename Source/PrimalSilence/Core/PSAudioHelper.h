@@ -71,6 +71,7 @@ namespace PSAudioPaths
 	inline constexpr const TCHAR* Raptor_PatrolVocals[] = {
 		Raptor_Rumble,
 		Raptor_Soft_Growl,
+		Raptor_Call,
 	};
 
 	inline constexpr const TCHAR* Raptor_ChaseVocals[] = {

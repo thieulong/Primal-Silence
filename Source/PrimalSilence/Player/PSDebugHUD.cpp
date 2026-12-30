@@ -16,6 +16,7 @@
 
 APSDebugHUD::APSDebugHUD()
 {
+	bShowHUD = true;
 	bShowDebugOverlay = false;
 	bShowDinoStatusHUD = false;
 }
@@ -23,11 +24,19 @@ APSDebugHUD::APSDebugHUD()
 void APSDebugHUD::ToggleDebugOverlay()
 {
 	bShowDebugOverlay = !bShowDebugOverlay;
+	if (bShowDebugOverlay)
+	{
+		bShowHUD = true;
+	}
 }
 
 void APSDebugHUD::ToggleDinoStatusHUD()
 {
 	bShowDinoStatusHUD = !bShowDinoStatusHUD;
+	if (bShowDinoStatusHUD)
+	{
+		bShowHUD = true;
+	}
 }
 
 void APSDebugHUD::TriggerCaptureFlash()
