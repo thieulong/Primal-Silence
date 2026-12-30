@@ -77,11 +77,11 @@ USoundAttenuation* UPSAudioHelper::GetRaptorSpatialAttenuation()
 		FSoundAttenuationSettings& Settings = Attenuation->Attenuation;
 		Settings.bAttenuate = true;
 		Settings.bSpatialize = true;
-		Settings.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
+		Settings.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
 		Settings.AttenuationShape = EAttenuationShape::Sphere;
-		Settings.AttenuationShapeExtents = FVector(350.f, 0.f, 0.f);
-		Settings.FalloffDistance = 4200.f;
-		Settings.dBAttenuationAtMax = -42.f;
+		Settings.AttenuationShapeExtents = FVector(700.f, 0.f, 0.f);
+		Settings.FalloffDistance = 4800.f;
+		Settings.dBAttenuationAtMax = -24.f;
 		Settings.bEnableOcclusion = false;
 		CachedRaptorAttenuation = Attenuation;
 	}
@@ -242,7 +242,7 @@ void UPSAudioHelper::PlayRandomRaptorFootstep(
 
 	const float ResolvedVolume = (VolumeMultiplier > 0.0f)
 		? VolumeMultiplier
-		: (bIsRunning ? FMath::FRandRange(3.40f, 3.65f) : 2.75f);
+		: (bIsRunning ? 4.0f : 2.8f);
 
 	const float Pitch = bIsRunning
 		? FMath::FRandRange(1.02f, 1.10f)

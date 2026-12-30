@@ -138,6 +138,32 @@ def spawn_visible_glass_seal(cube_mesh, glass_mat, label, loc, rot, scale, affec
     return actor
 
 
+def spawn_visible_bulkhead_collar(cube_mesh, dark_mat, label, loc, rot, scale, affect_nav=True, cast_shadow=False):
+    """Spawn a visible dark metallic bulkhead collar/backing slab (M_PS_DarkLabWall + BlockAll)."""
+    actor_sub = get_actor_sub()
+    actor = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
+    actor.set_actor_label(label)
+    actor.set_actor_scale3d(scale)
+    comp = actor.get_component_by_class(unreal.StaticMeshComponent)
+    comp.set_static_mesh(cube_mesh)
+    comp.set_mobility(unreal.ComponentMobility.STATIC)
+    comp.set_collision_profile_name("BlockAll")
+    comp.set_visibility(True, False)
+    comp.set_hidden_in_game(False, False)
+    try:
+        comp.set_editor_property("cast_shadow", bool(cast_shadow))
+    except Exception:
+        pass
+    mat = dark_mat or unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_DarkLabWall")
+    if mat:
+        comp.set_material(0, mat)
+    try:
+        comp.set_editor_property("can_ever_affect_navigation", affect_nav)
+    except Exception:
+        pass
+    return actor
+
+
 def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True, material=None):
     """Spawn a hidden-in-game BlockAll static slab with a dark sci-fi material (NEVER WorldGridMaterial)."""
     actor_sub = get_actor_sub()
@@ -774,28 +800,90 @@ def seal_windows_gaps_and_underfloor(world):
         spawn_visible_glass_seal(cube_mesh, glass_mat, lbl, loc, rot, scale, affect_nav=True)
         visible_glass_seals.append(lbl)
 
-    # 2. Tight Structural Tunnel/Bridge Seam Collars sealing ALL gaps at Locations 09, 12, 14, 15 (BlockAll)
-    collar_slabs = [
-        # Location 09: Connecting Bridge full west/east wall collars + S1/S2 doorway joint collars (Y=[-3020..-1500])
-        ("PS_Seal_Tunnel09_WestWall",     unreal.Vector(2192.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.36, 15.8, 5.0)),
-        ("PS_Seal_Tunnel09_EastWall",     unreal.Vector(2588.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.36, 15.8, 5.0)),
-        ("PS_Seal_Tunnel09_SouthWest",    unreal.Vector(2065.0, -2870.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
-        ("PS_Seal_Tunnel09_SouthEast",    unreal.Vector(2715.0, -2870.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
-        ("PS_Seal_Tunnel09_NorthWest",    unreal.Vector(2065.0, -1550.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
-        ("PS_Seal_Tunnel09_NorthEast",    unreal.Vector(2715.0, -1550.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
-        # Location 12: S2 Corner Junction outer West & North turn seams (X=2390, Y=140)
-        ("PS_Seal_Tunnel12_OuterWest",    unreal.Vector(2175.0,   140.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 5.6, 5.0)),
-        ("PS_Seal_Tunnel12_OuterNorth",   unreal.Vector(2440.0,   355.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(5.8, 0.4, 5.0)),
-        # Location 14: S2 Engineering Junction outer East & South turn seams (X=3970, Y=140)
-        ("PS_Seal_Tunnel14_OuterEast",    unreal.Vector(4185.0,   140.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 5.6, 5.0)),
-        ("PS_Seal_Tunnel14_OuterSouth",   unreal.Vector(3920.0,   -75.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(5.8, 0.4, 5.0)),
-        # Location 15: S2 Engineering Approach West & East corridor seam seals (X=3970, Y=[300..3480])
-        ("PS_Seal_Tunnel15_WestSeam",     unreal.Vector(3755.0,  1890.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 32.0, 5.0)),
-        ("PS_Seal_Tunnel15_EastSeam",     unreal.Vector(4185.0,  1890.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 32.0, 5.0)),
+    # 2. Visible Dark Metallic Bulkhead Collars + Continuous Full-Height Perimeter Backing Slabs
+    #    Seals ALL visual & physical gaps at Locations 09, 12, 14, and 15 (M_PS_DarkLabWall + BlockAll)
+    #    while preserving >= 336 cm clear width and >= 415 cm clear height for Indoraptor (Radius=62, Height=300).
+    dark_wall_mat = unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_DarkLabWall")
+    bulkhead_collars = []
+
+    def add_bulkhead_frame(prefix, cx, cy, axis="NS", floor_z=10.0, clear_half_w=174.0, lintel_bottom_z=428.0):
+        """
+        Spawn a flush-fitting visible dark metallic bulkhead collar frame (left/right jambs +
+        overhead lintel + flush floor sill trim) perpendicular to corridor travel axis ('NS' or 'EW').
+        """
+        jamb_w = 0.28     # 28 cm thick jamb
+        jamb_d = 0.42     # 42 cm deep collar along corridor
+        jamb_h = 4.90     # 490 cm tall (Z=-10..480)
+        jamb_z = floor_z + 225.0
+        lintel_h = 0.72   # 72 cm tall lintel (bottom at lintel_bottom_z)
+        lintel_z = lintel_bottom_z + 36.0
+        span_len = (clear_half_w * 2.0 + 56.0) / 100.0
+        sill_z = floor_z - 9.5  # top at floor_z - 1.5 cm (flush under NavFloor, zero step bump)
+
+        if axis == "NS":
+            parts = [
+                (f"{prefix}_JambW",  unreal.Vector(cx - (clear_half_w + 14.0), cy, jamb_z),   unreal.Vector(jamb_w, jamb_d, jamb_h), True),
+                (f"{prefix}_JambE",  unreal.Vector(cx + (clear_half_w + 14.0), cy, jamb_z),   unreal.Vector(jamb_w, jamb_d, jamb_h), True),
+                (f"{prefix}_Lintel", unreal.Vector(cx, cy, lintel_z),                         unreal.Vector(span_len, jamb_d, lintel_h), False),
+                (f"{prefix}_Sill",   unreal.Vector(cx, cy, sill_z),                           unreal.Vector(span_len, jamb_d, 0.16), False),
+            ]
+        else:
+            parts = [
+                (f"{prefix}_JambS",  unreal.Vector(cx, cy - (clear_half_w + 14.0), jamb_z),   unreal.Vector(jamb_d, jamb_w, jamb_h), True),
+                (f"{prefix}_JambN",  unreal.Vector(cx, cy + (clear_half_w + 14.0), jamb_z),   unreal.Vector(jamb_d, jamb_w, jamb_h), True),
+                (f"{prefix}_Lintel", unreal.Vector(cx, cy, lintel_z),                         unreal.Vector(jamb_d, span_len, lintel_h), False),
+                (f"{prefix}_Sill",   unreal.Vector(cx, cy, sill_z),                           unreal.Vector(jamb_d, span_len, 0.16), False),
+            ]
+        for plbl, ploc, pscale, pnav in parts:
+            spawn_visible_bulkhead_collar(cube_mesh, dark_wall_mat, plbl, ploc, unreal.Rotator(0, 0, 0), pscale, affect_nav=pnav)
+            bulkhead_collars.append(plbl)
+            structural_seals.append(plbl)
+
+    # 2a. Visible Bulkhead Collar Frames at every turn & modular seam across Locations 09, 12, 14, 15
+    # Location 09: Connecting Bridge doorways & segment joints (X=2390)
+    for idx_b, by in enumerate((-2920.0, -2620.0, -2260.0, -1900.0, -1560.0)):
+        add_bulkhead_frame(f"PS_Bulkhead_Loc09_{idx_b:02d}", 2390.0, by, axis="NS")
+
+    # Location 12: S2 Corner Junction (X=2390, Y=140) — South entry & East exit collars
+    add_bulkhead_frame("PS_Bulkhead_Loc12_South", 2390.0, -50.0, axis="NS")
+    add_bulkhead_frame("PS_Bulkhead_Loc12_East",  2580.0, 140.0, axis="EW")
+
+    # Location 14: S2 Engineering Junction (X=3970, Y=140) — West entry & North exit collars
+    add_bulkhead_frame("PS_Bulkhead_Loc14_West",  3780.0, 140.0, axis="EW")
+    add_bulkhead_frame("PS_Bulkhead_Loc14_North", 3970.0, 330.0, axis="NS")
+
+    # Location 15: S2 Engineering Approach (X=3970, Y=[300..3480]) — modular corridor seam collars
+    for idx_e, ey in enumerate((920.0, 1640.0, 2360.0, 3080.0, 3460.0)):
+        add_bulkhead_frame(f"PS_Bulkhead_Loc15_{idx_e:02d}", 3970.0, ey, axis="NS")
+
+    # 2b. Continuous Full-Height Visible Dark Metallic Perimeter Backing Slabs (BlockAll, Z=-40..510)
+    #     Seals the entire 09 -> S2_SouthCorr -> 12 -> CrossHall -> 14 -> 15 tunnel run against sightline
+    #     cracks and collision glitches while leaving >= 392 cm interior corridor clearance.
+    perimeter_backing_slabs = [
+        # Location 09: Connecting Bridge continuous West/East/Overhead backing + S1/S2 doorway flanks
+        ("PS_Seal_Tunnel09_WestWall",     unreal.Vector(2188.0, -2260.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.36, 15.8, 5.5)),
+        ("PS_Seal_Tunnel09_EastWall",     unreal.Vector(2592.0, -2260.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.36, 15.8, 5.5)),
+        ("PS_Seal_Tunnel09_OverheadCap",  unreal.Vector(2390.0, -2260.0, 505.0), unreal.Rotator(0, 0, 0), unreal.Vector(4.4,  15.8, 0.24)),
+        ("PS_Seal_Tunnel09_SouthWest",    unreal.Vector(2065.0, -2870.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1,  0.5,  5.5)),
+        ("PS_Seal_Tunnel09_SouthEast",    unreal.Vector(2715.0, -2870.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1,  0.5,  5.5)),
+        ("PS_Seal_Tunnel09_NorthWest",    unreal.Vector(2065.0, -1550.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1,  0.5,  5.5)),
+        ("PS_Seal_Tunnel09_NorthEast",    unreal.Vector(2715.0, -1550.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1,  0.5,  5.5)),
+        # S2 SouthCorridor -> Location 12 (S2_CornerJunction, X=2390, Y=[-1560..360]) continuous outer walls
+        ("PS_Seal_Tunnel12_OuterWest",    unreal.Vector(2174.0,  -600.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.40, 19.6, 5.5)),
+        ("PS_Seal_Tunnel12_InnerEast",    unreal.Vector(2606.0,  -810.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.40, 15.2, 5.5)),
+        ("PS_Seal_Tunnel12_CornerCap",    unreal.Vector(2390.0,   140.0, 495.0), unreal.Rotator(0, 0, 0), unreal.Vector(4.6,   4.6, 0.24)),
+        # Location 12 -> CrossHall -> Location 14 continuous North & South walls (leaves 12 South & 14 North 100% open!)
+        ("PS_Seal_Tunnel12_14_NorthWall", unreal.Vector(2964.0,   356.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(16.2, 0.40, 5.5)),
+        ("PS_Seal_Tunnel12_14_SouthWall", unreal.Vector(3396.0,   -76.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(16.2, 0.40, 5.5)),
+        ("PS_Seal_Tunnel14_CornerCap",    unreal.Vector(3970.0,   140.0, 495.0), unreal.Rotator(0, 0, 0), unreal.Vector(4.6,   4.6, 0.24)),
+        # Location 14 -> Location 15 (S2_EngApproach, X=3970, Y=[-96..3500]) continuous East & West backing walls
+        ("PS_Seal_Tunnel14_15_EastWall",  unreal.Vector(4186.0,  1702.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.40, 36.0, 5.5)),
+        ("PS_Seal_Tunnel15_WestWall",     unreal.Vector(3754.0,  1918.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.40, 31.8, 5.5)),
     ]
 
-    for lbl, loc, rot, scale in collar_slabs:
-        spawn_invisible_blocker(cube_mesh, lbl, loc, rot, scale, affect_nav=True)
+    for lbl, loc, rot, scale in perimeter_backing_slabs:
+        is_cap = "Cap" in lbl
+        spawn_visible_bulkhead_collar(cube_mesh, dark_wall_mat, lbl, loc, rot, scale, affect_nav=(not is_cap))
         structural_seals.append(lbl)
 
     # 3. Broad Safety Catch Floor beneath the ENTIRE facility (top Z = -350, secondary fallback)
@@ -1430,31 +1518,91 @@ def build_sunset_forest_exterior(world):
                 pass
         force_actor_no_collision_no_nav(sun)
 
-    # 2. Swap Exposed Floor at Locations 14-16 to KiteDemo Dirt/Grass (visible walkable ground + mossy edge rocks/ferns)
-    if cube_mesh and mat_path_a:
-        dirt_floor_slabs = [
-            # Location 14-15 (S2_EngJunction -> S2_EngApproach): flush earth/dirt floor beneath open grating (Z=8.5)
-            ("PS_DirtFloor_Loc14_15", unreal.Vector(3970.0, 1740.0, 3.5), unreal.Rotator(0, 0, 0), unreal.Vector(4.6, 36.2, 0.1), mat_path_a),
-            # Location 16 (S2_EngBayCore pit): flush dirt/grass floor at Z=-66.5 (underneath recessed bay)
-            ("PS_DirtFloor_Loc16_Pit", unreal.Vector(4250.0, 4425.0, -71.5), unreal.Rotator(0, 0, 0), unreal.Vector(22.0, 16.5, 0.1), mat_path_b),
-        ]
-        for lbl, loc, rot, scale, mat in dirt_floor_slabs:
-            da = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
+    # 2. Properly Proportioned Square Tiled Dirt/Soil Floor at Locations 14-16 (~360x360 cm, uniform 1:1 UV scale)
+    #    Uses darkened earthy forest soil (MI_Forest_Path_001B / MI_Tile_LeafPath) — ZERO stretched yellow wood!
+    mat_leaf_path = eal.load_asset("/Game/KiteDemo/Environments/GroundTiles/LeafyPath/MI_Tile_LeafPath")
+    mat_dark_soil = mat_path_b or mat_leaf_path or mat_path_a
+    dirt_tile_count = 0
+    if cube_mesh and mat_dark_soil:
+        # Location 14-15 (S2_EngJunction -> S2_EngApproach): 10 square 360x360 cm tiles (X=3970, Y=[-40..3560], top Z=8.5)
+        loc14_15_tile_size = 360.0
+        for ti in range(10):
+            ty = 140.0 + ti * loc14_15_tile_size  # covers Y in [-40..3740] seamlessly
+            da = actor_sub.spawn_actor_from_class(
+                unreal.StaticMeshActor,
+                unreal.Vector(3970.0, ty, 3.5),
+                unreal.Rotator(0.0, 0.0, float((ti % 4) * 90)),
+            )
             if da:
-                da.set_actor_label(lbl)
-                da.set_actor_scale3d(scale)
+                da.set_actor_label(f"PS_DirtFloor_Loc14_15_Tile{ti:02d}")
+                da.set_actor_scale3d(unreal.Vector(loc14_15_tile_size / 100.0, loc14_15_tile_size / 100.0, 0.1))
                 d_smc = da.get_component_by_class(unreal.StaticMeshComponent)
                 d_smc.set_static_mesh(cube_mesh)
                 d_smc.set_mobility(unreal.ComponentMobility.STATIC)
                 d_smc.set_collision_profile_name("BlockAll")
-                d_smc.set_material(0, mat)
+                d_smc.set_material(0, mat_dark_soil)
                 try:
                     d_smc.set_editor_property("can_ever_affect_navigation", True)
                 except Exception:
                     pass
+                dirt_tile_count += 1
+
+        # Location 16 (S2_EngBayCore pit): 6x5 grid of square 360x360 cm dirt/soil tiles (X=[3170..5330], Y=[3525..5325], top Z=-66.5)
+        pit_tile_size = 360.0
+        for ix in range(6):
+            for iy in range(5):
+                px = 3350.0 + ix * pit_tile_size
+                py = 3705.0 + iy * pit_tile_size
+                da = actor_sub.spawn_actor_from_class(
+                    unreal.StaticMeshActor,
+                    unreal.Vector(px, py, -71.5),
+                    unreal.Rotator(0.0, 0.0, float(((ix + iy) % 4) * 90)),
+                )
+                if da:
+                    da.set_actor_label(f"PS_DirtFloor_Loc16_Tile{ix}_{iy}")
+                    da.set_actor_scale3d(unreal.Vector(pit_tile_size / 100.0, pit_tile_size / 100.0, 0.1))
+                    d_smc = da.get_component_by_class(unreal.StaticMeshComponent)
+                    d_smc.set_static_mesh(cube_mesh)
+                    d_smc.set_mobility(unreal.ComponentMobility.STATIC)
+                    d_smc.set_collision_profile_name("BlockAll")
+                    d_smc.set_material(0, mat_dark_soil)
+                    try:
+                        d_smc.set_editor_property("can_ever_affect_navigation", True)
+                    except Exception:
+                        pass
+                    dirt_tile_count += 1
 
     # 3. Seamless Forest Floor Ground Tiles using verified Static-Mesh materials (MI_Forest_Path_001B / 001A — NEVER Landscape-only M_Ground_Grass2!)
     #    Tiled at compact 14x14..18x18 scale so forest dirt/moss texture stays crisp and never stretches or checkerboards.
+    gpu_opt_counts = {"shadow_disabled": 0, "hero_shadow_trees": 0, "dfl_disabled": 0, "lumen_disabled": 0}
+
+    def configure_exterior_render_flags(smc, cast_shadow=False):
+        """Eliminate VSM / Lumen / DistanceField GPU lag on exterior KiteDemo window-dressing meshes."""
+        if not smc:
+            return
+        try:
+            smc.set_editor_property("cast_shadow", bool(cast_shadow))
+            if cast_shadow:
+                gpu_opt_counts["hero_shadow_trees"] += 1
+            else:
+                gpu_opt_counts["shadow_disabled"] += 1
+        except Exception:
+            pass
+        try:
+            smc.set_editor_property("affect_distance_field_lighting", False)
+            gpu_opt_counts["dfl_disabled"] += 1
+        except Exception:
+            pass
+        try:
+            smc.set_editor_property("affect_dynamic_indirect_lighting", False)
+            gpu_opt_counts["lumen_disabled"] += 1
+        except Exception:
+            pass
+        try:
+            smc.set_can_ever_affect_navigation(False)
+        except Exception:
+            pass
+
     if plane_mesh and mat_path_a:
         ground_zones = [
             # Lush forest clearing directly outside Exit Door (X=[2500..5500], Y=[6060..8800], Z=8.0)
@@ -1465,7 +1613,7 @@ def build_sunset_forest_exterior(world):
             # Season 1 SouthHall & West/East exterior forest floor
             ("PS_ForestGround_S1W",   -1900.0, 1950.0, -9400.0, -4600.0, -35.0, 1600.0, mat_path_b),
             ("PS_ForestGround_S1E",    2850.0, 6200.0, -9400.0, -4600.0, -35.0, 1600.0, mat_path_b),
-            ("PS_ForestGround_S1S",    1000.0, 4000.0,-13000.0,-10950.0, -25.0, 1200.0, mat_path_a),
+            ("PS_ForestGround_S1S",    1000.0, 4000.0,-13000.0,-10950.0, -25.0, 1200.0, mat_path_b),
             # Season 2 West & East valley floor
             ("PS_ForestGround_S2W",     200.0, 2150.0, -2800.0,  6000.0, -80.0, 1800.0, mat_path_b),
             ("PS_ForestGround_S2E",    4200.0, 7200.0, -2800.0,  6000.0, -80.0, 1800.0, mat_path_b),
@@ -1488,6 +1636,7 @@ def build_sunset_forest_exterior(world):
                         g_smc.set_static_mesh(plane_mesh)
                         g_smc.set_mobility(unreal.ComponentMobility.STATIC)
                         g_smc.set_material(0, mat)
+                        configure_exterior_render_flags(g_smc, cast_shadow=False)
                         force_actor_no_collision_no_nav(ga)
                         tile_idx += 1
 
@@ -1504,144 +1653,361 @@ def build_sunset_forest_exterior(world):
                 p_smc = pa.get_component_by_class(unreal.StaticMeshComponent)
                 p_smc.set_static_mesh(plane_mesh)
                 p_smc.set_mobility(unreal.ComponentMobility.STATIC)
-                p_smc.set_material(0, mat_path_a)
+                p_smc.set_material(0, mat_dark_soil)
+                configure_exterior_render_flags(p_smc, cast_shadow=False)
                 force_actor_no_collision_no_nav(pa)
 
-    # 4. Standard Serialized StaticMeshActors for KiteDemo Sunset Forest (100% guaranteed rendering & serialization!)
+    # 4. Strict Facility Interior Exclusion AABBs + 750 cm (7.5 m) Canopy Clearance Buffer
+    #    Guarantees ZERO exterior trees ever spawn inside or clip branches into ANY S1/Bridge/S2 room!
+    CANOPY_CLEARANCE_CM = 750.0
+    facility_interior_aabbs = [
+        # (wing_name, x_min, x_max, y_min, y_max)
+        ("S1_MainSpine",        1900.0, 2980.0, -11050.0, -2820.0),
+        ("S1_WestLabWing",      -560.0, 1950.0,  -6820.0, -5340.0),
+        ("S1_EastLabWing",      2900.0, 5050.0,  -6820.0, -5780.0),
+        ("S1_UpperEastMezz",    6450.0, 7580.0,  -6180.0, -5260.0),
+        ("Bridge_Corridor",     2160.0, 2620.0,  -2980.0, -1500.0),
+        ("S2_SouthCorridor",    2160.0, 2620.0,  -1580.0,   400.0),
+        ("S2_CrossHall",        2160.0, 4220.0,   -120.0,   400.0),
+        ("S2_EngApproach",      3720.0, 4220.0,   -120.0,  3650.0),
+        ("S2_EngBayCore",       3300.0, 5200.0,   3550.0,  5150.0),
+        ("S2_NorthExitLanding", 3720.0, 4220.0,   5050.0,  6050.0),
+    ]
+
+    def is_inside_facility_exclusion(px, py, margin=CANOPY_CLEARANCE_CM):
+        for _, ax0, ax1, ay0, ay1 in facility_interior_aabbs:
+            if (ax0 - margin) <= px <= (ax1 + margin) and (ay0 - margin) <= py <= (ay1 + margin):
+                return True
+        return False
+
+    # 5. Lean, Visually Rich StaticMeshActors for KiteDemo Sunset Forest (~95-115 trees total!)
     all_mesh_map = {k: v for k, v in {**tree_meshes, **rock_meshes, **foliage_meshes}.items() if v is not None}
     spawned_counts = {"trees": 0, "rocks": 0, "foliage": 0}
+    placed_tree_xy = []
     forest_idx = 0
 
-    def add_inst(key, x, y, z, yaw=None, pitch=0.0, roll=0.0, s_min=0.85, s_max=1.35):
+    def add_inst(
+        key,
+        x,
+        y,
+        z,
+        yaw=None,
+        pitch=0.0,
+        roll=0.0,
+        s_min=0.85,
+        s_max=1.35,
+        scale_vec=None,
+        cast_shadow=False,
+        mat_override=None,
+        enforce_tree_exclusion=True,
+    ):
         nonlocal forest_idx
         mesh_obj = all_mesh_map.get(key)
         if not mesh_obj:
-            return
+            return False
+        if enforce_tree_exclusion and key in tree_meshes and is_inside_facility_exclusion(x, y, CANOPY_CLEARANCE_CM):
+            unreal.log_warning(f"[SunsetForest] Blocked interior/clearance-violating tree {key} at ({x:.1f}, {y:.1f})")
+            return False
         y_rot = rng.uniform(0.0, 360.0) if yaw is None else yaw
-        sc = rng.uniform(s_min, s_max)
         a = actor_sub.spawn_actor_from_class(
             unreal.StaticMeshActor,
             unreal.Vector(x, y, z),
             unreal.Rotator(pitch=pitch, yaw=y_rot, roll=roll),
         )
         if not a:
-            return
+            return False
         a.set_actor_label(f"PS_Forest_{key}_{forest_idx:04d}")
-        a.set_actor_scale3d(unreal.Vector(sc, sc, sc * rng.uniform(0.92, 1.12)))
+        if scale_vec is not None:
+            a.set_actor_scale3d(scale_vec)
+        else:
+            sc = rng.uniform(s_min, s_max)
+            a.set_actor_scale3d(unreal.Vector(sc, sc, sc * rng.uniform(0.92, 1.12)))
         smc = a.get_component_by_class(unreal.StaticMeshComponent)
         if smc:
             smc.set_static_mesh(mesh_obj)
             smc.set_mobility(unreal.ComponentMobility.STATIC)
+            if mat_override is not None:
+                smc.set_material(0, mat_override)
+            configure_exterior_render_flags(smc, cast_shadow=cast_shadow)
         force_actor_no_collision_no_nav(a)
         forest_idx += 1
         if key in tree_meshes:
             spawned_counts["trees"] += 1
+            placed_tree_xy.append((x, y))
         elif key in rock_meshes:
             spawned_counts["rocks"] += 1
         else:
             spawned_counts["foliage"] += 1
+        return True
+
+    def is_well_spaced(tx, ty, min_dist=250.0):
+        """Maintain intentional sunlit gaps between trunks so golden sunset rays stream cleanly."""
+        min_d2 = min_dist * min_dist
+        for ox, oy in placed_tree_xy:
+            dx = tx - ox
+            dy = ty - oy
+            if (dx * dx + dy * dy) < min_d2:
+                return False
+        return True
 
     tree_keys = [k for k in ("PineTall", "PineMed", "HillTree") if k in all_mesh_map]
     fern_keys = [k for k in ("Fern1", "Fern2", "Fern3") if k in all_mesh_map]
 
-    # 4a. Dense Sunset Forest directly outside the animated Exit Door (X=[2900..5050], Y=[6150..8200])
-    #     Hero framing trees right on both sides of the sunlit forest trail + dense backdrop canopy
+    # 5a. Sunlit Sunset Forest Clearing outside Exit Door (Y >= 6820, >= 750 cm beyond EscapeDoor at Y=6050)
+    #     ONLY these 7 closest hero framing trees cast shadows; all others have cast_shadow=False for smooth FPS!
     hero_exit_trees = [
-        ("PineTall", 3620.0, 6420.0, 6.0, 1.25),
-        ("HillTree", 4340.0, 6480.0, 6.0, 1.15),
-        ("PineMed",  3740.0, 6820.0, 6.0, 1.30),
-        ("PineTall", 4220.0, 6880.0, 6.0, 1.35),
-        ("HillTree", 3960.0, 7340.0, 6.0, 1.40),
-        ("PineTall", 3450.0, 7180.0, 6.0, 1.45),
-        ("PineTall", 4520.0, 7220.0, 6.0, 1.45),
-        ("PineMed",  3820.0, 7680.0, 6.0, 1.35),
-        ("PineMed",  4150.0, 7740.0, 6.0, 1.35),
+        ("PineTall", 3560.0, 6840.0, 6.0, 1.24),
+        ("HillTree", 4380.0, 6880.0, 6.0, 1.18),
+        ("PineMed",  3680.0, 7220.0, 6.0, 1.28),
+        ("PineTall", 4260.0, 7260.0, 6.0, 1.32),
+        ("PineTall", 3320.0, 7440.0, 6.0, 1.38),
+        ("PineTall", 4600.0, 7480.0, 6.0, 1.38),
+        ("HillTree", 3970.0, 7740.0, 6.0, 1.36),
     ]
     for tk, hx, hy, hz, hs in hero_exit_trees:
-        add_inst(tk, hx, hy, hz, s_min=hs, s_max=hs + 0.08)
+        add_inst(tk, hx, hy, hz, s_min=hs, s_max=hs + 0.06, cast_shadow=True)
 
-    for _ in range(62):
-        tx = rng.uniform(2900.0, 5050.0)
-        ty = rng.uniform(6260.0, 8250.0)
-        if abs(tx - 3970.0) < 220.0 and ty < 6850.0:
+    # Lean backdrop grove outside Exit Door with wide sunlit central trail gap (abs(tx - 3970) < 270 for Y < 7500)
+    exit_added = 0
+    for _ in range(90):
+        if exit_added >= 24:
+            break
+        tx = rng.uniform(2920.0, 5040.0)
+        ty = rng.uniform(6840.0, 8350.0)
+        if abs(tx - 3970.0) < 270.0 and ty < 7500.0:
             continue
-        add_inst(rng.choice(tree_keys), tx, ty, 4.0, s_min=0.95, s_max=1.50)
+        if is_inside_facility_exclusion(tx, ty, CANOPY_CLEARANCE_CM) or not is_well_spaced(tx, ty, 270.0):
+            continue
+        if add_inst(rng.choice(tree_keys), tx, ty, 4.0, s_min=0.98, s_max=1.46, cast_shadow=False):
+            exit_added += 1
 
-    for _ in range(72):
+    # Lean ground foliage & boulders framing the Exit Door trail
+    for _ in range(28):
         fx = rng.uniform(3350.0, 4620.0)
-        fy = rng.uniform(6460.0, 7550.0)
-        if abs(fx - 3970.0) < 160.0 and fy < 6680.0:
+        fy = rng.uniform(6520.0, 7650.0)
+        if abs(fx - 3970.0) < 170.0 and fy < 6780.0:
             continue
-        add_inst(rng.choice(fern_keys), fx, fy, 8.0, s_min=1.0, s_max=1.7)
-    for _ in range(32):
-        gx = rng.uniform(3450.0, 4520.0)
-        gy = rng.uniform(6480.0, 7350.0)
-        add_inst("FieldGrass", gx, gy, 8.0, s_min=1.1, s_max=1.8)
-    for _ in range(10):
-        rx = rng.uniform(3200.0, 4750.0)
-        ry = rng.uniform(6350.0, 7950.0)
-        if abs(rx - 3970.0) < 230.0 and ry < 6750.0:
+        add_inst(rng.choice(fern_keys), fx, fy, 8.0, s_min=1.0, s_max=1.65, cast_shadow=False)
+    for _ in range(18):
+        gx = rng.uniform(3420.0, 4540.0)
+        gy = rng.uniform(6520.0, 7450.0)
+        add_inst("FieldGrass", gx, gy, 8.0, s_min=1.1, s_max=1.75, cast_shadow=False)
+    for _ in range(7):
+        rx = rng.uniform(3220.0, 4740.0)
+        ry = rng.uniform(6560.0, 7950.0)
+        if abs(rx - 3970.0) < 240.0 and ry < 6850.0:
             continue
-        add_inst(rng.choice(["Boulder", "RiverRock", "LargeBoulder"]), rx, ry, 2.0, s_min=0.75, s_max=1.35)
-    add_inst("Stump", 3740.0, 6460.0, 8.0, s_min=1.0, s_max=1.2)
-    add_inst("Stump", 4210.0, 6540.0, 8.0, s_min=0.9, s_max=1.2)
+        add_inst(rng.choice(["Boulder", "RiverRock", "LargeBoulder"]), rx, ry, 2.0, s_min=0.75, s_max=1.30, cast_shadow=False)
+    add_inst("Stump", 3720.0, 6840.0, 8.0, s_min=1.0, s_max=1.18, cast_shadow=False)
+    add_inst("Stump", 4220.0, 6880.0, 8.0, s_min=0.92, s_max=1.15, cast_shadow=False)
 
-    # 4b. Dense Forest Perimeter directly outside ALL Season 1 Observation Windows (4-25m from glass!)
-    s1_forest_zones = [
-        # (x_min, x_max, y_min, y_max, z_base, count)
-        ( 600.0, 1780.0, -4380.0, -2980.0, -35.0, 38),  # S1 NorthHall West windows (X=1955 -> 2-14m outside!)
-        (2980.0, 4250.0, -4380.0, -2980.0, -35.0, 34),  # S1 NorthHall East windows
-        ( 650.0, 1780.0, -8150.0, -7050.0, -35.0, 22),  # S1 SouthHall West windows
-        (3050.0, 4350.0, -9100.0, -7150.0, -35.0, 26),  # S1 SouthEast Atrium & SouthHall East
-        (1300.0, 3550.0,-12350.0,-11180.0, -25.0, 28),  # S1 Far South observation windows
-        (-1650.0, -680.0, -7050.0, -5150.0, -35.0, 24), # S1 West Lab exterior windows
-        ( 950.0, 3350.0, -3900.0, -2650.0, 480.0, 20),  # S1 Upper Observatory canopy backdrop
+    # 5b. Window-Sightline Forest Groves ONLY outside actual Season 1 observation windows
+    #     (DELETED broken S1 Upper Observatory box that previously spawned 20 trees inside NorthHall & Bridge!)
+    #     All zones stay >= 750 cm outside EVERY facility interior AABB with sunlit trunk spacing (>= 260 cm).
+    s1_window_forest_zones = [
+        # (x_min, x_max, y_min, y_max, z_base, target_count)
+        (  220.0,  1120.0, -4450.0, -2950.0, -35.0, 15),  # S1 NorthHall West windows (8.3-17m outside glass)
+        ( 3780.0,  4720.0, -4450.0, -2950.0, -35.0, 14),  # S1 NorthHall East windows (9.5-19m outside glass)
+        (  260.0,  1120.0, -8600.0, -7620.0, -35.0, 10),  # S1 SouthHall West windows
+        ( 3780.0,  4750.0, -9150.0, -7620.0, -35.0, 12),  # S1 SouthEast Atrium & SouthHall East windows
+        ( 1320.0,  3480.0,-12900.0,-11850.0, -25.0, 14),  # S1 Far South observation windows
+        (-2250.0, -1360.0, -7150.0, -5050.0, -35.0, 12),  # S1 West Lab exterior windows
     ]
-    for x0, x1, y0, y1, zb, cnt in s1_forest_zones:
-        for _ in range(cnt):
+    for x0, x1, y0, y1, zb, target_cnt in s1_window_forest_zones:
+        placed = 0
+        for _ in range(target_cnt * 4):
+            if placed >= target_cnt:
+                break
             tx = rng.uniform(x0, x1)
             ty = rng.uniform(y0, y1)
-            add_inst(rng.choice(tree_keys), tx, ty, zb, s_min=1.0, s_max=1.60)
-            if rng.random() < 0.30 and fern_keys:
-                add_inst(rng.choice(fern_keys), tx + rng.uniform(-120, 120), ty + rng.uniform(-120, 120), zb + 4.0, s_min=1.2, s_max=2.0)
+            if is_inside_facility_exclusion(tx, ty, CANOPY_CLEARANCE_CM) or not is_well_spaced(tx, ty, 260.0):
+                continue
+            if add_inst(rng.choice(tree_keys), tx, ty, zb, s_min=1.0, s_max=1.55, cast_shadow=False):
+                placed += 1
+                if rng.random() < 0.22 and fern_keys:
+                    add_inst(
+                        rng.choice(fern_keys),
+                        tx + rng.uniform(-110, 110),
+                        ty + rng.uniform(-110, 110),
+                        zb + 4.0,
+                        s_min=1.15,
+                        s_max=1.85,
+                        cast_shadow=False,
+                    )
 
-    # 4c. Outer Valley Cliffs & Boulders framing the horizon (blocks distant void cleanly)
+    # 5c. Outer Valley Cliffs framing the distant horizon (blocks distant void cleanly, zero shadow/Lumen cost)
     cliff_ring = [
-        ( 420.0, -3680.0, -120.0,  15.0, 1.8),
-        (4500.0, -3680.0, -120.0, 195.0, 1.8),
-        (2400.0,-12800.0, -120.0,  90.0, 2.2),
-        (-1900.0,-6080.0, -120.0,   0.0, 2.0),
-        (2600.0,  8650.0, -100.0, 260.0, 2.0),
-        (4000.0,  8850.0, -100.0, 270.0, 2.2),
-        (5400.0,  8650.0, -100.0, 285.0, 2.0),
-        ( 500.0,  1800.0, -180.0,  10.0, 2.2),
-        (6500.0,  2400.0, -180.0, 180.0, 2.2),
+        (  120.0, -3680.0, -120.0,  15.0, 1.8),
+        ( 4950.0, -3680.0, -120.0, 195.0, 1.8),
+        ( 2400.0,-13100.0, -120.0,  90.0, 2.2),
+        (-2450.0, -6080.0, -120.0,   0.0, 2.0),
+        ( 2600.0,  8750.0, -100.0, 260.0, 2.0),
+        ( 4000.0,  8950.0, -100.0, 270.0, 2.2),
+        ( 5400.0,  8750.0, -100.0, 285.0, 2.0),
+        (  500.0,  1800.0, -180.0,  10.0, 2.2),
+        ( 6500.0,  2400.0, -180.0, 180.0, 2.2),
     ]
     for cx, cy, cz, cyaw, csc in cliff_ring:
-        add_inst("Cliff" if "Cliff" in all_mesh_map else "MountainRock", cx, cy, cz, yaw=cyaw, s_min=csc, s_max=csc * 1.15)
+        add_inst(
+            "Cliff" if "Cliff" in all_mesh_map else "MountainRock",
+            cx,
+            cy,
+            cz,
+            yaw=cyaw,
+            s_min=csc,
+            s_max=csc * 1.15,
+            cast_shadow=False,
+        )
 
-    # 4d. Non-walkable mossy rocks & ferns along the outer edges of Locations 14-16 dirt/grass floor
+    # 5d. Realistic 3D Uneven Ground Depth along Locations 14-16 (ALL NoCollision + CanEverAffectNavigation=False!)
+    #     Overlapping low-profile earth/soil mounds, SM_FieldGrass_01 tufts, SM_DeadLeaves, & mossy SM_River_Rock_01 clusters
+    #     resting over the smooth continuous walkable sub-floor so NavMesh stays 100% VALID (40/40).
+    #     (i) Low-profile dirt/earth mounds along Loc 14-15 corridor edges (X ~ 3805..3850 & 4090..4135)
+    mound_mesh_key = "Boulder" if "Boulder" in all_mesh_map else "RiverRock"
+    for my in range(220, 3440, 280):
+        side_x = 3818.0 if ((my // 280) % 2 == 0) else 4122.0
+        add_inst(
+            mound_mesh_key,
+            side_x + rng.uniform(-16.0, 16.0),
+            float(my) + rng.uniform(-45.0, 45.0),
+            -4.0,
+            scale_vec=unreal.Vector(rng.uniform(1.35, 1.90), rng.uniform(1.15, 1.65), rng.uniform(0.16, 0.24)),
+            cast_shadow=False,
+            mat_override=mat_dark_soil,
+            enforce_tree_exclusion=False,
+        )
+        # Subtle opposite-side lower earth undulation
+        opp_x = 4118.0 if side_x < 3970.0 else 3822.0
+        add_inst(
+            "RiverRock",
+            opp_x + rng.uniform(-14.0, 14.0),
+            float(my) + 120.0 + rng.uniform(-35.0, 35.0),
+            -2.0,
+            scale_vec=unreal.Vector(rng.uniform(1.10, 1.55), rng.uniform(0.95, 1.40), rng.uniform(0.14, 0.22)),
+            cast_shadow=False,
+            mat_override=mat_dark_soil,
+            enforce_tree_exclusion=False,
+        )
+
+    #     (ii) Low-profile dirt mounds around Loc 16 recessed pit edges
+    pit_mounds = [
+        (3440.0, 4020.0, -76.0), (3460.0, 4520.0, -76.0), (3520.0, 4880.0, -76.0),
+        (5040.0, 4060.0, -76.0), (5020.0, 4580.0, -76.0), (4680.0, 4920.0, -76.0),
+    ]
+    for mx, my, mz in pit_mounds:
+        add_inst(
+            mound_mesh_key,
+            mx,
+            my,
+            mz,
+            scale_vec=unreal.Vector(rng.uniform(1.6, 2.2), rng.uniform(1.4, 2.0), rng.uniform(0.18, 0.28)),
+            cast_shadow=False,
+            mat_override=mat_dark_soil,
+            enforce_tree_exclusion=False,
+        )
+
+    #     (iii) SM_FieldGrass_01 tufts, SM_DeadLeaves, mossy SM_River_Rock_01 & edge ferns along Loc 14-15
+    #           Use mat_dark_soil override on indoor grass/ferns so KiteDemo outdoor foliage SSS never blows out white indoors
+    for gy in range(260, 3420, 190):
+        for gx_base in (3812.0, 4128.0):
+            if rng.random() < 0.78:
+                add_inst(
+                    "FieldGrass",
+                    gx_base + rng.uniform(-18.0, 18.0),
+                    float(gy) + rng.uniform(-55.0, 55.0),
+                    9.0,
+                    s_min=0.75,
+                    s_max=1.25,
+                    cast_shadow=False,
+                    mat_override=mat_dark_soil,
+                    enforce_tree_exclusion=False,
+                )
+        if rng.random() < 0.85:
+            add_inst(
+                "DeadLeaves",
+                3970.0 + rng.uniform(-145.0, 145.0),
+                float(gy) + rng.uniform(-65.0, 65.0),
+                9.2,
+                s_min=0.85,
+                s_max=1.45,
+                cast_shadow=False,
+                enforce_tree_exclusion=False,
+            )
+
     edge_14_16 = [
-        (3795.0,  620.0,  10.0), (4145.0,  920.0,  10.0), (3795.0, 1520.0,  10.0),
-        (4145.0, 2120.0,  10.0), (3795.0, 2720.0,  10.0), (4145.0, 3220.0,  10.0),
-        (3440.0, 4120.0, -65.0), (3440.0, 4720.0, -65.0), (5060.0, 4180.0, -65.0),
-        (5060.0, 4680.0, -65.0),
+        (3804.0,  580.0,  10.0), (4136.0,  900.0,  10.0), (3804.0, 1460.0,  10.0),
+        (4136.0, 2060.0,  10.0), (3804.0, 2660.0,  10.0), (4136.0, 3180.0,  10.0),
+        (3450.0, 4080.0, -65.0), (3450.0, 4720.0, -65.0), (5050.0, 4160.0, -65.0),
+        (5050.0, 4680.0, -65.0),
     ]
     for ex, ey, ez in edge_14_16:
-        add_inst("RiverRock", ex, ey, ez - 4.0, s_min=0.45, s_max=0.75)
-        if fern_keys:
-            add_inst(rng.choice(fern_keys), ex + rng.uniform(-35, 35), ey + rng.uniform(-35, 35), ez, s_min=0.65, s_max=1.05)
+        add_inst("RiverRock", ex, ey, ez - 5.0, s_min=0.38, s_max=0.68, cast_shadow=False, enforce_tree_exclusion=False)
+        add_inst(
+            "FieldGrass",
+            ex + rng.uniform(-25.0, 25.0),
+            ey + rng.uniform(-25.0, 25.0),
+            ez - 0.5,
+            s_min=0.80,
+            s_max=1.30,
+            cast_shadow=False,
+            mat_override=mat_dark_soil,
+            enforce_tree_exclusion=False,
+        )
+        if fern_keys and rng.random() < 0.65:
+            add_inst(
+                rng.choice(fern_keys),
+                ex + rng.uniform(-30.0, 30.0),
+                ey + rng.uniform(-30.0, 30.0),
+                ez,
+                s_min=0.55,
+                s_max=0.92,
+                cast_shadow=False,
+                mat_override=mat_dark_soil,
+                enforce_tree_exclusion=False,
+            )
 
+    # 6. Post-Placement Exclusion Audit — Verify ZERO PS_Forest_* trees inside any facility interior AABB + 750 cm buffer
+    tree_label_tokens = ("PS_Forest_HillTree_", "PS_Forest_PineTall_", "PS_Forest_PineMed_", "PS_Forest_Stump_")
+    audited_trees = 0
+    interior_tree_violations = 0
+    for a in actor_sub.get_all_level_actors():
+        if not unreal.SystemLibrary.is_valid(a):
+            continue
+        lbl = a.get_actor_label()
+        if any(lbl.startswith(tok) for tok in tree_label_tokens):
+            audited_trees += 1
+            loc = a.get_actor_location()
+            if is_inside_facility_exclusion(loc.x, loc.y, CANOPY_CLEARANCE_CM):
+                interior_tree_violations += 1
+                unreal.log_error(
+                    f"[SunsetForest] EXCLUSION VIOLATION: {lbl} at ({loc.x:.1f}, {loc.y:.1f}, {loc.z:.1f}) "
+                    f"falls inside facility interior AABB + {CANOPY_CLEARANCE_CM:.0f} cm buffer!"
+                )
+
+    unreal.log(
+        f"[SunsetForest] Post-placement exclusion audit: interior_tree_violations={interior_tree_violations} "
+        f"(audited {audited_trees} PS_Forest_* trees against {len(facility_interior_aabbs)} interior AABBs + {CANOPY_CLEARANCE_CM:.0f} cm clearance)"
+    )
+    unreal.log(
+        f"[SunsetForest] GPU/VSM/Lumen optimization: hero_shadow_trees={gpu_opt_counts['hero_shadow_trees']}, "
+        f"shadow_disabled={gpu_opt_counts['shadow_disabled']}, dfl_disabled={gpu_opt_counts['dfl_disabled']}, "
+        f"lumen_disabled={gpu_opt_counts['lumen_disabled']}"
+    )
     unreal.log(
         f"[SunsetForest] Built KiteDemo sunset forest exterior (StaticMeshActors): "
         f"trees={spawned_counts['trees']}, rocks/cliffs={spawned_counts['rocks']}, foliage={spawned_counts['foliage']}, "
-        f"total={forest_idx} + Sunset SkyAtmosphere & DirectionalLight + Tiled MI_Forest_Path ground + Dirt/Grass floor 14-16"
+        f"total={forest_idx} + {dirt_tile_count} square 1:1 UV dirt tiles (Loc 14-16) + 3D mounds/grass/leaves"
     )
     return {
         "forest_trees": spawned_counts["trees"],
         "forest_rocks_cliffs": spawned_counts["rocks"],
         "forest_foliage": spawned_counts["foliage"],
         "total_forest_actors": forest_idx,
+        "interior_tree_violations": interior_tree_violations,
+        "canopy_clearance_cm": CANOPY_CLEARANCE_CM,
+        "hero_shadow_trees": gpu_opt_counts["hero_shadow_trees"],
+        "shadow_disabled_meshes": gpu_opt_counts["shadow_disabled"],
+        "dirt_floor_tiles_14_16": dirt_tile_count,
         "dirt_grass_floor_14_16": True,
         "sunset_atmosphere": True,
     }
@@ -2011,28 +2377,51 @@ def scatter_blood_and_claw_decals(world):
         else:
             claw_count += 1
 
-    # Milestone 18B: Long 3-7m Handprint Blood Drag Trails (straight & curved) concentrated near doorways & entrances
-    # Format: (start_x, start_y, z_hint, length_cm, base_yaw_deg, curve_deg_total)
+    # Milestone 19: Extended 5.0-8.5 m Handprint Blood Drag Trails (3-5 overlapping M_PS_BloodTrail segments)
+    # paired with rich dark origin blood pools and terminus claw gouges in key corridors.
+    # Format: (start_x, start_y, z_hint, length_cm, base_yaw_deg, curve_deg_total, add_terminus_claw)
     long_drag_trails = [
-        (2390.0, -10080.0,  10.0, 460.0,  90.0,   0.0),  # S1 South Entry doorway (4.6 m straight)
-        (2390.0,  -7220.0,  10.0, 580.0,  86.0,  22.0),  # S1 Lower Junction doorway (5.8 m curved)
-        (1650.0,  -6080.0,  10.0, 420.0, 180.0, -18.0),  # S1 West Corridor entrance (4.2 m curved)
-        (3320.0,  -6220.0,  10.0, 510.0,   0.0,  16.0),  # S1 East Corridor entrance (5.1 m curved)
-        (2390.0,  -3340.0,  10.0, 640.0,  90.0,   0.0),  # S1 NorthHall (08) -> Bridge doorway (6.4 m straight)
-        (2390.0,  -1640.0,  10.0, 480.0,  90.0, -14.0),  # Bridge -> S2 South Entry doorway (4.8 m slight curve)
-        (2390.0,    -80.0,  10.0, 540.0,  45.0, -35.0),  # S2 Corner Junction (12) turn (5.4 m curved)
-        (3760.0,    140.0,  10.0, 620.0,  45.0,  38.0),  # S2 Eng Junction (14) turn (6.2 m curved)
-        (3970.0,   2950.0,  10.0, 440.0,  90.0,   0.0),  # S2 Eng Bay entrance (4.4 m straight)
-        (3970.0,   5560.0,  10.0, 390.0,  90.0,  12.0),  # S2 Exit Door approach (3.9 m slight curve)
+        (2390.0, -10120.0,  10.0, 560.0,  90.0,   0.0, False),  # S1 South Entry doorway (5.6 m straight)
+        (2390.0,  -7320.0,  10.0, 680.0,  86.0,  22.0, True),   # S1 Lower Junction doorway (6.8 m curved)
+        (1650.0,  -6080.0,  10.0, 540.0, 180.0, -16.0, False),  # S1 West Corridor entrance (5.4 m curved)
+        (3320.0,  -6220.0,  10.0, 600.0,   0.0,  14.0, False),  # S1 East Corridor entrance (6.0 m curved)
+        (2390.0,  -3660.0,  10.0, 840.0,  90.0,   0.0, True),   # S1 NorthHall (08) -> Bridge doorway (8.4 m straight!)
+        (2390.0,  -2060.0,  10.0, 760.0,  90.0, -10.0, True),   # Bridge -> S2 South Entry approach (7.6 m slight curve!)
+        (2390.0,   -180.0,  10.0, 660.0,  45.0, -34.0, False),  # S2 Corner Junction (12) turn (6.6 m curved)
+        (3680.0,    140.0,  10.0, 720.0,  45.0,  36.0, True),   # S2 Eng Junction (14) turn (7.2 m curved)
+        (3970.0,   2620.0,  10.0, 740.0,  90.0,   0.0, False),  # S2 Eng Approach -> Eng Bay entrance (7.4 m straight)
+        (3970.0,   5360.0,  10.0, 620.0,  90.0,  10.0, True),   # S2 Exit Landing / EscapeDoor approach (6.2 m!)
     ]
-    for t_idx, (sx, sy0, z_hint, total_len_cm, base_yaw, curve_deg) in enumerate(long_drag_trails):
-        # Segment spacing ~160 cm -> 300..700 cm trails use 2..4 chained overlapping decals
-        num_segs = max(2, min(4, int(round(total_len_cm / 160.0))))
+    for t_idx, (sx, sy0, z_hint, total_len_cm, base_yaw, curve_deg, add_terminus_claw) in enumerate(long_drag_trails):
+        # 500..850 cm trails use 3..5 chained overlapping M_PS_BloodTrail decals (~165 cm step)
+        num_segs = max(3, min(5, int(round(total_len_cm / 165.0))))
         seg_step = total_len_cm / float(num_segs)
         cx, cy = sx, sy0
+
+        # Paired rich dark origin blood pool at start of drag trail
+        orig_fz = trace_floor_z(world, sx, sy0, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
+        orig_pz = (orig_fz if orig_fz is not None else z_hint) + 1.0
+        pool_da = actor_sub.spawn_actor_from_class(
+            unreal.DecalActor,
+            unreal.Vector(sx, sy0, orig_pz),
+            unreal.Rotator(0.0, -90.0, base_yaw + 25.0),
+        )
+        if pool_da:
+            pool_da.set_actor_label(f"PS_Decal_TrailOriginPool_{t_idx:02d}")
+            pdc = pool_da.get_component_by_class(unreal.DecalComponent)
+            pdc.set_editor_property("decal_material", m_blood_a if (t_idx % 2 == 0) else m_blood_b)
+            pdc.set_editor_property("decal_size", unreal.Vector(34.0, 96.0, 92.0))
+            pdc.set_editor_property("sort_order", 2)
+            force_actor_no_collision_no_nav(pool_da)
+            total += 1
+            floor_placed += 1
+            blood_count += 1
+
+        last_yaw = base_yaw
         for s_i in range(num_segs):
             frac = float(s_i) / float(max(1, num_segs - 1))
             seg_yaw = base_yaw + curve_deg * (frac - 0.5)
+            last_yaw = seg_yaw
             rad = math.radians(seg_yaw)
             # Offset segment center forward along drag path
             px = cx + math.cos(rad) * (seg_step * 0.5)
@@ -2048,9 +2437,9 @@ def scatter_blood_and_claw_decals(world):
                 da.set_actor_label(f"PS_Decal_HandprintTrail_{t_idx:02d}_Seg{s_i}")
                 dc = da.get_component_by_class(unreal.DecalComponent)
                 dc.set_editor_property("decal_material", m_blood_trail)
-                # Slightly taper width along the drag trail (origin handprint widest)
-                width_taper = 1.0 - 0.16 * frac
-                dc.set_editor_property("decal_size", unreal.Vector(34.0, seg_step * 0.62, 74.0 * width_taper))
+                # Overlapping longitudinal half-extent (0.68 * seg_step) + gradual width taper
+                width_taper = 1.0 - 0.14 * frac
+                dc.set_editor_property("decal_size", unreal.Vector(34.0, seg_step * 0.68, 78.0 * width_taper))
                 dc.set_editor_property("sort_order", 4 if s_i == 0 else 3)
                 force_actor_no_collision_no_nav(da)
                 total += 1
@@ -2059,6 +2448,25 @@ def scatter_blood_and_claw_decals(world):
                 blood_trail_count += 1
             cx += math.cos(rad) * seg_step
             cy += math.sin(rad) * seg_step
+
+        if add_terminus_claw:
+            term_fz = trace_floor_z(world, cx, cy, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
+            term_pz = (term_fz if term_fz is not None else z_hint) + 1.0
+            claw_da = actor_sub.spawn_actor_from_class(
+                unreal.DecalActor,
+                unreal.Vector(cx, cy, term_pz),
+                unreal.Rotator(0.0, -90.0, last_yaw + 12.0),
+            )
+            if claw_da:
+                claw_da.set_actor_label(f"PS_Decal_TrailTermClaw_{t_idx:02d}")
+                cdc = claw_da.get_component_by_class(unreal.DecalComponent)
+                cdc.set_editor_property("decal_material", m_claw_a if (t_idx % 2 == 0) else m_claw_b)
+                cdc.set_editor_property("decal_size", unreal.Vector(34.0, 68.0, 78.0))
+                cdc.set_editor_property("sort_order", 2)
+                force_actor_no_collision_no_nav(claw_da)
+                total += 1
+                floor_placed += 1
+                claw_count += 1
 
     for idx, (ox, oy, oz, dx, dy, kind, roll_deg, sy, sz) in enumerate(wall_specs):
         # Varied wall claw sizes: keep large + 10-40% smaller variants

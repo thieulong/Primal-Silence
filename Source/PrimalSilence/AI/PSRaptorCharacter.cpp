@@ -1214,8 +1214,8 @@ void APSRaptorCharacter::OnFootPlant(bool bIsRightFoot)
 		: (State == EPSRaptorState::Chase);
 	const bool bIsRunning = bChasing || (!bShowcaseMode && RealSpeed2D > 360.f);
 
-	// Boosted 3D spatial predator footsteps: 1.85f walk/patrol, 2.85-3.10f heavy running/sprinting
-	const float StepVolume = bIsRunning ? FMath::FRandRange(2.85f, 3.10f) : 1.85f;
+	// Heavy, clearly audible 3D spatial predator footsteps: 2.8f walk/stalk, 4.0f running/charging
+	const float StepVolume = bIsRunning ? 4.0f : 2.8f;
 
 	const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 122.f;
 	const FVector FootOffset = GetActorRightVector() * (bIsRightFoot ? 26.f : -26.f) - FVector(0.f, 0.f, CapsuleHalfHeight);

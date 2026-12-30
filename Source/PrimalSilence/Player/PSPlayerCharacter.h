@@ -149,7 +149,7 @@ public:
 	const TArray<FPSNoiseDebugPing>& GetRecentNoisePings() const { return RecentNoisePings; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
-	float MouseLookSensitivity = 0.45f;
+	float MouseLookSensitivity = 0.3375f;
 
 	/** Playtest Ghost Mode (toggled via X): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -199,7 +199,10 @@ protected:
 	void HandleEquipAccessCard();
 	void HandleIgniteFlare();
 	void HandlePrimaryActionStart();
-	void ThrowHeldFlare();
+	void HandleThrowFlareStart();
+	void HandleThrowFlareRelease();
+	void ExecuteFlareThrow(float LaunchSpeed, float UpwardBoost);
+	void ResetFlareThrowState();
 	void HandlePickupFlare();
 
 	// Tick helpers
@@ -474,6 +477,17 @@ protected:
 	float TapChainResetTimer = 0.0f;
 	float TapCueTimeRemaining = 0.0f;
 	FString TapCueText;
+
+	// Flare throw wind-up, hold-charge, and forward release swing state
+	bool bIsChargingFlareThrow = false;
+	float FlareThrowHoldTime = 0.0f;
+	float FlareThrowSwingTimer = 0.0f;
+	float FlareThrowSwingDuration = 0.22f;
+	bool bPendingFlareThrowRelease = false;
+	float PendingFlareThrowSpeed = 625.0f;
+	float PendingFlareThrowUpBoost = 155.0f;
+	FVector FlareThrowStartLoc = FVector::ZeroVector;
+	FRotator FlareThrowStartRot = FRotator::ZeroRotator;
 
 	TArray<FPSNoiseDebugPing> RecentNoisePings;
 };

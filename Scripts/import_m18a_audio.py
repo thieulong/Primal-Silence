@@ -98,6 +98,125 @@ def normalize_peak(samples, target_dbfs=-1.5):
     return [max(-0.999, min(0.999, x * gain)) for x in samples]
 
 
+def calc_rms_dbfs(samples):
+    if not samples:
+        return -120.0
+    rms = math.sqrt(sum(x * x for x in samples) / float(len(samples)))
+    return 20.0 * math.log10(max(rms, 1e-9))
+
+
+def calc_peak_dbfs(samples):
+    if not samples:
+        return -120.0
+    peak = max(abs(x) for x in samples)
+    return 20.0 * math.log10(max(peak, 1e-9))
+
+
+def biquad_peaking_eq(samples, freq_hz=110.0, q=0.85, gain_db=6.5):
+    """RBJ peaking EQ biquad filter for low-end thump emphasis (60-180 Hz)."""
+    if not samples:
+        return samples
+    a_amp = 10.0 ** (gain_db / 40.0)
+    w0 = 2.0 * math.pi * freq_hz / float(SAMPLE_RATE)
+    alpha = math.sin(w0) / (2.0 * q)
+    cos_w0 = math.cos(w0)
+
+    b0 = 1.0 + alpha * a_amp
+    b1 = -2.0 * cos_w0
+    b2 = 1.0 - alpha * a_amp
+    a0 = 1.0 + alpha / a_amp
+    a1 = -2.0 * cos_w0
+    a2 = 1.0 - alpha / a_amp
+
+    b0 /= a0
+    b1 /= a0
+    b2 /= a0
+    a1 /= a0
+    a2 /= a0
+
+    z1 = 0.0
+    z2 = 0.0
+    out = []
+    for x in samples:
+        y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        out.append(y)
+    return out
+
+
+def soft_knee_compress(
+    samples,
+    thresh_db=-26.0,
+    ratio=6.0,
+    knee_db=10.0,
+    attack_ms=0.6,
+    release_ms=40.0,
+    drive=2.1,
+):
+    """Soft-knee envelope compressor + subtle tanh saturation for +6-8 dB RMS boost."""
+    if not samples:
+        return samples
+    att = math.exp(-1.0 / (SAMPLE_RATE * (attack_ms / 1000.0)))
+    rel = math.exp(-1.0 / (SAMPLE_RATE * (release_ms / 1000.0)))
+    half_k = knee_db * 0.5
+    inv_r_m1 = (1.0 / ratio) - 1.0
+
+    env = 0.0
+    out = []
+    for x in samples:
+        ax = abs(x)
+        if ax > env:
+            env = att * env + (1.0 - att) * ax
+        else:
+            env = rel * env + (1.0 - rel) * ax
+        if env < 1e-7:
+            out.append(x)
+            continue
+        xdb = 20.0 * math.log10(env)
+        if xdb <= thresh_db - half_k:
+            ydb = xdb
+        elif xdb < thresh_db + half_k:
+            d = xdb - thresh_db + half_k
+            ydb = xdb + inv_r_m1 * (d * d) / (2.0 * knee_db)
+        else:
+            ydb = thresh_db + (xdb - thresh_db) / ratio
+        gain = 10.0 ** ((ydb - xdb) / 20.0)
+        out.append(x * gain)
+
+    out = normalize_peak(out, target_dbfs=-0.2)
+    if drive > 1.0:
+        norm_tanh = math.tanh(drive)
+        out = [math.tanh(x * drive) / norm_tanh for x in out]
+    return out
+
+
+def boost_raptor_footstep(samples):
+    """Milestone 19: Heavy low-end thump (60-180 Hz +6.5 dB), soft-knee compression (+6-8 dB RMS), -0.2 dBFS peak."""
+    orig_rms = calc_rms_dbfs(samples)
+    # Remove any DC offset before low-end boost
+    mean_dc = sum(samples) / float(max(1, len(samples)))
+    proc = [x - mean_dc for x in samples]
+    # 60-180 Hz low-end thump emphasis
+    proc = biquad_peaking_eq(proc, freq_hz=110.0, q=0.85, gain_db=6.5)
+    proc = normalize_peak(proc, target_dbfs=-0.5)
+    # Soft-knee compression for +6-8 dB RMS lift
+    proc = soft_knee_compress(
+        proc,
+        thresh_db=-26.0,
+        ratio=6.0,
+        knee_db=10.0,
+        attack_ms=0.6,
+        release_ms=40.0,
+        drive=2.1,
+    )
+    proc = apply_fades(proc, fade_in_ms=3.0, fade_out_ms=20.0)
+    proc = normalize_peak(proc, target_dbfs=-0.2)
+    new_rms = calc_rms_dbfs(proc)
+    new_peak = calc_peak_dbfs(proc)
+    return proc, orig_rms, new_rms, new_peak
+
+
 def make_seamless_loop(samples, crossfade_ms=120.0):
     """Crossfade end into start so looping audio has zero click."""
     cf = int(SAMPLE_RATE * (crossfade_ms / 1000.0))
@@ -245,6 +364,11 @@ def main():
             else:
                 samples = apply_fades(samples, fade_in_ms=4.0, fade_out_ms=22.0)
             samples = normalize_peak(samples, target_dbfs=peak_db)
+            if asset_name == "Player_Footstep_Concrete":
+                unreal.log(
+                    f"[M18A Audio] {asset_name} verified: "
+                    f"RMS={calc_rms_dbfs(samples):.2f} dBFS, Peak={calc_peak_dbfs(samples):.2f} dBFS"
+                )
             wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
             write_wav(wav_out, samples)
             if import_wav_to_unreal(wav_out, dest_folder, asset_name, looping=is_loop, attenuation_obj=attenuation):
@@ -264,13 +388,19 @@ def main():
             else:
                 failed += 1
 
-        # 3. Raptor Footsteps (Sounds/Raptor/footstep.mp3 -> 3 zero-delay onset-cropped slices)
+        # 3. Raptor Footsteps (Sounds/Raptor/footstep.mp3 -> 3 heavy thump-boosted onset-cropped slices)
         raptor_step_samples = decode_mp3_to_pcm(os.path.join(REPO_ROOT, "Sounds/Raptor/footstep.mp3"))
         raptor_slices = slice_transients(raptor_step_samples, num_slices=3, slice_dur_sec=0.44, min_gap_sec=0.32)
         for idx, sl in enumerate(raptor_slices, start=1):
             asset_name = f"Raptor_Footstep_0{idx}"
+            boosted, orig_rms, new_rms, new_peak = boost_raptor_footstep(sl)
+            unreal.log(
+                f"[M18A Audio] {asset_name} boosted: "
+                f"RMS {orig_rms:.2f} -> {new_rms:.2f} dBFS ({new_rms - orig_rms:+.2f} dB), "
+                f"Peak={new_peak:.2f} dBFS"
+            )
             wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
-            write_wav(wav_out, sl)
+            write_wav(wav_out, boosted)
             if import_wav_to_unreal(wav_out, "/Game/Audio/Raptor", asset_name, looping=False, attenuation_obj=attenuation):
                 imported += 1
             else:
@@ -291,6 +421,11 @@ def main():
                 samples = trim_silence(samples, onset_thresh=0.02, trail_thresh=0.008, pre_pad_ms=5.0, post_pad_ms=35.0)
             samples = apply_fades(samples, fade_in_ms=fi_ms, fade_out_ms=fo_ms)
             samples = normalize_peak(samples, target_dbfs=peak_db)
+            if asset_name == "Player_Footstep_Concrete":
+                unreal.log(
+                    f"[M18A Audio] {asset_name} verified: "
+                    f"RMS={calc_rms_dbfs(samples):.2f} dBFS, Peak={calc_peak_dbfs(samples):.2f} dBFS"
+                )
             wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
             write_wav(wav_out, samples)
             if import_wav_to_unreal(wav_out, "/Game/Audio/SFX/Lab", asset_name, looping=False, attenuation_obj=attenuation):

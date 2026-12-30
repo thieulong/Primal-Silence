@@ -44,6 +44,16 @@ namespace
 	const FRotator HeldFlareTapRot(-32.0f, -14.0f, 16.0f);
 	const FVector HeldFlareRecoilLoc(43.0f, 11.0f, -9.0f);
 	const FRotator HeldFlareRecoilRot(-14.0f, -10.0f, 10.0f);
+	const FVector HeldFlareWindupLoc(19.0f, 20.0f, -6.5f);
+	const FRotator HeldFlareWindupRot(38.0f, -16.0f, 18.0f);
+	const FVector HeldFlareThrowReleaseLoc(56.0f, 9.0f, -8.0f);
+	const FRotator HeldFlareThrowReleaseRot(-38.0f, -12.0f, 14.0f);
+
+	constexpr float FlareThrowTapThreshold = 0.18f;
+	constexpr float FlareThrowMaxChargeTime = 1.1f;
+	constexpr float FlareThrowTapSpeed = 625.0f;
+	constexpr float FlareThrowMinChargeSpeed = 650.0f;
+	constexpr float FlareThrowMaxChargeSpeed = 1450.0f;
 
 	const FVector HeldAccessCardIdleLoc(30.0f, 13.0f, -12.0f);
 	const FRotator HeldAccessCardIdleRot(14.0f, -18.0f, 8.0f);
@@ -517,7 +527,9 @@ void APSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleInteractRelease);
 		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleInteractRelease);
 
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::ThrowHeldFlare);
+		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleThrowFlareStart);
+		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleThrowFlareRelease);
+		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleThrowFlareRelease);
 		EnhancedInput->BindAction(PickupFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePickupFlare);
 	}
 }
@@ -755,6 +767,7 @@ void APSPlayerCharacter::SetFlareEquipped(bool bEquip)
 		bIsFlareEquipped = false;
 		bIsIgnitingFlare = false;
 		FlareIgniteTimer = 0.0f;
+		ResetFlareThrowState();
 	}
 
 	UpdateHeldFlareVisibility();
@@ -1061,7 +1074,7 @@ void APSPlayerCharacter::HandleIgniteFlare()
 	}
 
 	// [F] ignites currently held unlit Flare
-	if (!bIsFlareEquipped || FlareCount <= 0 || bIsIgnitingFlare || bIsHoldingLitFlare)
+	if (!bIsFlareEquipped || FlareCount <= 0 || bIsIgnitingFlare || bIsHoldingLitFlare || bIsChargingFlareThrow || bPendingFlareThrowRelease)
 	{
 		return;
 	}
@@ -1103,13 +1116,78 @@ void APSPlayerCharacter::HandlePrimaryActionStart()
 	}
 
 	// Priority 2: When Flare is equipped (lit or unlit), LMB taps the Flare against a nearby wall/surface
-	if (bIsFlareEquipped)
+	if (bIsFlareEquipped && !bIsChargingFlareThrow && !bPendingFlareThrowRelease)
 	{
 		HandleTapSurface();
 	}
 }
 
-void APSPlayerCharacter::ThrowHeldFlare()
+void APSPlayerCharacter::ResetFlareThrowState()
+{
+	bIsChargingFlareThrow = false;
+	FlareThrowHoldTime = 0.0f;
+	bPendingFlareThrowRelease = false;
+	FlareThrowSwingTimer = 0.0f;
+}
+
+void APSPlayerCharacter::HandleThrowFlareStart()
+{
+	if (bIsCapturedJumpScare || !bIsFlareEquipped || bIsIgnitingFlare || bPendingFlareThrowRelease)
+	{
+		return;
+	}
+
+	if (FlareCount <= 0 && !bIsHoldingLitFlare)
+	{
+		return;
+	}
+
+	bIsChargingFlareThrow = true;
+	FlareThrowHoldTime = 0.0f;
+	FlareTapSwingTimeRemaining = 0.0f;
+}
+
+void APSPlayerCharacter::HandleThrowFlareRelease()
+{
+	if (!bIsChargingFlareThrow)
+	{
+		return;
+	}
+
+	const float HoldTime = FlareThrowHoldTime;
+	bIsChargingFlareThrow = false;
+	FlareThrowHoldTime = 0.0f;
+
+	if (bIsCapturedJumpScare || !bIsFlareEquipped || bIsIgnitingFlare || (FlareCount <= 0 && !bIsHoldingLitFlare))
+	{
+		return;
+	}
+
+	float LaunchSpeed = FlareThrowTapSpeed;
+	float ChargeT = 0.0f;
+	if (HoldTime >= FlareThrowTapThreshold)
+	{
+		ChargeT = FMath::Clamp(
+			(HoldTime - FlareThrowTapThreshold) / (FlareThrowMaxChargeTime - FlareThrowTapThreshold),
+			0.0f,
+			1.0f);
+		LaunchSpeed = FMath::Lerp(
+			FlareThrowMinChargeSpeed,
+			FlareThrowMaxChargeSpeed,
+			FMath::SmoothStep(0.0f, 1.0f, ChargeT));
+	}
+
+	PendingFlareThrowSpeed = LaunchSpeed;
+	PendingFlareThrowUpBoost = FMath::Lerp(155.0f, 250.0f, ChargeT);
+	bPendingFlareThrowRelease = true;
+	FlareThrowSwingTimer = FlareThrowSwingDuration;
+
+	const float WindupAlpha = FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp(HoldTime / 0.35f, 0.0f, 1.0f));
+	FlareThrowStartLoc = FMath::Lerp(HeldFlareIdleLoc, HeldFlareWindupLoc, WindupAlpha);
+	FlareThrowStartRot = FMath::Lerp(HeldFlareIdleRot, HeldFlareWindupRot, WindupAlpha);
+}
+
+void APSPlayerCharacter::ExecuteFlareThrow(float LaunchSpeed, float UpwardBoost)
 {
 	if (bIsCapturedJumpScare || !bIsFlareEquipped || bIsIgnitingFlare || !FirstPersonCamera || !GetWorld())
 	{
@@ -1126,7 +1204,7 @@ void APSPlayerCharacter::ThrowHeldFlare()
 		? FMath::Max(0.1f, HeldFlareRemainingTime)
 		: HeldFlareBurnDuration;
 
-	// Decrement inventory count and clear held state immediately on throw
+	// Decrement inventory count and clear held state on release
 	FlareCount = FMath::Max(0, FlareCount - 1);
 	bIsFlareEquipped = false;
 	FlareEquipAlpha = 0.0f;
@@ -1147,9 +1225,15 @@ void APSPlayerCharacter::ThrowHeldFlare()
 
 	if (APSFlareActor* ThrownFlare = GetWorld()->SpawnActor<APSFlareActor>(APSFlareActor::StaticClass(), SpawnLoc, SpawnRot, SpawnParams))
 	{
-		const FVector ThrowImpulse = CamFwd * FlareThrowImpulse + FVector(0.0f, 0.0f, 200.0f);
+		const FVector ThrowImpulse = CamFwd * LaunchSpeed + FVector(0.0f, 0.0f, UpwardBoost);
 		ThrownFlare->LaunchFlare(ThrowImpulse, this, RemainingTimeToCarryOver, bWasLit);
 	}
+
+	const float ChargeFrac = FMath::Clamp(
+		(LaunchSpeed - FlareThrowTapSpeed) / FMath::Max(1.0f, FlareThrowMaxChargeSpeed - FlareThrowTapSpeed),
+		0.0f,
+		1.0f);
+	TriggerCameraShake(FMath::Lerp(0.16f, 0.34f, ChargeFrac), 0.12f);
 }
 
 void APSPlayerCharacter::HandlePickupFlare()
@@ -1350,7 +1434,54 @@ void APSPlayerCharacter::UpdateFlareTapState(float DeltaTime)
 	const float EasedFlareEquip = FMath::SmoothStep(0.0f, 1.0f, FlareEquipAlpha);
 	const FVector EquipOffset(0.0f, 0.0f, ItemEquipLowerOffsetZ * (1.0f - EasedFlareEquip));
 
-	if (FlareTapSwingTimeRemaining > 0.0f && FlareTapSwingDuration > KINDA_SMALL_NUMBER)
+	if (bIsChargingFlareThrow)
+	{
+		if (!bIsFlareEquipped || bIsCapturedJumpScare || bIsIgnitingFlare || (FlareCount <= 0 && !bIsHoldingLitFlare))
+		{
+			ResetFlareThrowState();
+			HeldFlarePivot->SetRelativeLocation(HeldFlareIdleLoc + EquipOffset);
+			HeldFlarePivot->SetRelativeRotation(HeldFlareIdleRot);
+		}
+		else
+		{
+			FlareThrowHoldTime = FMath::Clamp(FlareThrowHoldTime + DeltaTime, 0.0f, FlareThrowMaxChargeTime);
+			const float PoseAlpha = FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp(FlareThrowHoldTime / 0.35f, 0.0f, 1.0f));
+			const float ChargeAlpha = FMath::Clamp(FlareThrowHoldTime / FlareThrowMaxChargeTime, 0.0f, 1.0f);
+			const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+			const float TremorAmp = FMath::Lerp(0.06f, 0.50f, ChargeAlpha);
+			const FVector TremorLoc(
+				0.0f,
+				FMath::Sin(Now * 34.0f) * TremorAmp,
+				FMath::Cos(Now * 29.0f) * TremorAmp * 0.8f);
+			const FRotator TremorRot(
+				FMath::Sin(Now * 31.0f) * TremorAmp * 2.2f,
+				0.0f,
+				FMath::Cos(Now * 37.0f) * TremorAmp * 2.6f);
+
+			const FVector TargetLoc = FMath::Lerp(HeldFlareIdleLoc, HeldFlareWindupLoc, PoseAlpha) + TremorLoc;
+			const FRotator TargetRot = FMath::Lerp(HeldFlareIdleRot, HeldFlareWindupRot, PoseAlpha) + TremorRot;
+			HeldFlarePivot->SetRelativeLocation(TargetLoc + EquipOffset);
+			HeldFlarePivot->SetRelativeRotation(TargetRot);
+		}
+	}
+	else if (FlareThrowSwingTimer > 0.0f && FlareThrowSwingDuration > KINDA_SMALL_NUMBER)
+	{
+		FlareThrowSwingTimer = FMath::Max(0.0f, FlareThrowSwingTimer - DeltaTime);
+		const float Progress = FMath::Clamp(1.0f - (FlareThrowSwingTimer / FlareThrowSwingDuration), 0.0f, 1.0f);
+		const float ForwardT = FMath::InterpEaseOut(0.0f, 1.0f, FMath::Clamp(Progress / 0.40f, 0.0f, 1.0f), 2.4f);
+
+		const FVector TargetLoc = FMath::Lerp(FlareThrowStartLoc, HeldFlareThrowReleaseLoc, ForwardT);
+		const FRotator TargetRot = FMath::Lerp(FlareThrowStartRot, HeldFlareThrowReleaseRot, ForwardT);
+		HeldFlarePivot->SetRelativeLocation(TargetLoc + EquipOffset);
+		HeldFlarePivot->SetRelativeRotation(TargetRot);
+
+		if (bPendingFlareThrowRelease && Progress >= 0.32f)
+		{
+			bPendingFlareThrowRelease = false;
+			ExecuteFlareThrow(PendingFlareThrowSpeed, PendingFlareThrowUpBoost);
+		}
+	}
+	else if (FlareTapSwingTimeRemaining > 0.0f && FlareTapSwingDuration > KINDA_SMALL_NUMBER)
 	{
 		FlareTapSwingTimeRemaining = FMath::Max(0.0f, FlareTapSwingTimeRemaining - DeltaTime);
 		const float Progress = FMath::Clamp(1.0f - (FlareTapSwingTimeRemaining / FlareTapSwingDuration), 0.0f, 1.0f);
@@ -1589,18 +1720,12 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	constexpr float PlayerMovementVolumeScale = 0.80f;
 	const float ScaledVolume = Volume * PlayerMovementVolumeScale;
 
-	const UWorld* World = GetWorld();
-	const FString MapName = World ? World->GetMapName() : FString();
-	const bool bIsSciFiFacilityMap =
-		MapName.Contains(TEXT("ResearchFacility"), ESearchCase::IgnoreCase) ||
-		MapName.Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase);
-
-	// Hallways, tunnels, crawlspaces, and stairs play running_crawling-metal.mp3 for BOTH walk & run (paced by stride speed)
-	if (bIsSciFiFacilityMap || IsInMetalCrawlspaceZone() || IsInWideHallZone())
+	// Play metal vent audio ONLY when actually inside a real metal crawlspace/vent
+	if (IsInMetalCrawlspaceZone())
 	{
-		const float HallVol = bSprintStep ? (ScaledVolume * 1.12f) : ScaledVolume;
-		const float HallPitch = bSprintStep ? (Pitch * 1.06f) : Pitch;
-		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, HallVol, HallPitch);
+		const float VentVol = bSprintStep ? (ScaledVolume * 1.12f) : ScaledVolume;
+		const float VentPitch = bSprintStep ? (Pitch * 1.06f) : Pitch;
+		UPSAudioHelper::PlayRandomPlayerMetalVent(this, FeetLoc, VentVol, VentPitch);
 		return;
 	}
 
@@ -1623,8 +1748,10 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 		return;
 	}
 
-	// Standard surfaces -> footstep-concrete.mp3
-	UPSAudioHelper::PlayRandomPlayerWalkConcrete(this, FeetLoc, bSprintStep ? (ScaledVolume * 1.12f) : ScaledVolume, Pitch);
+	// Default facility corridors, rooms, walk/crouch/sprint & jump landings -> footstep-concrete.mp3
+	const float ConcreteVol = bSprintStep ? (ScaledVolume * 1.12f) : ScaledVolume;
+	const float ConcretePitch = bSprintStep ? (Pitch * 1.05f) : (bCrouchStep ? (Pitch * 0.96f) : Pitch);
+	UPSAudioHelper::PlayRandomPlayerWalkConcrete(this, FeetLoc, ConcreteVol, ConcretePitch);
 }
 
 void APSPlayerCharacter::UpdateFootstepNoise(float DeltaTime)
@@ -1714,6 +1841,7 @@ void APSPlayerCharacter::UpdateFlareState(float DeltaTime)
 			FlareCount = FMath::Max(0, FlareCount - 1);
 			bIsFlareEquipped = false;
 			FlareEquipAlpha = 0.0f;
+			ResetFlareThrowState();
 			StopHeldFlareAudio();
 			UpdateHeldFlareVisibility();
 		}

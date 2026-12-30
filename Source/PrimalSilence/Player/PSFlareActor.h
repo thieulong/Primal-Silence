@@ -148,11 +148,14 @@ protected:
 	float FlinchCheckTimer = 0.0f;
 	float FlickerPhase = 0.0f;
 	float LastDropHitTime = -10.0f;
+	float LastBounceTime = -10.0f;
 	float TimeSinceLaunch = 0.0f;
 	float SettleStillTime = 0.0f;
 	float SmokeElapsedTime = 0.0f;
+	int32 GroundBounceCount = 0;
 	bool bIsLit = true;
 	bool bLaunchedExplicitly = false;
 	bool bHasLanded = false;
+	bool bBounceEnergySettled = false;
 	bool bHasSettled = false;
 };

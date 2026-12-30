@@ -317,13 +317,48 @@ void APSFlareActor::OnFlareHit(
 
 	bHasLanded = true;
 
+	const float Now = World->GetTimeSeconds();
+	const bool bIsFloorHit = Hit.ImpactNormal.Z > 0.55f;
+
+	// Realistic first 1-2 floor bounces with slight randomized lateral/yaw deflection (+-10 to 22 deg)
+	if (bIsFloorHit && CollisionSphere && !bBounceEnergySettled && (Now - LastBounceTime) >= 0.08f)
+	{
+		LastBounceTime = Now;
+		GroundBounceCount++;
+
+		if (GroundBounceCount <= 2)
+		{
+			const FVector Vel = CollisionSphere->GetPhysicsLinearVelocity();
+			const FVector HorizVel(Vel.X, Vel.Y, 0.0f);
+			const float HorizSpeed = HorizVel.Size();
+			if (HorizSpeed > 35.0f)
+			{
+				const float DeflectSign = FMath::RandBool() ? 1.0f : -1.0f;
+				const float DeflectDeg = DeflectSign * FMath::FRandRange(10.0f, 22.0f);
+				const float HorizRetain = (GroundBounceCount == 1) ? 0.72f : 0.78f;
+				const FVector DeflectedHoriz = HorizVel.RotateAngleAxis(DeflectDeg, FVector::UpVector) * HorizRetain;
+
+				const float MinBounceZ = (GroundBounceCount == 1)
+					? FMath::Clamp(HorizSpeed * 0.20f, 75.0f, 165.0f)
+					: FMath::Clamp(HorizSpeed * 0.10f, 35.0f, 85.0f);
+				const float NewZ = FMath::Max(FMath::Abs(Vel.Z) * 0.35f, MinBounceZ);
+				CollisionSphere->SetPhysicsLinearVelocity(FVector(DeflectedHoriz.X, DeflectedHoriz.Y, NewZ));
+
+				const FVector CurAng = CollisionSphere->GetPhysicsAngularVelocityInDegrees();
+				CollisionSphere->SetPhysicsAngularVelocityInDegrees(FVector(
+					CurAng.X * 0.55f,
+					CurAng.Y * 0.55f,
+					CurAng.Z * 0.65f + DeflectDeg * 5.5f));
+			}
+		}
+	}
+
 	const float ImpulseMag = NormalImpulse.Size();
 	if (ImpulseMag < 10.0f)
 	{
 		return;
 	}
 
-	const float Now = World->GetTimeSeconds();
 	if ((Now - LastDropHitTime) < 0.28f)
 	{
 		return;
@@ -424,71 +459,87 @@ void APSFlareActor::UpdatePhysicsSettlingAndRollAudio(float DeltaTime)
 	const float Speed2D = Vel.Size2D();
 	const float TotalSpeed = Vel.Size();
 
-	// Smoothly self-right pitch and roll to 0 deg once landed so the flare rolls naturally and never props up at 45 deg
+	// Allow full 3D end-over-end tumble in air and across the first 1-2 bounces;
+	// once bounce energy settles, smoothly orient flat on the floor (Pitch ~ 0, Roll ~ 0) and roll to a stop.
 	if (bHasLanded)
 	{
-		const FRotator CurrentRot = GetActorRotation();
-		const FRotator FlatTarget(0.0f, CurrentRot.Yaw, 0.0f);
-		const FRotator SmoothedRot = FMath::RInterpTo(CurrentRot, FlatTarget, DeltaTime, 14.0f);
-		CollisionSphere->SetWorldRotation(SmoothedRot, false, nullptr, ETeleportType::None);
-
-		// Damp any wild tumbling angular velocity while preserving natural horizontal slide/roll
-		const FVector AngVel = CollisionSphere->GetPhysicsAngularVelocityInDegrees();
-		CollisionSphere->SetPhysicsAngularVelocityInDegrees(FVector(AngVel.X * 0.65f, AngVel.Y * 0.65f, AngVel.Z * 0.90f));
-
-		// Play rolling loop while sliding/rolling across the floor
-		if (Speed2D > 18.0f && FMath::Abs(Vel.Z) < 65.0f)
+		if (!bBounceEnergySettled)
 		{
-			if (!RollLoopAudioComp)
+			const bool bVerticalSettled = (GroundBounceCount >= 1 && FMath::Abs(Vel.Z) < 45.0f);
+			const bool bLowEnergy = (TotalSpeed < 65.0f && TimeSinceLaunch > 0.35f);
+			if (bVerticalSettled || GroundBounceCount >= 3 || bLowEnergy)
 			{
-				RollLoopAudioComp = UPSAudioHelper::SpawnAttachedLoop(
-					CollisionSphere,
-					PSAudioPaths::Player_Flare_Roll,
-					true,
-					0.80f);
-			}
-			if (RollLoopAudioComp)
-			{
-				const float RollVol = FMath::Clamp(Speed2D / 220.0f, 0.18f, 0.95f);
-				RollLoopAudioComp->SetVolumeMultiplier(RollVol);
-				RollLoopAudioComp->SetPitchMultiplier(FMath::Clamp(0.88f + (Speed2D / 520.0f) * 0.25f, 0.88f, 1.15f));
+				bBounceEnergySettled = true;
+				CollisionSphere->SetLinearDamping(0.65f);
+				CollisionSphere->SetAngularDamping(2.8f);
 			}
 		}
-		else
-		{
-			StopRollAudio();
-		}
 
-		// Detect rest/settling (works identically for BOTH lit and unlit flares)
-		if (TotalSpeed < 18.0f)
+		if (bBounceEnergySettled)
 		{
-			SettleStillTime += DeltaTime;
-		}
-		else
-		{
-			SettleStillTime = 0.0f;
-		}
+			const FRotator CurrentRot = GetActorRotation();
+			const FRotator FlatTarget(0.0f, CurrentRot.Yaw, 0.0f);
+			const FRotator SmoothedRot = FMath::RInterpTo(CurrentRot, FlatTarget, DeltaTime, 12.0f);
+			CollisionSphere->SetWorldRotation(SmoothedRot, false, nullptr, ETeleportType::None);
 
-		if (SettleStillTime >= 0.25f || TimeSinceLaunch >= 3.5f)
-		{
-			bHasSettled = true;
-			SmokeElapsedTime = 0.0f;
-			StopRollAudio();
+			// Damp residual pitch/roll angular velocity while preserving natural horizontal roll/spin
+			const FVector AngVel = CollisionSphere->GetPhysicsAngularVelocityInDegrees();
+			CollisionSphere->SetPhysicsAngularVelocityInDegrees(FVector(AngVel.X * 0.65f, AngVel.Y * 0.65f, AngVel.Z * 0.90f));
 
-			// Lock flat horizontally on the floor with zero residual velocity
-			CollisionSphere->SetPhysicsLinearVelocity(FVector::ZeroVector);
-			CollisionSphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-			CollisionSphere->SetWorldRotation(FRotator(0.0f, CurrentRot.Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
-			CollisionSphere->PutRigidBodyToSleep();
-
-			// Begin emitting smoke now that the lit flare has settled on the floor
-			if (bIsLit)
+			// Play rolling loop while sliding/rolling across the floor
+			if (Speed2D > 18.0f && FMath::Abs(Vel.Z) < 45.0f)
 			{
-				for (UStaticMeshComponent* Puff : SmokePuffMeshes)
+				if (!RollLoopAudioComp)
 				{
-					if (Puff)
+					RollLoopAudioComp = UPSAudioHelper::SpawnAttachedLoop(
+						CollisionSphere,
+						PSAudioPaths::Player_Flare_Roll,
+						true,
+						0.80f);
+				}
+				if (RollLoopAudioComp)
+				{
+					const float RollVol = FMath::Clamp(Speed2D / 220.0f, 0.18f, 0.95f);
+					RollLoopAudioComp->SetVolumeMultiplier(RollVol);
+					RollLoopAudioComp->SetPitchMultiplier(FMath::Clamp(0.88f + (Speed2D / 520.0f) * 0.25f, 0.88f, 1.15f));
+				}
+			}
+			else
+			{
+				StopRollAudio();
+			}
+
+			// Detect rest/settling (works identically for BOTH lit and unlit flares)
+			if (TotalSpeed < 18.0f)
+			{
+				SettleStillTime += DeltaTime;
+			}
+			else
+			{
+				SettleStillTime = 0.0f;
+			}
+
+			if (SettleStillTime >= 0.25f || TimeSinceLaunch >= 5.5f)
+			{
+				bHasSettled = true;
+				SmokeElapsedTime = 0.0f;
+				StopRollAudio();
+
+				// Lock flat horizontally on the floor with zero residual velocity
+				CollisionSphere->SetPhysicsLinearVelocity(FVector::ZeroVector);
+				CollisionSphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+				CollisionSphere->SetWorldRotation(FRotator(0.0f, CurrentRot.Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+				CollisionSphere->PutRigidBodyToSleep();
+
+				// Begin emitting smoke now that the lit flare has settled on the floor
+				if (bIsLit)
+				{
+					for (UStaticMeshComponent* Puff : SmokePuffMeshes)
 					{
-						Puff->SetVisibility(true);
+						if (Puff)
+						{
+							Puff->SetVisibility(true);
+						}
 					}
 				}
 			}
@@ -507,7 +558,10 @@ void APSFlareActor::LaunchFlare(const FVector& Impulse, APawn* InInstigator, flo
 
 	RemainingBurnTime = FMath::Clamp(InRemainingBurnTime, 0.0f, BurnDuration);
 	bHasLanded = false;
+	bBounceEnergySettled = false;
 	bHasSettled = false;
+	GroundBounceCount = 0;
+	LastBounceTime = -10.0f;
 	TimeSinceLaunch = 0.0f;
 	SettleStillTime = 0.0f;
 	SmokeElapsedTime = 0.0f;
@@ -515,11 +569,23 @@ void APSFlareActor::LaunchFlare(const FVector& Impulse, APawn* InInstigator, flo
 
 	if (CollisionSphere)
 	{
-		// Start level in pitch/roll with gentle yaw spin so flare lands and rolls smoothly without wild bouncing
-		const FRotator FlatStart(0.0f, GetActorRotation().Yaw, 0.0f);
-		CollisionSphere->SetWorldRotation(FlatStart, false, nullptr, ETeleportType::TeleportPhysics);
+		// Natural tilted release angle + low air damping so full 3D end-over-end tumble reads clearly in flight
+		const FRotator TiltedRelease(
+			FMath::FRandRange(-28.0f, -14.0f),
+			GetActorRotation().Yaw + FMath::FRandRange(-12.0f, 12.0f),
+			FMath::FRandRange(-24.0f, 24.0f));
+		CollisionSphere->SetWorldRotation(TiltedRelease, false, nullptr, ETeleportType::TeleportPhysics);
+		CollisionSphere->SetLinearDamping(0.18f);
+		CollisionSphere->SetAngularDamping(0.20f);
 		CollisionSphere->AddImpulse(Impulse, NAME_None, true);
-		CollisionSphere->AddAngularImpulseInDegrees(FVector(0.0f, 0.0f, FMath::FRandRange(-120.0f, 120.0f)), NAME_None, true);
+
+		const FVector ThrowDir2D = Impulse.GetSafeNormal2D().IsNearlyZero() ? GetActorForwardVector() : Impulse.GetSafeNormal2D();
+		const FVector ThrowRight = FVector::CrossProduct(FVector::UpVector, ThrowDir2D).GetSafeNormal();
+		const float PitchTumbleDeg = FMath::FRandRange(360.0f, 540.0f);
+		const float YawTumbleDeg = (FMath::RandBool() ? 1.0f : -1.0f) * FMath::FRandRange(120.0f, 240.0f);
+		const float RollTumbleDeg = (FMath::RandBool() ? 1.0f : -1.0f) * FMath::FRandRange(150.0f, 270.0f);
+		const FVector TumbleAngVel = ThrowRight * PitchTumbleDeg + FVector::UpVector * YawTumbleDeg + ThrowDir2D * RollTumbleDeg;
+		CollisionSphere->SetPhysicsAngularVelocityInDegrees(TumbleAngVel, false);
 	}
 
 	// Unlit thrown flare: NO flame, NO smoke, NO light, NO burn countdown — waits on ground to be picked up with [Q]

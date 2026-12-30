@@ -494,39 +494,40 @@ static void paint_blood_variant_b(
 }
 
 // ---------------------------------------------------------------------------
-// 2048x2048 M_PS_BloodTrail: Distinct Bloody Handprint Origin -> Long Streaked Drag Trail
+// 2048x2048 M_PS_BloodTrail: Heavy, Dense Bloody Handprint Origin -> Thick Continuous Drag Trail
+// Milestone 19: Much thicker, heavier, denser palm + 5-finger drag streaks (alpha 0.88-0.98)
 // ---------------------------------------------------------------------------
 static void paint_blood_trail(
     const char *dir, uint8_t *base_rgb, uint8_t *alpha_g,
     uint8_t *rough_g, float *height, uint8_t *norm_rgb)
 {
-    // 5 finger drag lanes + broader palm/body drag smear pulling rightward from the bloody handprint
+    // 5 wide heavy finger drag lanes + thick overlapping palm/body drag streaks pulling rightward
     typedef struct { float u0, u1, v0, v1, w0, w1, wob, freq, weight; } DragLane;
     const DragLane lanes[] = {
-        { 0.21f, 0.90f, 0.48f, 0.49f, 0.030f, 0.010f,  0.014f, 5.2f, 1.00f },
-        { 0.21f, 0.92f, 0.54f, 0.55f, 0.026f, 0.008f, -0.012f, 6.1f, 0.96f },
-        { 0.20f, 0.86f, 0.42f, 0.43f, 0.022f, 0.008f,  0.010f, 5.8f, 0.94f },
-        { 0.22f, 0.93f, 0.50f, 0.48f, 0.019f, 0.006f, -0.009f, 7.0f, 0.92f },
-        { 0.19f, 0.84f, 0.36f, 0.38f, 0.014f, 0.005f,  0.010f, 6.4f, 0.84f },
-        { 0.20f, 0.90f, 0.60f, 0.62f, 0.015f, 0.005f, -0.011f, 5.5f, 0.86f },
-        { 0.23f, 0.94f, 0.65f, 0.63f, 0.011f, 0.004f,  0.008f, 7.8f, 0.78f },
-        { 0.22f, 0.80f, 0.32f, 0.34f, 0.010f, 0.004f, -0.007f, 8.2f, 0.74f },
-        { 0.20f, 0.88f, 0.45f, 0.46f, 0.008f, 0.003f,  0.006f, 9.5f, 0.88f },
-        { 0.20f, 0.91f, 0.51f, 0.52f, 0.009f, 0.003f, -0.006f, 8.8f, 0.90f },
-        { 0.24f, 0.92f, 0.57f, 0.58f, 0.007f, 0.002f,  0.005f,10.2f, 0.82f },
-        { 0.25f, 0.89f, 0.40f, 0.41f, 0.007f, 0.003f, -0.005f, 9.1f, 0.80f },
+        { 0.19f, 0.92f, 0.48f, 0.49f, 0.046f, 0.024f,  0.013f, 5.2f, 1.00f },
+        { 0.19f, 0.93f, 0.54f, 0.55f, 0.042f, 0.021f, -0.011f, 6.1f, 0.99f },
+        { 0.18f, 0.90f, 0.42f, 0.43f, 0.038f, 0.019f,  0.010f, 5.8f, 0.98f },
+        { 0.20f, 0.94f, 0.50f, 0.48f, 0.034f, 0.017f, -0.009f, 7.0f, 0.97f },
+        { 0.18f, 0.88f, 0.36f, 0.38f, 0.026f, 0.014f,  0.010f, 6.4f, 0.94f },
+        { 0.19f, 0.92f, 0.60f, 0.62f, 0.028f, 0.014f, -0.011f, 5.5f, 0.95f },
+        { 0.21f, 0.94f, 0.65f, 0.63f, 0.020f, 0.011f,  0.008f, 7.8f, 0.92f },
+        { 0.20f, 0.85f, 0.32f, 0.34f, 0.019f, 0.010f, -0.007f, 8.2f, 0.90f },
+        { 0.19f, 0.91f, 0.45f, 0.46f, 0.020f, 0.011f,  0.006f, 9.5f, 0.96f },
+        { 0.19f, 0.92f, 0.51f, 0.52f, 0.022f, 0.012f, -0.006f, 8.8f, 0.97f },
+        { 0.22f, 0.93f, 0.57f, 0.58f, 0.018f, 0.010f,  0.005f,10.2f, 0.93f },
+        { 0.22f, 0.91f, 0.40f, 0.41f, 0.018f, 0.010f, -0.005f, 9.1f, 0.92f },
     };
     const int nlanes = (int)(sizeof(lanes) / sizeof(lanes[0]));
 
-    // Distinct bloody handprint at origin (u in [0.09..0.24], v in [0.32..0.68]):
+    // Distinct, bold bloody handprint at origin (u in [0.08..0.25], v in [0.30..0.70]):
     // Palm heel + metacarpal pad + 5 splayed anatomical fingers reaching backward (-U) as victim is dragged (+U)
     typedef struct { float ax, ay, bx, by, r0, r1; } FingerSeg;
     const FingerSeg fingers[] = {
-        { 0.165f, 0.405f, 0.100f, 0.355f, 0.0125f, 0.0105f }, // Pinky
-        { 0.172f, 0.445f, 0.088f, 0.422f, 0.0140f, 0.0115f }, // Ring
-        { 0.175f, 0.492f, 0.080f, 0.488f, 0.0150f, 0.0120f }, // Middle (longest)
-        { 0.172f, 0.542f, 0.090f, 0.556f, 0.0145f, 0.0115f }, // Index
-        { 0.200f, 0.585f, 0.145f, 0.658f, 0.0165f, 0.0125f }, // Thumb splayed wide
+        { 0.168f, 0.400f, 0.098f, 0.348f, 0.0150f, 0.0125f }, // Pinky
+        { 0.175f, 0.443f, 0.086f, 0.418f, 0.0168f, 0.0138f }, // Ring
+        { 0.178f, 0.492f, 0.078f, 0.488f, 0.0180f, 0.0145f }, // Middle (longest)
+        { 0.175f, 0.544f, 0.088f, 0.560f, 0.0172f, 0.0138f }, // Index
+        { 0.202f, 0.588f, 0.142f, 0.665f, 0.0195f, 0.0150f }, // Thumb splayed wide
     };
     const int nfingers = (int)(sizeof(fingers) / sizeof(fingers[0]));
 
@@ -535,7 +536,6 @@ static void paint_blood_trail(
         for (int x = 0; x < SZ; ++x) {
             float u = (x + 0.5f) / (float)SZ;
 
-            float wu_off = (fbm(u * 6.0f, v * 12.0f, 4, 3101) - 0.5f) * 0.026f;
             float wv_off = (fbm(u * 5.0f + 7.3f, v * 14.0f + 2.1f, 4, 3203) - 0.5f) * 0.020f;
             float micro_v = (fbm(u * 16.0f, v * 64.0f, 3, 3307) - 0.5f) * 0.008f;
 
@@ -546,23 +546,23 @@ static void paint_blood_trail(
             float clot_n = fbm(u * 28.0f, v * 42.0f, 4, 3833);
             float micro_n = fbm(u * 160.0f, v * 210.0f, 3, 3943);
 
-            // Evaluate bloody handprint (palm heel + upper palm + 5 splayed fingers with slight skin texture)
+            // Evaluate bold bloody handprint (palm heel + upper palm + 5 splayed fingers)
             float hand_field = 0.0f;
-            float hu = u + (micro_n - 0.5f) * 0.006f;
-            float hv = v + (micro_n - 0.5f) * 0.006f;
+            float hu = u + (micro_n - 0.5f) * 0.005f;
+            float hv = v + (micro_n - 0.5f) * 0.005f;
             // Upper palm pad
             {
-                float dx = (hu - 0.195f) / 0.044f;
-                float dy = (hv - 0.485f) / 0.088f;
+                float dx = (hu - 0.198f) / 0.052f;
+                float dy = (hv - 0.486f) / 0.098f;
                 float d = sqrtf(dx * dx + dy * dy);
-                if (d < 1.35f) hand_field = fmaxf(hand_field, smoothstep(1.12f, 0.72f, d));
+                if (d < 1.35f) hand_field = fmaxf(hand_field, smoothstep(1.12f, 0.70f, d));
             }
             // Palm heel pad
             {
-                float dx = (hu - 0.228f) / 0.036f;
-                float dy = (hv - 0.510f) / 0.072f;
+                float dx = (hu - 0.234f) / 0.044f;
+                float dy = (hv - 0.508f) / 0.082f;
                 float d = sqrtf(dx * dx + dy * dy);
-                if (d < 1.35f) hand_field = fmaxf(hand_field, smoothstep(1.10f, 0.68f, d) * 0.92f);
+                if (d < 1.35f) hand_field = fmaxf(hand_field, smoothstep(1.10f, 0.66f, d) * 0.96f);
             }
             // 5 splayed fingers + fingertips
             for (int f = 0; f < nfingers; ++f) {
@@ -570,14 +570,33 @@ static void paint_blood_trail(
                 float fd = dist_seg(hu, hv, fingers[f].ax, fingers[f].ay, fingers[f].bx, fingers[f].by, &ft);
                 float fr = lerpf(fingers[f].r0, fingers[f].r1, ft);
                 // Slight knuckle taper in middle of finger, fuller fingertip pad
-                fr *= (1.0f - 0.16f * sinf(ft * 3.14159f) + 0.18f * smoothstep(0.78f, 0.98f, ft));
+                fr *= (1.0f - 0.14f * sinf(ft * 3.14159f) + 0.18f * smoothstep(0.78f, 0.98f, ft));
                 if (fd < fr * 1.45f) {
-                    float s = smoothstep(fr * 1.15f, fr * 0.62f, fd);
+                    float s = smoothstep(fr * 1.12f, fr * 0.60f, fd);
                     hand_field = fmaxf(hand_field, s);
                 }
             }
-            // Skin-print micro breakup so the handprint looks pressed in blood rather than a flat vector
-            float pool_field = hand_field * (0.72f + 0.28f * smoothstep(0.25f, 0.75f, clot_n * 0.6f + micro_n * 0.4f));
+            // Heavy saturated blood print (dense 0.92-0.98 alpha across palm & fingers)
+            float pool_field = hand_field * (0.86f + 0.14f * smoothstep(0.22f, 0.72f, clot_n * 0.6f + micro_n * 0.4f));
+
+            // Continuous smeared palm/body drag base band underneath the 5-finger drag streaks
+            float palm_smear = 0.0f;
+            float palm_wet = 0.0f;
+            if (u >= 0.16f && u <= 0.92f) {
+                float pt = clampf((u - 0.18f) / 0.72f, 0.0f, 1.0f);
+                float pcv = 0.495f + sinf(pt * 4.2f) * 0.012f + wv_off * 0.45f + micro_v * 0.50f;
+                float pw = lerpf(0.118f, 0.056f, powf(pt, 0.80f));
+                float pd = fabsf(v - pcv);
+                if (pd < pw * 1.35f) {
+                    float p_start = smoothstep(0.0f, 0.05f, pt);
+                    float p_end = 1.0f - smoothstep(0.76f, 1.0f, pt);
+                    float p_prof = smoothstep(pw * 1.24f, pw * 0.48f, pd);
+                    float p_stria = streak_n * 0.52f + fine_stria * 0.34f + dry_skip * 0.14f;
+                    float p_cov = lerpf(0.76f, 0.96f, smoothstep(0.16f, 0.54f, p_stria));
+                    palm_smear = p_prof * p_start * p_end * p_cov * 0.92f;
+                    palm_wet = p_prof * (1.0f - 0.42f * pt) * smoothstep(0.24f, 0.60f, streak_n) * 0.86f;
+                }
+            }
 
             float lane_alpha = 0.0f;
             float lane_wet = 0.0f;
@@ -586,20 +605,21 @@ static void paint_blood_trail(
                 float t = clampf((u - lanes[i].u0) / fmaxf(0.01f, lanes[i].u1 - lanes[i].u0), 0.0f, 1.0f);
                 float cv = lerpf(lanes[i].v0, lanes[i].v1, t)
                          + sinf(t * lanes[i].freq + (float)i * 1.7f) * lanes[i].wob * (0.3f + 0.7f * t)
-                         + wv_off * 0.45f + micro_v * 0.65f;
-                float w = lerpf(lanes[i].w0, lanes[i].w1, powf(t, 0.75f));
+                         + wv_off * 0.42f + micro_v * 0.55f;
+                float w = lerpf(lanes[i].w0, lanes[i].w1, powf(t, 0.72f));
                 float d = fabsf(v - cv);
-                if (d < w * 1.70f) {
-                    float start_fade = smoothstep(0.0f, 0.06f, t);
-                    float end_fade = 1.0f - smoothstep(0.68f, 1.0f, t);
-                    float profile = smoothstep(w * 1.32f, w * 0.36f, d);
+                if (d < w * 1.65f) {
+                    float start_fade = smoothstep(0.0f, 0.05f, t);
+                    float end_fade = 1.0f - smoothstep(0.78f, 1.0f, t);
+                    float profile = smoothstep(w * 1.24f, w * 0.42f, d);
                     float stria_mix = streak_n * 0.50f + fine_stria * 0.36f + dry_skip * 0.14f;
-                    float thresh_lo = lerpf(0.14f, 0.44f, t);
-                    float thresh_hi = lerpf(0.40f, 0.70f, t);
-                    float breakup = smoothstep(thresh_lo, thresh_hi, stria_mix);
+                    float thresh_lo = lerpf(0.08f, 0.22f, t);
+                    float thresh_hi = lerpf(0.26f, 0.46f, t);
+                    // High continuous coverage floor (0.82..0.98) so streaks read thick & ominous
+                    float breakup = lerpf(0.80f, 1.00f, smoothstep(thresh_lo, thresh_hi, stria_mix));
                     float s = profile * start_fade * end_fade * breakup * lanes[i].weight;
                     if (s > lane_alpha) lane_alpha = s;
-                    float core_w = profile * (1.0f - 0.55f * t) * lanes[i].weight * smoothstep(0.32f, 0.66f, streak_n);
+                    float core_w = profile * (1.0f - 0.45f * t) * lanes[i].weight * smoothstep(0.24f, 0.58f, streak_n);
                     if (core_w > lane_wet) lane_wet = core_w;
                 }
             }
@@ -607,22 +627,23 @@ static void paint_blood_trail(
             // ZERO paint-like scatter droplets around drag trail
             float drop_field = 0.0f;
 
-            float pool_alpha = smoothstep(0.36f, 0.45f, pool_field);
-            float raw_alpha = fmaxf(fmaxf(pool_alpha, lane_alpha), drop_field * 0.96f);
-            float alpha = clampf(raw_alpha * trail_border_mask(u, v), 0.0f, 1.0f);
+            float pool_alpha = smoothstep(0.32f, 0.42f, pool_field) * 0.98f;
+            float drag_alpha = fmaxf(lane_alpha * 0.98f, palm_smear);
+            float raw_alpha = fmaxf(fmaxf(pool_alpha, drag_alpha), drop_field * 0.96f);
+            float alpha = clampf(raw_alpha * trail_border_mask(u, v), 0.0f, 0.98f);
 
-            float thick_pool = fmaxf(smoothstep(0.40f, 0.82f, pool_field), lane_wet * 0.88f);
+            float thick_pool = fmaxf(smoothstep(0.36f, 0.78f, pool_field), fmaxf(lane_wet * 0.92f, palm_wet * 0.84f));
             float wet_factor = clampf(
-                fmaxf(thick_pool, fmaxf(lane_wet * 0.92f, drop_field * 0.75f)),
+                fmaxf(thick_pool, fmaxf(lane_wet * 0.94f, palm_wet * 0.85f)),
                 0.0f, 1.0f
             );
-            float dry_mix = clampf((1.0f - wet_factor) * 0.78f, 0.0f, 1.0f);
+            float dry_mix = clampf((1.0f - wet_factor) * 0.74f, 0.0f, 1.0f);
 
             float r_lin, g_lin, b_lin, rough;
             eval_dark_blood_pbr(thick_pool, wet_factor, dry_mix, coag_ridge, clot_n, micro_n, alpha,
                                 &r_lin, &g_lin, &b_lin, &rough);
 
-            float h = pool_alpha * 0.44f + thick_pool * 0.24f + lane_alpha * 0.28f
+            float h = pool_alpha * 0.48f + thick_pool * 0.26f + drag_alpha * 0.30f
                     + lane_wet * 0.22f + drop_field * 0.25f;
             h *= (0.88f + 0.12f * fine_stria);
 
@@ -708,9 +729,10 @@ static void paint_claw_marks(
             }
             size_t idx = (size_t)y * SZ + x;
             if (!near_any) {
-                rgba[idx * 4 + 0] = 0;
-                rgba[idx * 4 + 1] = 0;
-                rgba[idx * 4 + 2] = 0;
+                // Flood-fill transparent background with dark gouged steel (never bright white bleed)
+                rgba[idx * 4 + 0] = lin_to_srgb_u8(0.014f);
+                rgba[idx * 4 + 1] = lin_to_srgb_u8(0.014f);
+                rgba[idx * 4 + 2] = lin_to_srgb_u8(0.015f);
                 rgba[idx * 4 + 3] = 0;
                 height[idx] = 0.58f;
                 continue;
@@ -756,61 +778,67 @@ static void paint_claw_marks(
                     if (g > best_groove) best_groove = g;
                     if (d_val > best_depth) best_depth = d_val;
 
-                    // Crisp scratched bare-steel burred edges + jagged micro-scratch fibers
-                    float rim_outer = half_w * (2.2f + 1.9f * chip_n);
+                    // Dark gouged steel burred edges + jagged micro-scratch fibers (NO bright white halo)
+                    float rim_outer = half_w * (1.85f + 1.15f * chip_n);
                     float rim_mask = smoothstep(rim_outer, half_w * 0.88f, min_d) * (1.0f - g * 0.90f);
-                    float steel_burr = smoothstep(0.36f, 0.52f, chip_n * 0.50f + fine_n * 0.30f + fiber_n * 0.20f);
+                    float steel_burr = smoothstep(0.36f, 0.54f, chip_n * 0.50f + fine_n * 0.30f + fiber_n * 0.20f);
                     float r_val = rim_mask * steel_burr * powf(taper, 0.65f);
                     if (r_val > best_rim) best_rim = r_val;
 
                     // Fine parallel needle-sharp flanking scratch fibers (visible up close at 2K!)
-                    float f_outer = half_w * 3.8f;
+                    float f_outer = half_w * 3.2f;
                     if (min_d > half_w * 0.85f && min_d < f_outer) {
                         float f_env = smoothstep(f_outer, half_w * 1.15f, min_d) * powf(taper, 0.8f);
                         float f_line = smoothstep(0.66f, 0.86f, fiber_n * 0.72f + micro_f * 0.28f);
-                        float fv = f_env * f_line * 0.78f;
+                        float fv = f_env * f_line * 0.72f;
                         if (fv > best_fiber) best_fiber = fv;
                     }
                 }
             }
 
-            float raw_alpha = clampf(fmaxf(fmaxf(best_groove, best_rim * 0.96f), best_fiber * 0.85f), 0.0f, 1.0f);
+            float raw_alpha = clampf(fmaxf(fmaxf(best_groove, best_rim * 0.92f), best_fiber * 0.80f), 0.0f, 1.0f);
             float alpha = clampf(raw_alpha * border_mask(u, v), 0.0f, 1.0f);
 
-            // Deep dark metallic V-gouge with dried arterial blood trace in deepest score
-            float blood_trace = smoothstep(0.46f, 0.86f, best_depth) * smoothstep(0.42f, 0.74f, chip_n);
-            float g_r = lerpf(0.015f, 0.135f, blood_trace) * (0.72f + 0.54f * fiber_n);
-            float g_g = lerpf(0.017f, 0.007f, blood_trace) * (0.72f + 0.54f * fiber_n);
-            float g_b = lerpf(0.021f, 0.008f, blood_trace) * (0.72f + 0.54f * fiber_n);
+            // Milestone 19: Deep dark metallic V-gouge with dark dried-crimson blood trace (strictly G > B)
+            float blood_trace = smoothstep(0.42f, 0.84f, best_depth) * smoothstep(0.38f, 0.72f, chip_n);
+            float g_r = lerpf(0.008f, 0.028f, blood_trace) * (0.76f + 0.42f * fiber_n);
+            float g_g = lerpf(0.009f, 0.0026f, blood_trace) * (0.76f + 0.42f * fiber_n);
+            float g_b = lerpf(0.011f, 0.0011f, blood_trace) * (0.76f + 0.42f * fiber_n);
 
-            // Bright scratched bare-steel edge burrs & razor-sharp scratch fibers
-            float steel_lum = lerpf(0.36f, 0.70f, fine_n * 0.45f + fiber_n * 0.40f + micro_f * 0.15f);
-            float rim_r = steel_lum * 0.94f;
-            float rim_g = steel_lum * 0.98f;
-            float rim_b = steel_lum * 1.06f;
+            // Milestone 19: Dark gouged steel + dark crimson blood edges (eliminates pure-white glowing borders!)
+            float steel_lum = lerpf(0.020f, 0.052f, fine_n * 0.45f + fiber_n * 0.40f + micro_f * 0.15f);
+            float edge_blood = smoothstep(0.28f, 0.70f, chip_n * 0.55f + fine_n * 0.45f);
+            float rim_r = lerpf(steel_lum * 0.96f, 0.030f, edge_blood * 0.58f);
+            float rim_g = lerpf(steel_lum * 0.98f, 0.0030f, edge_blood * 0.58f);
+            float rim_b = lerpf(steel_lum * 1.02f, 0.0012f, edge_blood * 0.58f);
 
             float blend_core = smoothstep(0.20f, 0.50f, best_groove);
             float r_lin = lerpf(rim_r, g_r, blend_core);
             float g_lin = lerpf(rim_g, g_g, blend_core);
             float b_lin = lerpf(rim_b, g_b, blend_core);
+            if (alpha < 0.02f) {
+                r_lin = 0.014f;
+                g_lin = 0.014f;
+                b_lin = 0.015f;
+            }
 
             rgba[idx * 4 + 0] = lin_to_srgb_u8(r_lin);
             rgba[idx * 4 + 1] = lin_to_srgb_u8(g_lin);
             rgba[idx * 4 + 2] = lin_to_srgb_u8(b_lin);
             rgba[idx * 4 + 3] = lin_to_u8(alpha);
 
-            // Deep 2K metallic gouge + raised burred steel lip + micro-fiber grooves
+            // Deep 2K metallic gouge + restrained burred steel lip + micro-fiber grooves
             float h = 0.58f
-                    + best_rim * 0.28f * (0.50f + 0.50f * fine_n)
-                    - best_depth * 0.58f
-                    - best_fiber * 0.16f
-                    + (fiber_n - 0.5f) * 0.09f * best_groove;
+                    + best_rim * 0.14f * (0.50f + 0.50f * fine_n)
+                    - best_depth * 0.54f
+                    - best_fiber * 0.14f
+                    + (fiber_n - 0.5f) * 0.08f * best_groove;
             height[idx] = clampf(h, 0.0f, 1.0f);
         }
     }
 
-    // Scaled for 2048x2048 crisp metallic gouge normal depth
-    bake_normal_from_height(height, norm_rgb, 48.0f);
+    // Scaled for 2048x2048 dark metallic gouge normal depth without grazing white specular blowout
+    bake_normal_from_height(height, norm_rgb, 26.0f);
     write_raw(dir, base_name, rgba, (size_t)SZ * SZ * 4);
     write_raw(dir, norm_name, norm_rgb, (size_t)SZ * SZ * 3);
 }
@@ -984,7 +1012,7 @@ def build_deferred_decal_material(mat_name: str, base_tex, alpha_tex, rough_tex,
     return mat
 
 
-def build_claw_decal_material(mat_name: str, rgba_tex, norm_tex, roughness_val: float = 0.36, metallic_val: float = 0.58, specular_val: float = 0.68):
+def build_claw_decal_material(mat_name: str, rgba_tex, norm_tex, roughness_val: float = 0.52, metallic_val: float = 0.32, specular_val: float = 0.22):
     mat = create_fresh_material(DECAL_DEST, mat_name)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
@@ -1153,14 +1181,14 @@ def build_all_2k_decal_assets():
         specular_val=0.80,
     )
 
-    # 4. 2K M_PS_ClawMarks (3-claw)
+    # 4. 2K M_PS_ClawMarks (3-claw) — darkened specular/metallic so overhead lights never blow out edges to white
     mat_claw = build_claw_decal_material(
         "M_PS_ClawMarks",
         textures["T_PS_ClawMarks"],
         textures["T_PS_ClawMarks_N"],
-        roughness_val=0.36,
-        metallic_val=0.58,
-        specular_val=0.68,
+        roughness_val=0.52,
+        metallic_val=0.32,
+        specular_val=0.22,
     )
 
     # 5. 2K M_PS_ClawMarks_B (4-claw MaterialInstanceConstant)
