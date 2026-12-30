@@ -138,8 +138,8 @@ def spawn_visible_glass_seal(cube_mesh, glass_mat, label, loc, rot, scale, affec
     return actor
 
 
-def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True):
-    """Spawn a hidden-in-game BlockAll static slab (for walkable NavMesh floors or hidden structural collars)."""
+def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True, material=None):
+    """Spawn a hidden-in-game BlockAll static slab with a dark sci-fi material (NEVER WorldGridMaterial)."""
     actor_sub = get_actor_sub()
     actor = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
     actor.set_actor_label(label)
@@ -151,6 +151,9 @@ def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True):
     comp.set_visibility(False, False)
     comp.set_hidden_in_game(True, False)
     comp.set_cast_shadow(False)
+    mat = material or unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_DarkLabWall")
+    if mat:
+        comp.set_material(0, mat)
     try:
         comp.set_editor_property("can_ever_affect_navigation", affect_nav)
     except Exception:
@@ -214,6 +217,10 @@ def extract_season2_descriptors():
             skipped += 1
             unreal.log(f"[BuildSciFi] Skipping S2 bridge-connection endcap wall: {label}")
             continue
+        lbl_l = label.lower()
+        if any(k in lbl_l for k in ("iceplane", "iceberg", "snow", "glacier", "skysphere", "sky_sphere", "bp_sky")):
+            skipped += 1
+            continue
 
         sm_comp = a.get_component_by_class(unreal.StaticMeshComponent)
         sm_asset = None
@@ -223,7 +230,7 @@ def extract_season2_descriptors():
         if sm_comp:
             sm_asset = sm_comp.get_editor_property("static_mesh")
             sm_name = sm_asset.get_name() if sm_asset else ""
-            if sm_name in skip_meshes:
+            if sm_name in skip_meshes or any(k in sm_name.lower() for k in ("iceplane", "iceberg", "snow", "glacier", "ice_")):
                 skipped += 1
                 continue
             mobility = sm_comp.get_editor_property("mobility")
@@ -439,17 +446,29 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
     removed_stale_hull = 0
     removed_doors = 0
     removed_portable_lights = 0
+    removed_ice_snow_sky = 0
     nav_cleared_props = 0
     light_fixtures_cleared = 0
+
+    ice_snow_keywords = (
+        "iceplane", "iceberg", "snow", "glacier", "frost", "frozen",
+        "skysphere", "sky_sphere", "bp_sky", "icicle", "ice_rock", "ice_cliff",
+    )
 
     for a in all_actors:
         if not unreal.SystemLibrary.is_valid(a):
             continue
         cls_name = a.get_class().get_name()
         label = a.get_actor_label()
+        lbl_l = label.lower()
         if label.startswith("PS_Hull") or label.startswith("PS_Skirt"):
             actor_sub.destroy_actor(a)
             removed_stale_hull += 1
+            continue
+        # Milestone 18C: Strip ALL exterior ice/snow meshes and legacy icy sky spheres
+        if any(k in lbl_l for k in ice_snow_keywords) or "skysphere" in cls_name.lower():
+            actor_sub.destroy_actor(a)
+            removed_ice_snow_sky += 1
             continue
         # Preserve Season 2 native dark lighting (S2_NativeLight_*) untouched!
         if label.startswith("S2_NativeLight_"):
@@ -467,6 +486,33 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
         if not sm:
             continue
         sm_name = sm.get_name()
+        sm_lower_check = sm_name.lower()
+
+        # Check mesh name OR material names for ice/snow (e.g. NatureMaterials_Ice, SM_IcePlane)
+        has_ice_mat = False
+        for mi in range(sm_comp.get_num_materials()):
+            m = sm_comp.get_material(mi)
+            if m and any(k in m.get_name().lower() for k in ("_ice", "ice_", "snow", "glacier", "frost")):
+                has_ice_mat = True
+                break
+        if any(k in sm_lower_check for k in ice_snow_keywords) or has_ice_mat:
+            actor_sub.destroy_actor(a)
+            removed_ice_snow_sky += 1
+            continue
+
+        # Milestone 18C: Clear any solid S2 far-north endcap wall/window panel directly behind APSEscapeDoor (Y=6050)
+        # using bounding-box overlap so opening the Exit Door reveals the sunlit KiteDemo sunset forest clearing!
+        if label.startswith("S2_"):
+            b_orig, b_ext = a.get_actor_bounds(False)
+            overlaps_exit_opening = (
+                (b_orig.x + b_ext.x) >= 3830.0 and (b_orig.x - b_ext.x) <= 4110.0 and
+                (b_orig.y + b_ext.y) >= 6070.0 and (b_orig.y - b_ext.y) <= 6420.0 and
+                (b_orig.z + b_ext.z) >= 50.0 and (b_orig.z - b_ext.z) <= 360.0
+            )
+            if overlaps_exit_opening and "floor" not in sm_lower_check and "ceiling" not in sm_lower_check and "light" not in sm_lower_check:
+                unreal.log(f"[BuildSciFi] Opening S2 Exit Door exterior view: removing {label} ({sm_name}) bounds_orig={b_orig}")
+                actor_sub.destroy_actor(a)
+                continue
 
         # Milestone 18B: Flatten/remove raised floor buffer lips in the middle of S1 NorthHall (08)
         if sm_name == "SM_Win_FloorBuffer_A":
@@ -533,6 +579,7 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
 
     unreal.log(
         f"[BuildSciFi] Cleanup: removed {removed_lights_env} source lights/env, "
+        f"removed {removed_ice_snow_sky} ice/snow/sky actors, "
         f"removed {removed_stale_hull} stale PS_Hull/PS_Skirt actors, "
         f"removed {removed_doors} blocking doors, removed {removed_portable_lights} SM_PortableLight tripods, "
         f"forced NoCollision+NoNav on {light_fixtures_cleared} light fixtures and {nav_cleared_props} total overhead props"
@@ -622,6 +669,27 @@ def build_connecting_bridge():
                 f"Bridge_TrimEast_{i}",
                 affect_nav=False,
             )
+
+    # Enclose the left & right sides of Connecting Bridge (09) with solid dark metallic walls + dark tinted inner trim
+    # so players NEVER see floating Season 2 rooms or empty sky through the bridge sides!
+    actor_sub = get_actor_sub()
+    cube_mesh_br = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube")
+    dark_wall_mat = unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_DarkLabWall")
+    if cube_mesh_br and dark_wall_mat:
+        for side_lbl, sx in (("Bridge_EnclosedWall_West", 2204.0), ("Bridge_EnclosedWall_East", 2576.0)):
+            ba = actor_sub.spawn_actor_from_class(
+                unreal.StaticMeshActor,
+                unreal.Vector(sx, -2260.0, 240.0),
+                unreal.Rotator(0.0, 0.0, 0.0),
+            )
+            if ba:
+                ba.set_actor_label(side_lbl)
+                ba.set_actor_scale3d(unreal.Vector(0.16, 15.2, 4.9))
+                b_smc = ba.get_component_by_class(unreal.StaticMeshComponent)
+                b_smc.set_static_mesh(cube_mesh_br)
+                b_smc.set_mobility(unreal.ComponentMobility.STATIC)
+                b_smc.set_collision_profile_name("BlockAll")
+                b_smc.set_material(0, dark_wall_mat)
 
     # South transition infill walls flanking the S1 doorway (X=[1950..2210] and [2570..2840] at Y=-2860)
     spawn_static_mesh(
@@ -1021,55 +1089,21 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         lt.set_actor_label(f"PS_TunnelRedLight_Bridge_{idx:02d}")
         comp = lt.get_component_by_class(unreal.SpotLightComponent)
         comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        comp.set_editor_property("intensity", 7.8)
+        comp.set_editor_property("intensity", 8.5)
         comp.set_editor_property("light_color", unreal.Color(r=255, g=34, b=24, a=255))
-        comp.set_editor_property("attenuation_radius", 1050.0)
+        comp.set_editor_property("attenuation_radius", 1100.0)
         comp.set_editor_property("inner_cone_angle", 54.0)
         comp.set_editor_property("outer_cone_angle", 88.0)
         comp.set_editor_property("source_radius", 28.0)
         comp.set_editor_property("cast_shadows", True)
         try:
-            comp.set_editor_property("volumetric_scattering_intensity", 3.5)
+            # Real volumetric red haze scattering (replaces flat white fog quads)
+            comp.set_editor_property("volumetric_scattering_intensity", 6.5)
         except Exception:
             pass
         force_actor_no_collision_no_nav(lt)
         bridge_lights += 1
         spawned_lights += 1
-
-    # Localized red foggy mist billboards along Tunnel sections 09-15 (NoCollision + NoNav)
-    smoke_mat = unreal.EditorAssetLibrary.load_asset("/Game/Assets/Tools/Flare/M_PS_FlareSmoke")
-    plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
-    if smoke_mat and plane_mesh:
-        tunnel_fog_pts = [
-            (2390.0, -2780.0, 145.0, 0.0),
-            (2390.0, -2380.0, 150.0, 0.0),
-            (2390.0, -1980.0, 145.0, 0.0),
-            (2390.0, -1620.0, 140.0, 0.0),
-            (2390.0,  -950.0, 145.0, 0.0),
-            (2390.0,  -220.0, 145.0, 0.0),
-            (2820.0,   140.0, 145.0, 90.0),
-            (3560.0,   140.0, 145.0, 90.0),
-            (3970.0,   880.0, 145.0, 0.0),
-            (3970.0,  1880.0, 145.0, 0.0),
-            (3970.0,  2880.0, 145.0, 0.0),
-        ]
-        for fi, (fx, fy, fz, fyaw) in enumerate(tunnel_fog_pts):
-            fa = actor_sub.spawn_actor_from_class(
-                unreal.StaticMeshActor,
-                unreal.Vector(fx, fy, fz),
-                unreal.Rotator(pitch=90.0, yaw=fyaw, roll=0.0),
-            )
-            if fa:
-                fa.set_actor_label(f"PS_TunnelRedFog_{fi:02d}")
-                fa.set_actor_scale3d(unreal.Vector(3.4, 2.8, 1.0))
-                f_smc = fa.get_component_by_class(unreal.StaticMeshComponent)
-                f_smc.set_static_mesh(plane_mesh)
-                f_smc.set_cast_shadow(False)
-                mid = f_smc.create_dynamic_material_instance(0, smoke_mat)
-                if mid:
-                    mid.set_scalar_parameter_value("SmokeOpacity", 0.22)
-                    mid.set_vector_parameter_value("SmokeColor", unreal.LinearColor(0.85, 0.06, 0.03, 1.0))
-                force_actor_no_collision_no_nav(fa)
 
     # 2. Season 1 ceiling-tucked LIGHT-BLUE ambient lights (strictly flush beneath scanned real S1 light fixtures)
     for idx, f in enumerate(selected):
@@ -1291,19 +1325,23 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     ppv.set_editor_property("settings", s)
     unreal.log("[BuildSciFi] Spawned locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, Bias=3.1, Vignette=0.22)")
 
-    # 6. Crisp atmospheric ExponentialHeightFog (FogDensity=0.004)
+    # 6. Warm-tinted sunset horizon + Volumetric Fog (clean red volumetric haze in tunnels, zero white quads!)
     fog = actor_sub.spawn_actor_from_class(
         unreal.ExponentialHeightFog, unreal.Vector(2390.0, -2260.0, 100.0), unreal.Rotator(0, 0, 0)
     )
     fog.set_actor_label("PS_Horror_HeightFog")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    fc.set_editor_property("fog_density", 0.004)
-    fc.set_editor_property("start_distance", 650.0)
+    fc.set_editor_property("fog_density", 0.0055)
+    fc.set_editor_property("start_distance", 420.0)
     try:
-        fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.035, 0.05, 0.07, 1.0))
+        fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.18, 0.085, 0.045, 1.0))
+        fc.set_editor_property("enable_volumetric_fog", True)
+        fc.set_editor_property("volumetric_fog_scattering_distribution", 0.62)
+        fc.set_editor_property("volumetric_fog_extinction_scale", 2.1)
+        fc.set_editor_property("volumetric_fog_distance", 4200.0)
     except Exception:
         pass
-    unreal.log("[BuildSciFi] Spawned ExponentialHeightFog (FogDensity=0.004, StartDistance=650)")
+    unreal.log("[BuildSciFi] Spawned Volumetric Sunset ExponentialHeightFog (FogDensity=0.0055, VolumetricFog=True)")
 
     return {
         "scanned_ceiling_fixtures": len(fixtures),
@@ -1321,6 +1359,253 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         "skylight_intensity": 0.45,
         "auto_exposure_bias": 3.1,
         "fog_density": 0.004,
+    }
+
+
+def build_sunset_forest_exterior(world):
+    """
+    Milestone 18C — Dense Late-Afternoon Sunset Forest Exterior (Content/KiteDemo/) +
+    Exposed Floor Swap (Locations 14-16) to KiteDemo Dirt/Grass + Sunset Atmosphere.
+    Uses HierarchicalInstancedStaticMeshComponent (HISM) for smooth Apple Silicon FPS.
+    All exterior foliage/rocks are NoCollision + CanEverAffectNavigation=False so NavMesh stays 100% VALID.
+    """
+    import random
+    rng = random.Random(18003)
+    actor_sub = get_actor_sub()
+    eal = unreal.EditorAssetLibrary
+
+    # Load verified KiteDemo assets
+    mat_path_a = eal.load_asset("/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/MI_Forest_Path_001A")
+    mat_path_b = eal.load_asset("/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/MI_Forest_Path_001B") or mat_path_a
+    mat_grass = eal.load_asset("/Game/KiteDemo/Environments/GroundTiles/Grass/M_Ground_Grass2") or mat_path_a
+    cube_mesh = eal.load_asset("/Engine/BasicShapes/Cube")
+    plane_mesh = eal.load_asset("/Engine/BasicShapes/Plane")
+
+    tree_meshes = {
+        "HillTree": eal.load_asset("/Game/KiteDemo/Environments/Trees/HillTree_02/HillTree_02"),
+        "PineTall": eal.load_asset("/Game/KiteDemo/Environments/Trees/ScotsPineTall_01/ScotsPineTall_01"),
+        "PineMed":  eal.load_asset("/Game/KiteDemo/Environments/Trees/ScotsPine_01/ScotsPine_01"),
+        "Stump":    eal.load_asset("/Game/KiteDemo/Environments/Trees/Tree_Stump_01/Tree_Stump_01"),
+    }
+    rock_meshes = {
+        "Cliff":        eal.load_asset("/Game/KiteDemo/Environments/Cliffs/Cliff01/SM_Cliff01"),
+        "MountainRock": eal.load_asset("/Game/KiteDemo/Environments/Rocks/Mountain_RockFace_002/SM_MountainRock_Closed"),
+        "LargeBoulder": eal.load_asset("/Game/KiteDemo/Environments/Rocks/LargePlainsBoulder002/SM_LargePlainsBoulder002"),
+        "Boulder":      eal.load_asset("/Game/KiteDemo/Environments/Rocks/Boulder_05a/SM_Boulder05a"),
+        "RiverRock":    eal.load_asset("/Game/KiteDemo/Environments/Rocks/River_Rock_01/SM_River_Rock_01"),
+    }
+    foliage_meshes = {
+        "Fern1":      eal.load_asset("/Game/KiteDemo/Environments/Foliage/Ferns/SM_Fern_01"),
+        "Fern2":      eal.load_asset("/Game/KiteDemo/Environments/Foliage/Ferns/SM_Fern_02"),
+        "Fern3":      eal.load_asset("/Game/KiteDemo/Environments/Foliage/Ferns/SM_Fern_03"),
+        "FieldGrass": eal.load_asset("/Game/KiteDemo/Environments/Foliage/Grass/FieldGrass/SM_FieldGrass_01"),
+        "DeadLeaves": eal.load_asset("/Game/KiteDemo/Environments/Foliage/Leaves/SM_DeadLeaves"),
+    }
+
+    # 1. Late-Afternoon Sunset Atmosphere: SkyAtmosphere + Low-Angle Golden-Amber DirectionalLight
+    sky_atm = actor_sub.spawn_actor_from_class(
+        unreal.SkyAtmosphere, unreal.Vector(2400.0, 0.0, 600.0), unreal.Rotator(0.0, 0.0, 0.0)
+    )
+    if sky_atm:
+        sky_atm.set_actor_label("PS_Sunset_SkyAtmosphere")
+        force_actor_no_collision_no_nav(sky_atm)
+
+    sun = actor_sub.spawn_actor_from_class(
+        unreal.DirectionalLight,
+        unreal.Vector(2400.0, 0.0, 1400.0),
+        unreal.Rotator(pitch=-14.0, yaw=-35.0, roll=0.0),
+    )
+    if sun:
+        sun.set_actor_label("PS_Sunset_DirectionalLight")
+        sc = sun.get_component_by_class(unreal.DirectionalLightComponent)
+        if sc:
+            sc.set_mobility(unreal.ComponentMobility.MOVABLE)
+            sc.set_editor_property("intensity", 3.4)
+            sc.set_editor_property("light_color", unreal.Color(r=255, g=168, b=92, a=255))
+            sc.set_editor_property("cast_shadows", True)
+            try:
+                sc.set_editor_property("atmosphere_sun_light", True)
+                sc.set_editor_property("volumetric_scattering_intensity", 1.8)
+            except Exception:
+                pass
+        force_actor_no_collision_no_nav(sun)
+
+    # 2. Swap Exposed Floor at Locations 14-16 to KiteDemo Dirt/Grass (visible walkable ground + mossy edge rocks/ferns)
+    if cube_mesh and mat_path_a:
+        dirt_floor_slabs = [
+            # Location 14-15 (S2_EngJunction -> S2_EngApproach): flush earth/dirt floor beneath open grating (Z=8.5)
+            ("PS_DirtFloor_Loc14_15", unreal.Vector(3970.0, 1740.0, 3.5), unreal.Rotator(0, 0, 0), unreal.Vector(4.6, 36.2, 0.1), mat_path_a),
+            # Location 16 (S2_EngBayCore pit): flush dirt/grass floor at Z=-66.5 (underneath recessed bay)
+            ("PS_DirtFloor_Loc16_Pit", unreal.Vector(4250.0, 4425.0, -71.5), unreal.Rotator(0, 0, 0), unreal.Vector(22.0, 16.5, 0.1), mat_path_b),
+        ]
+        for lbl, loc, rot, scale, mat in dirt_floor_slabs:
+            da = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
+            if da:
+                da.set_actor_label(lbl)
+                da.set_actor_scale3d(scale)
+                d_smc = da.get_component_by_class(unreal.StaticMeshComponent)
+                d_smc.set_static_mesh(cube_mesh)
+                d_smc.set_mobility(unreal.ComponentMobility.STATIC)
+                d_smc.set_collision_profile_name("BlockAll")
+                d_smc.set_material(0, mat)
+                try:
+                    d_smc.set_editor_property("can_ever_affect_navigation", True)
+                except Exception:
+                    pass
+
+    # 3. Seamless Forest Floor Ground Planes around facility perimeter & right outside Exit Door
+    if plane_mesh and mat_grass:
+        ground_planes = [
+            # Lush sunlit forest clearing directly outside Exit Door (Y=[6060..9200], Z=8.0)
+            ("PS_ForestGround_ExitClearing", unreal.Vector(3970.0, 7600.0,   8.0), unreal.Vector(42.0, 34.0, 1.0), mat_grass),
+            # Forest dirt path leading straight out of Exit Door
+            ("PS_ForestPath_ExitTrail",      unreal.Vector(3970.0, 6820.0,   9.0), unreal.Vector( 5.5, 16.0, 1.0), mat_path_a),
+            # Season 1 West exterior forest valley floor
+            ("PS_ForestGround_S1West",       unreal.Vector( 200.0, -6800.0, -35.0), unreal.Vector(46.0, 96.0, 1.0), mat_grass),
+            # Season 1 East exterior forest valley floor
+            ("PS_ForestGround_S1East",       unreal.Vector(5400.0, -6800.0, -35.0), unreal.Vector(52.0, 96.0, 1.0), mat_grass),
+            # Season 1 South exterior forest floor
+            ("PS_ForestGround_S1South",      unreal.Vector(2400.0, -12400.0, -25.0), unreal.Vector(54.0, 32.0, 1.0), mat_path_b),
+            # Bridge & Season 2 West/East exterior valley floor (no empty void!)
+            ("PS_ForestGround_S2West",       unreal.Vector( 750.0,  1600.0, -80.0), unreal.Vector(36.0, 96.0, 1.0), mat_grass),
+            ("PS_ForestGround_S2East",       unreal.Vector(6400.0,  1600.0, -80.0), unreal.Vector(38.0, 96.0, 1.0), mat_grass),
+        ]
+        for lbl, loc, scale, mat in ground_planes:
+            ga = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, unreal.Rotator(0, 0, 0))
+            if ga:
+                ga.set_actor_label(lbl)
+                ga.set_actor_scale3d(scale)
+                g_smc = ga.get_component_by_class(unreal.StaticMeshComponent)
+                g_smc.set_static_mesh(plane_mesh)
+                g_smc.set_mobility(unreal.ComponentMobility.STATIC)
+                g_smc.set_material(0, mat)
+                force_actor_no_collision_no_nav(ga)
+
+    # 4. HierarchicalInstancedStaticMesh (HISM) Sunset Forest Container (APSSunsetForestActor)
+    cls_forest = unreal.load_class(None, "/Script/PrimalSilence.PSSunsetForestActor")
+    if not cls_forest:
+        raise RuntimeError("Could not load /Script/PrimalSilence.PSSunsetForestActor — compile C++ first!")
+    hism_actor = actor_sub.spawn_actor_from_class(cls_forest, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    hism_actor.set_actor_label("PS_KiteDemo_SunsetForest_HISM")
+
+    hism_comps = {}
+    all_mesh_map = {**tree_meshes, **rock_meshes, **foliage_meshes}
+    for key, mesh_obj in all_mesh_map.items():
+        if not mesh_obj:
+            continue
+        comp = hism_actor.add_hism_component(mesh_obj, f"HISM_{key}")
+        if comp:
+            hism_comps[key] = comp
+
+    def add_inst(key, x, y, z, yaw=None, pitch=0.0, roll=0.0, s_min=0.85, s_max=1.35):
+        comp = hism_comps.get(key)
+        if not comp:
+            return
+        y_rot = rng.uniform(0.0, 360.0) if yaw is None else yaw
+        sc = rng.uniform(s_min, s_max)
+        xf = unreal.Transform(
+            location=unreal.Vector(x, y, z),
+            rotation=unreal.Rotator(pitch=pitch, yaw=y_rot, roll=roll),
+            scale=unreal.Vector(sc, sc, sc * rng.uniform(0.92, 1.12)),
+        )
+        comp.add_instance(xf, True)
+
+    tree_keys = [k for k in ("PineTall", "PineMed", "HillTree") if k in hism_comps]
+    fern_keys = [k for k in ("Fern1", "Fern2", "Fern3") if k in hism_comps]
+
+    # 4a. Dense Sunset Forest directly outside the animated Exit Door (Y=[6180..8600], X=[2650..5300])
+    #     Leave a natural sunlit path clearance directly in front of the doorway (|X-3970| < 180, Y < 6520)
+    for _ in range(95):
+        tx = rng.uniform(2650.0, 5300.0)
+        ty = rng.uniform(6220.0, 8650.0)
+        if abs(tx - 3970.0) < 210.0 and ty < 6680.0:
+            continue
+        add_inst(rng.choice(tree_keys), tx, ty, 4.0, s_min=0.95, s_max=1.55)
+
+    for _ in range(180):
+        fx = rng.uniform(3250.0, 4700.0)
+        fy = rng.uniform(6120.0, 7600.0)
+        if abs(fx - 3970.0) < 110.0 and fy < 6380.0:
+            continue
+        add_inst(rng.choice(fern_keys), fx, fy, 8.0, s_min=0.9, s_max=1.7)
+        if "FieldGrass" in hism_comps:
+            add_inst("FieldGrass", fx + rng.uniform(-90, 90), fy + rng.uniform(-90, 90), 8.0, s_min=1.0, s_max=1.8)
+    for _ in range(45):
+        add_inst("DeadLeaves", rng.uniform(3550.0, 4400.0), rng.uniform(6120.0, 7200.0), 9.5, s_min=1.1, s_max=2.0)
+    for _ in range(18):
+        rx = rng.uniform(3100.0, 4850.0)
+        ry = rng.uniform(6300.0, 8200.0)
+        if abs(rx - 3970.0) < 220.0 and ry < 6700.0:
+            continue
+        add_inst(rng.choice(["Boulder", "RiverRock", "LargeBoulder"]), rx, ry, 2.0, s_min=0.7, s_max=1.4)
+    add_inst("Stump", 3740.0, 6460.0, 8.0, s_min=1.0, s_max=1.2)
+    add_inst("Stump", 4210.0, 6540.0, 8.0, s_min=0.9, s_max=1.2)
+
+    # 4b. Dense Forest Perimeter outside ALL Season 1 Observation Windows (NorthHall, SouthHall, West/East Labs, Far South)
+    s1_forest_zones = [
+        # (x_min, x_max, y_min, y_max, z_base, count)
+        ( 650.0, 1850.0, -4450.0, -2950.0, -35.0, 46),  # S1 NorthHall West windows
+        (2920.0, 4250.0, -4450.0, -2950.0, -35.0, 46),  # S1 NorthHall East windows
+        ( 650.0, 1850.0, -8200.0, -7000.0, -35.0, 32),  # S1 SouthHall West windows
+        (2980.0, 4350.0, -9150.0, -7150.0, -35.0, 42),  # S1 SouthEast Atrium & SouthHall East
+        (1300.0, 3550.0, -12400.0, -11120.0, -25.0, 44),# S1 Far South observation windows
+        (-1650.0, -640.0, -7100.0, -5100.0, -35.0, 38), # S1 West Lab exterior windows
+        (3650.0, 4350.0, -7800.0, -6850.0, -35.0, 20),  # S1 East walkway south
+        (6400.0, 8200.0, -5200.0, -3800.0, 220.0, 28),  # S1 Upper East Mezzanine north overlook
+        ( 900.0, 3400.0, -3950.0, -2600.0, 520.0, 34),  # S1 Upper Observatory high canopy backdrop
+    ]
+    for x0, x1, y0, y1, zb, cnt in s1_forest_zones:
+        for _ in range(cnt):
+            tx = rng.uniform(x0, x1)
+            ty = rng.uniform(y0, y1)
+            add_inst(rng.choice(tree_keys), tx, ty, zb, s_min=1.0, s_max=1.65)
+            if rng.random() < 0.65 and fern_keys:
+                add_inst(rng.choice(fern_keys), tx + rng.uniform(-140, 140), ty + rng.uniform(-140, 140), zb + 5.0, s_min=1.1, s_max=1.9)
+
+    # 4c. Outer Valley Cliffs & Boulders framing the horizon (blocks any distant void)
+    cliff_ring = [
+        ( 400.0, -3800.0, -120.0,  20.0, 1.8),
+        (4500.0, -3800.0, -120.0, 195.0, 1.8),
+        (2400.0, -12900.0, -120.0,  90.0, 2.2),
+        (-1900.0, -6080.0, -120.0,   0.0, 2.0),
+        (2500.0,  8900.0, -100.0, 260.0, 2.0),
+        (4000.0,  9100.0, -100.0, 270.0, 2.2),
+        (5600.0,  8800.0, -100.0, 285.0, 2.0),
+        ( 500.0,  1800.0, -180.0,  10.0, 2.2),
+        (6600.0,  2400.0, -180.0, 180.0, 2.2),
+    ]
+    for cx, cy, cz, cyaw, csc in cliff_ring:
+        add_inst("Cliff" if "Cliff" in hism_comps else "MountainRock", cx, cy, cz, yaw=cyaw, s_min=csc, s_max=csc * 1.15)
+
+    # 4d. Non-walkable mossy rocks & ferns along the outer edges of Locations 14-16 dirt/grass floor
+    edge_14_16 = [
+        (3795.0,  620.0,  10.0), (4145.0,  920.0,  10.0), (3795.0, 1520.0,  10.0),
+        (4145.0, 2120.0,  10.0), (3795.0, 2720.0,  10.0), (4145.0, 3220.0,  10.0),
+        (3440.0, 4120.0, -65.0), (3440.0, 4720.0, -65.0), (5060.0, 4180.0, -65.0),
+        (5060.0, 4680.0, -65.0),
+    ]
+    for ex, ey, ez in edge_14_16:
+        add_inst("RiverRock", ex, ey, ez - 4.0, s_min=0.45, s_max=0.75)
+        if fern_keys:
+            add_inst(rng.choice(fern_keys), ex + rng.uniform(-35, 35), ey + rng.uniform(-35, 35), ez, s_min=0.65, s_max=1.05)
+
+    total_hism_instances = 0
+    for c in hism_comps.values():
+        try:
+            c.mark_render_state_dirty()
+        except Exception:
+            pass
+        total_hism_instances += c.get_instance_count()
+    unreal.log(
+        f"[SunsetForest] Built KiteDemo sunset forest exterior: {len(hism_comps)} HISM components, "
+        f"{total_hism_instances} total instances (trees/cliffs/rocks/ferns/grass), + Sunset SkyAtmosphere & DirectionalLight, "
+        f"+ Dirt/Grass floor at Locations 14-16"
+    )
+    return {
+        "hism_components": len(hism_comps),
+        "total_forest_instances": total_hism_instances,
+        "dirt_grass_floor_14_16": True,
+        "sunset_atmosphere": True,
     }
 
 
@@ -2167,6 +2452,7 @@ def main():
     lighting_summary = build_fixture_anchored_lighting_and_atmosphere(world)
     configure_world_settings(world)
     world, nav_sys = setup_and_build_navmesh(world)
+    forest_summary = build_sunset_forest_exterior(world)
     gameplay_summary = place_gameplay_actors_and_verify(world, nav_sys)
 
     # Save the combined map cleanly (ONLY persistent level!)
@@ -2177,6 +2463,7 @@ def main():
     full_summary = {
         "saved": bool(saved),
         "lighting": lighting_summary,
+        "sunset_forest": forest_summary,
         "seals": seal_summary,
         "walkable_floor_bridges": floor_bridges,
         **gameplay_summary,

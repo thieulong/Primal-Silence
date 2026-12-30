@@ -180,10 +180,20 @@ void APSEscapeDoor::ApplyDoorMaterials()
 		if (RightFrameMesh) RightFrameMesh->SetMaterial(0, FrameMat);
 	}
 
-	if (UMaterialInterface* PanelMat = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::RustedMetal))
+	// Milestone 18C: Dark weathered sci-fi heavy steel panels (replaces mottled beige placeholder)
+	UMaterialInstanceDynamic* DarkSteelPanelMat = UPSMaterialHelper::CreateDynamicMaterial(
+		this, PSMaterialPaths::DarkLabWall, FLinearColor(0.038f, 0.044f, 0.054f), 0.0f);
+	if (DarkSteelPanelMat)
 	{
-		if (LeftDoorPanelMesh) LeftDoorPanelMesh->SetMaterial(0, PanelMat);
-		if (RightDoorPanelMesh) RightDoorPanelMesh->SetMaterial(0, PanelMat);
+		DarkSteelPanelMat->SetScalarParameterValue(TEXT("Metallic"), 0.78f);
+		DarkSteelPanelMat->SetScalarParameterValue(TEXT("Roughness"), 0.42f);
+		if (LeftDoorPanelMesh) LeftDoorPanelMesh->SetMaterial(0, DarkSteelPanelMat);
+		if (RightDoorPanelMesh) RightDoorPanelMesh->SetMaterial(0, DarkSteelPanelMat);
+	}
+	else if (UMaterialInterface* FallbackSteel = UPSMaterialHelper::LoadMaterial(PSMaterialPaths::DarkLabWall))
+	{
+		if (LeftDoorPanelMesh) LeftDoorPanelMesh->SetMaterial(0, FallbackSteel);
+		if (RightDoorPanelMesh) RightDoorPanelMesh->SetMaterial(0, FallbackSteel);
 	}
 
 	if (!StatusStripMaterial)
