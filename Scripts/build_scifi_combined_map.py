@@ -1453,129 +1453,172 @@ def build_sunset_forest_exterior(world):
                 except Exception:
                     pass
 
-    # 3. Seamless Forest Floor Ground Planes around facility perimeter & right outside Exit Door
-    if plane_mesh and mat_grass:
-        ground_planes = [
-            # Lush sunlit forest clearing directly outside Exit Door (Y=[6060..9200], Z=8.0)
-            ("PS_ForestGround_ExitClearing", unreal.Vector(3970.0, 7600.0,   8.0), unreal.Vector(42.0, 34.0, 1.0), mat_grass),
-            # Forest dirt path leading straight out of Exit Door
-            ("PS_ForestPath_ExitTrail",      unreal.Vector(3970.0, 6820.0,   9.0), unreal.Vector( 5.5, 16.0, 1.0), mat_path_a),
-            # Season 1 West exterior forest valley floor
-            ("PS_ForestGround_S1West",       unreal.Vector( 200.0, -6800.0, -35.0), unreal.Vector(46.0, 96.0, 1.0), mat_grass),
-            # Season 1 East exterior forest valley floor
-            ("PS_ForestGround_S1East",       unreal.Vector(5400.0, -6800.0, -35.0), unreal.Vector(52.0, 96.0, 1.0), mat_grass),
-            # Season 1 South exterior forest floor
-            ("PS_ForestGround_S1South",      unreal.Vector(2400.0, -12400.0, -25.0), unreal.Vector(54.0, 32.0, 1.0), mat_path_b),
-            # Bridge & Season 2 West/East exterior valley floor (no empty void!)
-            ("PS_ForestGround_S2West",       unreal.Vector( 750.0,  1600.0, -80.0), unreal.Vector(36.0, 96.0, 1.0), mat_grass),
-            ("PS_ForestGround_S2East",       unreal.Vector(6400.0,  1600.0, -80.0), unreal.Vector(38.0, 96.0, 1.0), mat_grass),
+    # 3. Seamless Forest Floor Ground Tiles using verified Static-Mesh materials (MI_Forest_Path_001B / 001A — NEVER Landscape-only M_Ground_Grass2!)
+    #    Tiled at compact 14x14..18x18 scale so forest dirt/moss texture stays crisp and never stretches or checkerboards.
+    if plane_mesh and mat_path_a:
+        ground_zones = [
+            # Lush forest clearing directly outside Exit Door (X=[2500..5500], Y=[6060..8800], Z=8.0)
+            ("PS_ForestGround_Exit",   2500.0, 5500.0,  6060.0,  8800.0,   8.0, 1000.0, mat_path_b),
+            # Season 1 NorthHall West & East exterior forest floor (right outside observation windows, seamless to far horizon!)
+            ("PS_ForestGround_S1NW",  -1200.0, 1980.0, -4800.0, -2600.0, -35.0, 1100.0, mat_path_b),
+            ("PS_ForestGround_S1NE",   2800.0, 4500.0, -4600.0, -2800.0, -35.0,  900.0, mat_path_b),
+            # Season 1 SouthHall & West/East exterior forest floor
+            ("PS_ForestGround_S1W",   -1900.0, 1950.0, -9400.0, -4600.0, -35.0, 1600.0, mat_path_b),
+            ("PS_ForestGround_S1E",    2850.0, 6200.0, -9400.0, -4600.0, -35.0, 1600.0, mat_path_b),
+            ("PS_ForestGround_S1S",    1000.0, 4000.0,-13000.0,-10950.0, -25.0, 1200.0, mat_path_a),
+            # Season 2 West & East valley floor
+            ("PS_ForestGround_S2W",     200.0, 2150.0, -2800.0,  6000.0, -80.0, 1800.0, mat_path_b),
+            ("PS_ForestGround_S2E",    4200.0, 7200.0, -2800.0,  6000.0, -80.0, 1800.0, mat_path_b),
         ]
-        for lbl, loc, scale, mat in ground_planes:
-            ga = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, loc, unreal.Rotator(0, 0, 0))
-            if ga:
-                ga.set_actor_label(lbl)
-                ga.set_actor_scale3d(scale)
-                g_smc = ga.get_component_by_class(unreal.StaticMeshComponent)
-                g_smc.set_static_mesh(plane_mesh)
-                g_smc.set_mobility(unreal.ComponentMobility.STATIC)
-                g_smc.set_material(0, mat)
-                force_actor_no_collision_no_nav(ga)
+        tile_idx = 0
+        for prefix, x0, x1, y0, y1, gz, step, mat in ground_zones:
+            nx = max(1, int(round((x1 - x0) / step)))
+            ny = max(1, int(round((y1 - y0) / step)))
+            dx = (x1 - x0) / float(nx)
+            dy = (y1 - y0) / float(ny)
+            for ix in range(nx):
+                for iy in range(ny):
+                    cx = x0 + (ix + 0.5) * dx
+                    cy = y0 + (iy + 0.5) * dy
+                    ga = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(cx, cy, gz), unreal.Rotator(0, 0, 0))
+                    if ga:
+                        ga.set_actor_label(f"{prefix}_{tile_idx:03d}")
+                        ga.set_actor_scale3d(unreal.Vector(dx / 100.0, dy / 100.0, 1.0))
+                        g_smc = ga.get_component_by_class(unreal.StaticMeshComponent)
+                        g_smc.set_static_mesh(plane_mesh)
+                        g_smc.set_mobility(unreal.ComponentMobility.STATIC)
+                        g_smc.set_material(0, mat)
+                        force_actor_no_collision_no_nav(ga)
+                        tile_idx += 1
 
-    # 4. HierarchicalInstancedStaticMesh (HISM) Sunset Forest Container (APSSunsetForestActor)
-    cls_forest = unreal.load_class(None, "/Script/PrimalSilence.PSSunsetForestActor")
-    if not cls_forest:
-        raise RuntimeError("Could not load /Script/PrimalSilence.PSSunsetForestActor — compile C++ first!")
-    hism_actor = actor_sub.spawn_actor_from_class(cls_forest, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
-    hism_actor.set_actor_label("PS_KiteDemo_SunsetForest_HISM")
+        # Distinct forest dirt path strip leading straight out of Exit Door
+        for pi in range(3):
+            pa = actor_sub.spawn_actor_from_class(
+                unreal.StaticMeshActor,
+                unreal.Vector(3970.0, 6360.0 + pi * 600.0, 9.2),
+                unreal.Rotator(0, 0, 0),
+            )
+            if pa:
+                pa.set_actor_label(f"PS_ForestPath_ExitTrail_{pi:02d}")
+                pa.set_actor_scale3d(unreal.Vector(4.6, 6.2, 1.0))
+                p_smc = pa.get_component_by_class(unreal.StaticMeshComponent)
+                p_smc.set_static_mesh(plane_mesh)
+                p_smc.set_mobility(unreal.ComponentMobility.STATIC)
+                p_smc.set_material(0, mat_path_a)
+                force_actor_no_collision_no_nav(pa)
 
-    hism_comps = {}
-    all_mesh_map = {**tree_meshes, **rock_meshes, **foliage_meshes}
-    for key, mesh_obj in all_mesh_map.items():
-        if not mesh_obj:
-            continue
-        comp = hism_actor.add_hism_component(mesh_obj, f"HISM_{key}")
-        if comp:
-            hism_comps[key] = comp
+    # 4. Standard Serialized StaticMeshActors for KiteDemo Sunset Forest (100% guaranteed rendering & serialization!)
+    all_mesh_map = {k: v for k, v in {**tree_meshes, **rock_meshes, **foliage_meshes}.items() if v is not None}
+    spawned_counts = {"trees": 0, "rocks": 0, "foliage": 0}
+    forest_idx = 0
 
     def add_inst(key, x, y, z, yaw=None, pitch=0.0, roll=0.0, s_min=0.85, s_max=1.35):
-        comp = hism_comps.get(key)
-        if not comp:
+        nonlocal forest_idx
+        mesh_obj = all_mesh_map.get(key)
+        if not mesh_obj:
             return
         y_rot = rng.uniform(0.0, 360.0) if yaw is None else yaw
         sc = rng.uniform(s_min, s_max)
-        xf = unreal.Transform(
-            location=unreal.Vector(x, y, z),
-            rotation=unreal.Rotator(pitch=pitch, yaw=y_rot, roll=roll),
-            scale=unreal.Vector(sc, sc, sc * rng.uniform(0.92, 1.12)),
+        a = actor_sub.spawn_actor_from_class(
+            unreal.StaticMeshActor,
+            unreal.Vector(x, y, z),
+            unreal.Rotator(pitch=pitch, yaw=y_rot, roll=roll),
         )
-        comp.add_instance(xf, True)
+        if not a:
+            return
+        a.set_actor_label(f"PS_Forest_{key}_{forest_idx:04d}")
+        a.set_actor_scale3d(unreal.Vector(sc, sc, sc * rng.uniform(0.92, 1.12)))
+        smc = a.get_component_by_class(unreal.StaticMeshComponent)
+        if smc:
+            smc.set_static_mesh(mesh_obj)
+            smc.set_mobility(unreal.ComponentMobility.STATIC)
+        force_actor_no_collision_no_nav(a)
+        forest_idx += 1
+        if key in tree_meshes:
+            spawned_counts["trees"] += 1
+        elif key in rock_meshes:
+            spawned_counts["rocks"] += 1
+        else:
+            spawned_counts["foliage"] += 1
 
-    tree_keys = [k for k in ("PineTall", "PineMed", "HillTree") if k in hism_comps]
-    fern_keys = [k for k in ("Fern1", "Fern2", "Fern3") if k in hism_comps]
+    tree_keys = [k for k in ("PineTall", "PineMed", "HillTree") if k in all_mesh_map]
+    fern_keys = [k for k in ("Fern1", "Fern2", "Fern3") if k in all_mesh_map]
 
-    # 4a. Dense Sunset Forest directly outside the animated Exit Door (Y=[6180..8600], X=[2650..5300])
-    #     Leave a natural sunlit path clearance directly in front of the doorway (|X-3970| < 180, Y < 6520)
-    for _ in range(95):
-        tx = rng.uniform(2650.0, 5300.0)
-        ty = rng.uniform(6220.0, 8650.0)
-        if abs(tx - 3970.0) < 210.0 and ty < 6680.0:
-            continue
-        add_inst(rng.choice(tree_keys), tx, ty, 4.0, s_min=0.95, s_max=1.55)
+    # 4a. Dense Sunset Forest directly outside the animated Exit Door (X=[2900..5050], Y=[6150..8200])
+    #     Hero framing trees right on both sides of the sunlit forest trail + dense backdrop canopy
+    hero_exit_trees = [
+        ("PineTall", 3620.0, 6420.0, 6.0, 1.25),
+        ("HillTree", 4340.0, 6480.0, 6.0, 1.15),
+        ("PineMed",  3740.0, 6820.0, 6.0, 1.30),
+        ("PineTall", 4220.0, 6880.0, 6.0, 1.35),
+        ("HillTree", 3960.0, 7340.0, 6.0, 1.40),
+        ("PineTall", 3450.0, 7180.0, 6.0, 1.45),
+        ("PineTall", 4520.0, 7220.0, 6.0, 1.45),
+        ("PineMed",  3820.0, 7680.0, 6.0, 1.35),
+        ("PineMed",  4150.0, 7740.0, 6.0, 1.35),
+    ]
+    for tk, hx, hy, hz, hs in hero_exit_trees:
+        add_inst(tk, hx, hy, hz, s_min=hs, s_max=hs + 0.08)
 
-    for _ in range(180):
-        fx = rng.uniform(3250.0, 4700.0)
-        fy = rng.uniform(6120.0, 7600.0)
-        if abs(fx - 3970.0) < 110.0 and fy < 6380.0:
+    for _ in range(62):
+        tx = rng.uniform(2900.0, 5050.0)
+        ty = rng.uniform(6260.0, 8250.0)
+        if abs(tx - 3970.0) < 220.0 and ty < 6850.0:
             continue
-        add_inst(rng.choice(fern_keys), fx, fy, 8.0, s_min=0.9, s_max=1.7)
-        if "FieldGrass" in hism_comps:
-            add_inst("FieldGrass", fx + rng.uniform(-90, 90), fy + rng.uniform(-90, 90), 8.0, s_min=1.0, s_max=1.8)
-    for _ in range(45):
-        add_inst("DeadLeaves", rng.uniform(3550.0, 4400.0), rng.uniform(6120.0, 7200.0), 9.5, s_min=1.1, s_max=2.0)
-    for _ in range(18):
-        rx = rng.uniform(3100.0, 4850.0)
-        ry = rng.uniform(6300.0, 8200.0)
-        if abs(rx - 3970.0) < 220.0 and ry < 6700.0:
+        add_inst(rng.choice(tree_keys), tx, ty, 4.0, s_min=0.95, s_max=1.50)
+
+    for _ in range(72):
+        fx = rng.uniform(3350.0, 4620.0)
+        fy = rng.uniform(6460.0, 7550.0)
+        if abs(fx - 3970.0) < 160.0 and fy < 6680.0:
             continue
-        add_inst(rng.choice(["Boulder", "RiverRock", "LargeBoulder"]), rx, ry, 2.0, s_min=0.7, s_max=1.4)
+        add_inst(rng.choice(fern_keys), fx, fy, 8.0, s_min=1.0, s_max=1.7)
+    for _ in range(32):
+        gx = rng.uniform(3450.0, 4520.0)
+        gy = rng.uniform(6480.0, 7350.0)
+        add_inst("FieldGrass", gx, gy, 8.0, s_min=1.1, s_max=1.8)
+    for _ in range(10):
+        rx = rng.uniform(3200.0, 4750.0)
+        ry = rng.uniform(6350.0, 7950.0)
+        if abs(rx - 3970.0) < 230.0 and ry < 6750.0:
+            continue
+        add_inst(rng.choice(["Boulder", "RiverRock", "LargeBoulder"]), rx, ry, 2.0, s_min=0.75, s_max=1.35)
     add_inst("Stump", 3740.0, 6460.0, 8.0, s_min=1.0, s_max=1.2)
     add_inst("Stump", 4210.0, 6540.0, 8.0, s_min=0.9, s_max=1.2)
 
-    # 4b. Dense Forest Perimeter outside ALL Season 1 Observation Windows (NorthHall, SouthHall, West/East Labs, Far South)
+    # 4b. Dense Forest Perimeter directly outside ALL Season 1 Observation Windows (4-25m from glass!)
     s1_forest_zones = [
         # (x_min, x_max, y_min, y_max, z_base, count)
-        ( 650.0, 1850.0, -4450.0, -2950.0, -35.0, 46),  # S1 NorthHall West windows
-        (2920.0, 4250.0, -4450.0, -2950.0, -35.0, 46),  # S1 NorthHall East windows
-        ( 650.0, 1850.0, -8200.0, -7000.0, -35.0, 32),  # S1 SouthHall West windows
-        (2980.0, 4350.0, -9150.0, -7150.0, -35.0, 42),  # S1 SouthEast Atrium & SouthHall East
-        (1300.0, 3550.0, -12400.0, -11120.0, -25.0, 44),# S1 Far South observation windows
-        (-1650.0, -640.0, -7100.0, -5100.0, -35.0, 38), # S1 West Lab exterior windows
-        (3650.0, 4350.0, -7800.0, -6850.0, -35.0, 20),  # S1 East walkway south
-        (6400.0, 8200.0, -5200.0, -3800.0, 220.0, 28),  # S1 Upper East Mezzanine north overlook
-        ( 900.0, 3400.0, -3950.0, -2600.0, 520.0, 34),  # S1 Upper Observatory high canopy backdrop
+        ( 600.0, 1780.0, -4380.0, -2980.0, -35.0, 38),  # S1 NorthHall West windows (X=1955 -> 2-14m outside!)
+        (2980.0, 4250.0, -4380.0, -2980.0, -35.0, 34),  # S1 NorthHall East windows
+        ( 650.0, 1780.0, -8150.0, -7050.0, -35.0, 22),  # S1 SouthHall West windows
+        (3050.0, 4350.0, -9100.0, -7150.0, -35.0, 26),  # S1 SouthEast Atrium & SouthHall East
+        (1300.0, 3550.0,-12350.0,-11180.0, -25.0, 28),  # S1 Far South observation windows
+        (-1650.0, -680.0, -7050.0, -5150.0, -35.0, 24), # S1 West Lab exterior windows
+        ( 950.0, 3350.0, -3900.0, -2650.0, 480.0, 20),  # S1 Upper Observatory canopy backdrop
     ]
     for x0, x1, y0, y1, zb, cnt in s1_forest_zones:
         for _ in range(cnt):
             tx = rng.uniform(x0, x1)
             ty = rng.uniform(y0, y1)
-            add_inst(rng.choice(tree_keys), tx, ty, zb, s_min=1.0, s_max=1.65)
-            if rng.random() < 0.65 and fern_keys:
-                add_inst(rng.choice(fern_keys), tx + rng.uniform(-140, 140), ty + rng.uniform(-140, 140), zb + 5.0, s_min=1.1, s_max=1.9)
+            add_inst(rng.choice(tree_keys), tx, ty, zb, s_min=1.0, s_max=1.60)
+            if rng.random() < 0.30 and fern_keys:
+                add_inst(rng.choice(fern_keys), tx + rng.uniform(-120, 120), ty + rng.uniform(-120, 120), zb + 4.0, s_min=1.2, s_max=2.0)
 
-    # 4c. Outer Valley Cliffs & Boulders framing the horizon (blocks any distant void)
+    # 4c. Outer Valley Cliffs & Boulders framing the horizon (blocks distant void cleanly)
     cliff_ring = [
-        ( 400.0, -3800.0, -120.0,  20.0, 1.8),
-        (4500.0, -3800.0, -120.0, 195.0, 1.8),
-        (2400.0, -12900.0, -120.0,  90.0, 2.2),
-        (-1900.0, -6080.0, -120.0,   0.0, 2.0),
-        (2500.0,  8900.0, -100.0, 260.0, 2.0),
-        (4000.0,  9100.0, -100.0, 270.0, 2.2),
-        (5600.0,  8800.0, -100.0, 285.0, 2.0),
+        ( 420.0, -3680.0, -120.0,  15.0, 1.8),
+        (4500.0, -3680.0, -120.0, 195.0, 1.8),
+        (2400.0,-12800.0, -120.0,  90.0, 2.2),
+        (-1900.0,-6080.0, -120.0,   0.0, 2.0),
+        (2600.0,  8650.0, -100.0, 260.0, 2.0),
+        (4000.0,  8850.0, -100.0, 270.0, 2.2),
+        (5400.0,  8650.0, -100.0, 285.0, 2.0),
         ( 500.0,  1800.0, -180.0,  10.0, 2.2),
-        (6600.0,  2400.0, -180.0, 180.0, 2.2),
+        (6500.0,  2400.0, -180.0, 180.0, 2.2),
     ]
     for cx, cy, cz, cyaw, csc in cliff_ring:
-        add_inst("Cliff" if "Cliff" in hism_comps else "MountainRock", cx, cy, cz, yaw=cyaw, s_min=csc, s_max=csc * 1.15)
+        add_inst("Cliff" if "Cliff" in all_mesh_map else "MountainRock", cx, cy, cz, yaw=cyaw, s_min=csc, s_max=csc * 1.15)
 
     # 4d. Non-walkable mossy rocks & ferns along the outer edges of Locations 14-16 dirt/grass floor
     edge_14_16 = [
@@ -1589,21 +1632,16 @@ def build_sunset_forest_exterior(world):
         if fern_keys:
             add_inst(rng.choice(fern_keys), ex + rng.uniform(-35, 35), ey + rng.uniform(-35, 35), ez, s_min=0.65, s_max=1.05)
 
-    total_hism_instances = 0
-    for c in hism_comps.values():
-        try:
-            c.mark_render_state_dirty()
-        except Exception:
-            pass
-        total_hism_instances += c.get_instance_count()
     unreal.log(
-        f"[SunsetForest] Built KiteDemo sunset forest exterior: {len(hism_comps)} HISM components, "
-        f"{total_hism_instances} total instances (trees/cliffs/rocks/ferns/grass), + Sunset SkyAtmosphere & DirectionalLight, "
-        f"+ Dirt/Grass floor at Locations 14-16"
+        f"[SunsetForest] Built KiteDemo sunset forest exterior (StaticMeshActors): "
+        f"trees={spawned_counts['trees']}, rocks/cliffs={spawned_counts['rocks']}, foliage={spawned_counts['foliage']}, "
+        f"total={forest_idx} + Sunset SkyAtmosphere & DirectionalLight + Tiled MI_Forest_Path ground + Dirt/Grass floor 14-16"
     )
     return {
-        "hism_components": len(hism_comps),
-        "total_forest_instances": total_hism_instances,
+        "forest_trees": spawned_counts["trees"],
+        "forest_rocks_cliffs": spawned_counts["rocks"],
+        "forest_foliage": spawned_counts["foliage"],
+        "total_forest_actors": forest_idx,
         "dirt_grass_floor_14_16": True,
         "sunset_atmosphere": True,
     }

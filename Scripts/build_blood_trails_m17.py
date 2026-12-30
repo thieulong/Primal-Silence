@@ -270,34 +270,43 @@ static inline void eval_dark_blood_pbr(
     float clot_n, float micro_n, float alpha,
     float *out_r, float *out_g, float *out_b, float *out_rough)
 {
-    // Milestone 18C: Deep oxidized dried-blood crimson (never bright pink-red even under +2.0 EV lights)
-    // Linear RGB ~(0.008..0.022, 0.0005..0.0012, 0.0005..0.0010), wet specular Roughness ~0.18..0.28
-    float rim_r = 0.021f + 0.004f * (micro_n - 0.5f);
-    float rim_g = 0.0010f + 0.0002f * (micro_n - 0.5f);
-    float rim_b = 0.0009f + 0.0002f * (micro_n - 0.5f);
+    // Milestone 18C.1: True deep dried-blood / dark venous crimson-brown (strictly G > B, NEVER magenta!)
+    // Flood-filled into alpha==0 pixels + matte dried edges so overhead S2 lights NEVER cause pink wash or white halos
+    float rim_r = 0.0160f + 0.0030f * (micro_n - 0.5f);   // sRGB ~34
+    float rim_g = 0.0018f + 0.0003f * (micro_n - 0.5f);   // sRGB ~5
+    float rim_b = 0.0007f + 0.0001f * (micro_n - 0.5f);   // sRGB ~2
 
-    float core_r = 0.0085f + 0.0030f * (1.0f - clot_n);
-    float core_g = 0.0004f + 0.00015f * (1.0f - clot_n);
-    float core_b = 0.0005f + 0.00015f * (1.0f - clot_n);
+    float core_r = 0.0075f + 0.0022f * (1.0f - clot_n);   // sRGB ~21
+    float core_g = 0.0007f + 0.0002f * (1.0f - clot_n);   // sRGB ~2
+    float core_b = 0.0003f + 0.0001f * (1.0f - clot_n);   // sRGB ~1
 
     float mix_core = clampf(thick_pool * 0.88f + coag_ridge * 0.12f, 0.0f, 1.0f);
     float r_lin = lerpf(rim_r, core_r, mix_core);
     float g_lin = lerpf(rim_g, core_g, mix_core);
     float b_lin = lerpf(rim_b, core_b, mix_core);
 
-    float crust_r = 0.0155f + 0.0035f * micro_n;
-    float crust_g = 0.0009f + 0.00025f * micro_n;
-    float crust_b = 0.0007f + 0.00020f * micro_n;
+    float crust_r = 0.0110f + 0.0025f * micro_n;          // sRGB ~27
+    float crust_g = 0.0012f + 0.0003f * micro_n;
+    float crust_b = 0.0005f + 0.0001f * micro_n;
     float dm = clampf(dry_mix * (1.0f - thick_pool), 0.0f, 1.0f);
     r_lin = lerpf(r_lin, crust_r, dm);
     g_lin = lerpf(g_lin, crust_g, dm);
     b_lin = lerpf(b_lin, crust_b, dm);
 
-    float wet_r = 0.18f + 0.06f * clot_n;
-    float dry_r = 0.42f + 0.10f * micro_n;
-    float rough = lerpf(dry_r, wet_r, smoothstep(0.16f, 0.72f, wet_factor));
+    // Flood-fill transparent/edge pixels with solid deep dark crimson-brown (zero white/pink bleed)
     if (alpha < 0.05f) {
-        rough = 0.58f;
+        r_lin = 0.0090f;
+        g_lin = 0.0009f;
+        b_lin = 0.0004f;
+    }
+
+    // Wet center is subtly glossy (0.30..0.36); dried rims & thin drag smears are matte (0.58..0.74)
+    // so bright white overhead lights never create a white specular halo around handprint streaks!
+    float wet_r = 0.30f + 0.06f * clot_n;
+    float dry_r = 0.58f + 0.14f * micro_n;
+    float rough = lerpf(dry_r, wet_r, smoothstep(0.28f, 0.82f, wet_factor));
+    if (alpha < 0.05f) {
+        rough = 0.68f;
     }
 
     *out_r = r_lin;
@@ -361,8 +370,9 @@ static void paint_blood_variant_a(
             }
             field -= (1.0f - coag_ridge) * 0.13f;
 
-            float pool_alpha = smoothstep(0.36f, 0.44f, field);
-            float dried_rim = smoothstep(0.28f, 0.38f, field) * (1.0f - pool_alpha) * (0.48f + 0.28f * micro_n);
+            // Crisp opaque pool edge so bright white S2 floors never bleed through as pink
+            float pool_alpha = smoothstep(0.36f, 0.41f, field);
+            float dried_rim = smoothstep(0.32f, 0.37f, field) * (1.0f - pool_alpha) * (0.65f + 0.25f * micro_n);
             float raw_alpha = fmaxf(pool_alpha, dried_rim);
             float alpha = clampf(raw_alpha * border_mask(u, v), 0.0f, 1.0f);
 
@@ -447,8 +457,9 @@ static void paint_blood_variant_b(
             }
             field -= (1.0f - coag_ridge) * 0.13f;
 
-            float pool_alpha = smoothstep(0.36f, 0.44f, field);
-            float dried_rim = smoothstep(0.28f, 0.38f, field) * (1.0f - pool_alpha) * (0.48f + 0.28f * micro_n);
+            // Crisp opaque pool edge so bright white S2 floors never bleed through as pink
+            float pool_alpha = smoothstep(0.36f, 0.41f, field);
+            float dried_rim = smoothstep(0.32f, 0.37f, field) * (1.0f - pool_alpha) * (0.65f + 0.25f * micro_n);
             float raw_alpha = fmaxf(pool_alpha, dried_rim);
             float alpha = clampf(raw_alpha * border_mask(u, v), 0.0f, 1.0f);
 
@@ -625,7 +636,7 @@ static void paint_blood_trail(
         }
     }
 
-    bake_normal_from_height(height, norm_rgb, 18.5f);
+    bake_normal_from_height(height, norm_rgb, 5.5f);
     write_raw(dir, "T_PS_BloodTrail_BaseColor.rgb", base_rgb, (size_t)SZ * SZ * 3);
     write_raw(dir, "T_PS_BloodTrail_Alpha.g8",      alpha_g,  (size_t)SZ * SZ);
     write_raw(dir, "T_PS_BloodTrail_Roughness.g8",  rough_g,  (size_t)SZ * SZ);
@@ -950,7 +961,7 @@ def build_deferred_decal_material(mat_name: str, base_tex, alpha_tex, rough_tex,
     n_metal.set_editor_property("r", 0.0)
 
     n_spec = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 40)
-    n_spec.set_editor_property("r", specular_val)
+    n_spec.set_editor_property("r", min(float(specular_val), 0.08))
 
     assert MEL.connect_material_property(n_base,  "RGB", MP.MP_BASE_COLOR)
     assert MEL.connect_material_property(n_alpha, "R",   MP.MP_OPACITY)

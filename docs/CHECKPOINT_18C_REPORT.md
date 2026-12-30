@@ -50,3 +50,16 @@
   2. `docs/screenshots/60_M18C_ExitDoor_Open_ForestView.png` — Dark heavy-steel Exit Door slid open with OMNY Card Reader glowing green, revealing the sunset forest dirt trail directly outside.
   3. `docs/screenshots/61_M18C_Bridge09_RedFog_Enclosed_And_Floor14_16.png` — Enclosed red volumetric foggy Bridge 09 (zero white quads, zero floating S2 rooms) paired with the ice-free Locations 14–16 corridor.
   4. `docs/screenshots/62_M18C_DarkBlood_HandprintDragTrail.png` — Darkened deep dried-crimson blood pool and razor-sharp claw marks on the Season 2 exit landing with zero checkerboard slabs.
+
+---
+
+## 5. Milestone 18C.1 Visual Fix Pass (Verified)
+
+1. **KiteDemo Sunset Forest Rendering & Static-Mesh Ground (`59`, `60`):**
+   - Replaced dynamic Python-spawned `APSSunsetForestActor` HISM instances (which lacked a serialized `ClusterTree` on reload) with **455 serialized `PS_Forest_*` `StaticMeshActor`s** (`Mobility=Static`, `NoCollision`, `CanEverAffectNavigation=False`) concentrated outside the open Exit Door (`Y >= 6460` for ferns so zero foliage pokes indoors) and all Season 1 observation windows (`4–25 m` from glass).
+   - Replaced Landscape-only `M_Ground_Grass2` on all exterior `PS_ForestGround_*` tiles with tiled static-mesh `MI_Forest_Path_001B` / `MI_Forest_Path_001A` (extended `PS_ForestGround_S1NW` to `X=-1200` for a seamless horizon) — **zero brown checkerboard**.
+2. **Dark Dried-Blood Crimson Decals (`62`):**
+   - Fixed `eval_dark_blood_pbr()` in `Scripts/build_blood_trails_m17.py` to strict dark dried-crimson/brown (`G > B`, linear `R=0.0075–0.016, G=0.0007–0.0018, B=0.0003–0.0007`), flood-filled `alpha < 0.05` pixels with solid dark crimson, sharpened pool alpha edges, capped decal `Specular` to `0.08`, raised dried-edge/drag-smear roughness to `0.58–0.74`, and reduced drag-trail normal strength to `5.5` — eliminating the magenta/pink wash and bright white glossy halo under Season 2's overhead lights.
+3. **Final 18C.1 Audit:**
+   - **NavMesh Matrix:** `40/40 VALID (100.0%)`
+   - **Integrity:** `ice_remaining=0`, `worldgrid_slabs=0`, `455` serialized `PS_Forest_*` `StaticMeshActor`s.

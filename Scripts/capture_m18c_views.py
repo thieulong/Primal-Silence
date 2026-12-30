@@ -223,7 +223,10 @@ def main():
         "/Game/Materials/Decals/M_PS_ClawMarks_B",
         "/Game/Materials/M_PS_DarkLabWall",
         "/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/MI_Forest_Path_001A",
-        "/Game/KiteDemo/Environments/GroundTiles/Grass/M_Ground_Grass2",
+        "/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/MI_Forest_Path_001B",
+        "/Game/KiteDemo/Environments/Trees/HillTree_02/HillTree_01_Leaves_Mat",
+        "/Game/KiteDemo/Environments/Trees/ScotsPine_01/ScotsPine_01_Leaves_Mat",
+        "/Game/KiteDemo/Environments/Trees/ScotsPine_01/ScotsPine_01_Branches_Mat",
     ):
         asset = unreal.EditorAssetLibrary.load_asset(mp)
         if isinstance(asset, unreal.MaterialInterface):
@@ -251,16 +254,23 @@ def main():
                 if m0 is None or "worldgrid" in m0.get_name().lower():
                     worldgrid_slabs += 1
     unreal.log(f"[M18C_QA] AUDIT: ice_remaining={ice_remaining} (target=0), worldgrid_slabs={worldgrid_slabs} (target=0)")
+    forest_actors = 0
     for a in actor_sub.get_all_level_actors():
-        if a.get_actor_label() == "PS_KiteDemo_SunsetForest_HISM":
-            hisms = a.get_components_by_class(unreal.HierarchicalInstancedStaticMeshComponent)
-            tot_i = sum(c.get_instance_count() for c in hisms)
-            unreal.log(f"[M18C_QA] HISM AUDIT: {len(hisms)} components, {tot_i} serialized instances loaded from ResearchFacility.umap")
+        if unreal.SystemLibrary.is_valid(a) and a.get_actor_label().startswith("PS_Forest_"):
+            forest_actors += 1
+            smc = a.get_component_by_class(unreal.StaticMeshComponent)
+            if smc:
+                smc.set_forced_lod_model(1)
+    unreal.log(f"[M18C_QA] FOREST AUDIT: {forest_actors} serialized PS_Forest_* StaticMeshActors loaded from ResearchFacility.umap")
+    # Wait briefly for async StaticMesh / foliage shader prep in headless SceneCapture2D
+    for _ in range(12):
+        cap.capture_component2d.capture_scene()
+    time.sleep(3.5)
 
     # 1. Shot 59: Looking out Season 1 NorthHall West Observation Window at Dense KiteDemo Sunset Forest (Preset 2 Deep Horror)
     capture(
         world, cap, rt, OUTPUT_DIR, "59_M18C_Window_SunsetForest.png",
-        unreal.Vector(2140.0, -3680.0, 170.0),
+        unreal.Vector(2140.0, -3420.0, 170.0),
         unreal.Rotator(pitch=-4.0, yaw=172.0, roll=0.0),
         fov=78.0, exposure_bias=1.35,
     )
