@@ -1555,7 +1555,9 @@ bool APSPlayerCharacter::IsInWideHallZone() const
 {
 	if (const UWorld* World = GetWorld())
 	{
-		if (World->GetMapName().Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase))
+		const FString MapName = World->GetMapName();
+		if (MapName.Contains(TEXT("ResearchFacility"), ESearchCase::IgnoreCase) ||
+			MapName.Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase))
 		{
 			return true;
 		}
@@ -1588,7 +1590,10 @@ void APSPlayerCharacter::PlaySurfaceAwareFootstep(
 	const float ScaledVolume = Volume * PlayerMovementVolumeScale;
 
 	const UWorld* World = GetWorld();
-	const bool bIsSciFiFacilityMap = World && World->GetMapName().Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase);
+	const FString MapName = World ? World->GetMapName() : FString();
+	const bool bIsSciFiFacilityMap =
+		MapName.Contains(TEXT("ResearchFacility"), ESearchCase::IgnoreCase) ||
+		MapName.Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase);
 
 	// Hallways, tunnels, crawlspaces, and stairs play running_crawling-metal.mp3 for BOTH walk & run (paced by stride speed)
 	if (bIsSciFiFacilityMap || IsInMetalCrawlspaceZone() || IsInWideHallZone())

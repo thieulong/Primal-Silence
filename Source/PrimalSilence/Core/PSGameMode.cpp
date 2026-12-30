@@ -312,6 +312,51 @@ APSAccessCardPickup* APSGameMode::SpawnDistantAccessCard(const FVector& DoorLoca
 
 	const float MinDist = FMath::Max(MinAccessCardDistanceFromDoor, 5500.0f);
 
+	// Milestone 18B: Primary randomized spawn table strictly inside the Season 1 Upper Observatory (Z ~ 1065 cm)
+	// Verified floor meshes from Map1.umap so players visit the Upper Observatory every run!
+	const FString CurrentMapName = World->GetMapName();
+	const bool bIsResearchFacility =
+		CurrentMapName.Contains(TEXT("ResearchFacility"), ESearchCase::IgnoreCase) ||
+		CurrentMapName.Contains(TEXT("SciFiFacility"), ESearchCase::IgnoreCase);
+
+	if (bIsResearchFacility)
+	{
+		TArray<FVector> UpperObservatorySpots = {
+			FVector(2145.0f, -4980.0f, 1068.0f), // Central Observatory Ring Center
+			FVector(2145.0f, -5475.0f, 1064.0f), // Observatory South Deck
+			FVector(2983.0f, -4633.0f, 1068.0f), // Observatory East Window Overlook
+			FVector(1307.0f, -4633.0f, 1068.0f), // Observatory West Window Overlook
+			FVector(2783.0f, -4616.0f, 1068.0f), // Observatory North-East Console Deck
+			FVector(1507.0f, -4616.0f, 1068.0f), // Observatory North-West Console Deck
+			FVector(2647.0f, -5434.0f, 1068.0f), // Observatory South-East Platform
+			FVector(1643.0f, -5434.0f, 1068.0f), // Observatory South-West Platform
+		};
+		ShuffleArray(UpperObservatorySpots);
+
+		for (const FVector& ObsPt : UpperObservatorySpots)
+		{
+			FHitResult FloorHit;
+			FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(PSAccessCardObsFloorTrace), true);
+			const FVector TraceStart(ObsPt.X, ObsPt.Y, ObsPt.Z + 120.0f);
+			const FVector TraceEnd(ObsPt.X, ObsPt.Y, ObsPt.Z - 160.0f);
+			if (World->LineTraceSingleByChannel(FloorHit, TraceStart, TraceEnd, ECC_WorldStatic, QueryParams))
+			{
+				const FVector SpawnLoc = FloorHit.ImpactPoint + FVector(0.0f, 0.0f, 1.8f);
+				FActorSpawnParameters SpawnParams;
+				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				const FRotator RandomYaw(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f);
+				if (APSAccessCardPickup* Pickup = World->SpawnActor<APSAccessCardPickup>(
+					APSAccessCardPickup::StaticClass(), SpawnLoc, RandomYaw, SpawnParams))
+				{
+					UE_LOG(LogTemp, Log,
+						TEXT("PSGameMode: Access Card spawned in Upper Observatory at (%s), Dist2D=%.1f cm from EscapeDoor."),
+						*SpawnLoc.ToCompactString(), FVector::Dist2D(SpawnLoc, DoorLocation));
+					return Pickup;
+				}
+			}
+		}
+	}
+
 	TArray<FAccessCardCandidate> StrictSeason1Candidates;
 	TArray<FAccessCardCandidate> SouthYSeason1Candidates;
 	TArray<FAccessCardCandidate> DistantFallbackCandidates;

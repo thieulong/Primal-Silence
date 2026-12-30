@@ -174,10 +174,13 @@ bool APSRaptorAIController::IsWaypointInZone1OrAirlock(const APSPatrolWaypoint* 
 		return true;
 	}
 
-	// Only apply the hardcoded Sector B Zone1MaxX ban on Sector B maps — never ban X < 1800 in L_SciFiFacility_Playable!
+	// Only apply the hardcoded Sector B / TestBed Zone1MaxX ban on TestBed/SectorB maps — never ban X < 1800 in ResearchFacility!
 	const UWorld* World = GetWorld();
-	const bool bIsSectorBMap = World && World->GetMapName().Contains(TEXT("SectorB"), ESearchCase::IgnoreCase);
-	return bIsSectorBMap && (Waypoint->GetActorLocation().X < Zone1MaxX);
+	const FString MapName = World ? World->GetMapName() : FString();
+	const bool bIsTestBedMap =
+		MapName.Contains(TEXT("TestBed"), ESearchCase::IgnoreCase) ||
+		MapName.Contains(TEXT("SectorB"), ESearchCase::IgnoreCase);
+	return bIsTestBedMap && (Waypoint->GetActorLocation().X < Zone1MaxX);
 }
 
 bool APSRaptorAIController::IsWaypointRestrictedByAntiCamp(const APSPatrolWaypoint* Waypoint) const

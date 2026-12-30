@@ -56,7 +56,25 @@ protected:
 	TObjectPtr<UStaticMeshComponent> StatusLightStripMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> CardReaderRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> KeycardReaderMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> OMNYUpperHousingMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> OMNYBezelMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> OMNYScreenMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> OMNYIndicatorBarMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPointLightComponent> ReaderIndicatorLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> StatusLight;
@@ -76,7 +94,11 @@ private:
 
 	float CurrentSlideOffset = 0.0f;
 	float LockedFlashTimer = 0.0f;
+	float EscapeTriggerDelayTimer = 0.0f;
 	bool bIsSlidingOpen = false;
+	bool bPendingEscapeNotify = false;
+	bool bLastPlayerHeldAccessCard = false;
+	TWeakObjectPtr<AActor> PendingEscaper;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> StatusStripMaterial;

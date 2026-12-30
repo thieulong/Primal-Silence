@@ -28,8 +28,8 @@ import os
 import unreal
 
 SEASON1_MAP = "/Game/StarterBundle/CollectionMaps/Map1"
-SEASON2_MAP = "/Game/ModSci_Engineer/Maps/Example_Dynamic"
-TARGET_MAP = "/Game/Maps/L_SciFiFacility_Playable"
+SEASON2_MAP = "/Game/ModSci_Engineer/Maps/Example_Dynamic_Blue"
+TARGET_MAP = "/Game/Maps/ResearchFacility"
 
 # Season 2 transform: rotate Yaw = -90 deg around world Z, then translate by (+2410, -1180, -10).
 # Original S2 east endcap at (480, -20, floor_z=20) -> (2390, -1660, floor_z=10),
@@ -171,7 +171,7 @@ def extract_season2_descriptors():
     s2_source_actors = list(actor_sub.get_all_level_actors())
     unreal.log(f"[BuildSciFi] Found {len(s2_source_actors)} Season 2 source actors")
 
-    # Skip atmosphere, nav, closed doors, AND all source lights (we rebuild strictly fixture-anchored lights!)
+    # Skip atmosphere, nav, and closed doorway blockers, but PRESERVE Season 2's native dark PointLight/SpotLight/RectLight!
     skip_classes = {
         "WorldSettings",
         "Brush",
@@ -181,9 +181,6 @@ def extract_season2_descriptors():
         "AtmosphericFog",
         "SkyLight",
         "DirectionalLight",
-        "PointLight",
-        "SpotLight",
-        "RectLight",
         "InstancedFoliageActor",
         "PlayerStart",
         "DefaultPhysicsVolume",
@@ -257,12 +254,30 @@ def extract_season2_descriptors():
                 except Exception:
                     pass
 
+        # Preserve Season 2 native dark lighting properties (Example_Dynamic_Blue blue strips + red accents)
+        light_props = None
+        if cls_name in ("PointLight", "SpotLight", "RectLight"):
+            lc = a.get_component_by_class(unreal.LightComponent)
+            if lc:
+                light_props = {}
+                for prop in (
+                    "intensity", "intensity_units", "light_color", "attenuation_radius",
+                    "inner_cone_angle", "outer_cone_angle", "source_radius",
+                    "source_width", "source_height", "cast_shadows", "use_inverse_squared_falloff",
+                ):
+                    try:
+                        light_props[prop] = lc.get_editor_property(prop)
+                    except Exception:
+                        pass
+
         loc = a.get_actor_location()
         rot = a.get_actor_rotation()
         scale = a.get_actor_scale3d()
+        is_native_light = (light_props is not None)
+        out_label = f"S2_NativeLight_{label}" if is_native_light else (f"S2_{label}" if not label.startswith("S2_") else label)
         descriptors.append({
             "cls": cls,
-            "label": f"S2_{label}" if not label.startswith("S2_") else label,
+            "label": out_label,
             "loc": s2_to_world_loc(loc.x, loc.y, loc.z),
             "rot": s2_to_world_rot(rot),
             "scale": scale,
@@ -272,6 +287,7 @@ def extract_season2_descriptors():
             "collision_profile": collision_profile,
             "decal_props": decal_props,
             "emitter_template": emitter_template,
+            "light_props": light_props,
         })
 
     unreal.log(f"[BuildSciFi] Extracted {len(descriptors)} Season 2 descriptors (skipped {skipped})")
@@ -289,13 +305,15 @@ def merge_season1_and_season2():
         raise RuntimeError(f"Failed to load {SEASON1_MAP}")
 
     world = get_world()
-    if unreal.EditorAssetLibrary.does_asset_exist(TARGET_MAP):
-        unreal.log(f"[BuildSciFi] Removing previous {TARGET_MAP} before fresh save")
-        unreal.EditorAssetLibrary.delete_asset(TARGET_MAP)
-    umap_fs = os.path.join(unreal.Paths.project_content_dir(), "Maps", "L_SciFiFacility_Playable.umap")
-    if os.path.exists(umap_fs):
-        unreal.log(f"[BuildSciFi] Removing leftover file on disk: {umap_fs}")
-        os.remove(umap_fs)
+    for old_map in (TARGET_MAP, "/Game/Maps/L_SciFiFacility_Playable"):
+        if unreal.EditorAssetLibrary.does_asset_exist(old_map):
+            unreal.log(f"[BuildSciFi] Removing previous {old_map} before fresh save")
+            unreal.EditorAssetLibrary.delete_asset(old_map)
+    for old_fname in ("ResearchFacility.umap", "L_SciFiFacility_Playable.umap"):
+        umap_fs = os.path.join(unreal.Paths.project_content_dir(), "Maps", old_fname)
+        if os.path.exists(umap_fs):
+            unreal.log(f"[BuildSciFi] Removing leftover file on disk: {umap_fs}")
+            os.remove(umap_fs)
     unreal.SystemLibrary.collect_garbage()
     unreal.log(f"[BuildSciFi] Saving fresh copy to {TARGET_MAP}")
     ok = unreal.EditorLoadingAndSavingUtils.save_map(world, TARGET_MAP)
@@ -351,6 +369,16 @@ def merge_season1_and_season2():
                     dst_pc.set_template(d["emitter_template"])
                 except Exception:
                     pass
+
+        if d.get("light_props") is not None:
+            dst_lc = dst.get_component_by_class(unreal.LightComponent)
+            if dst_lc:
+                for prop, val in d["light_props"].items():
+                    try:
+                        dst_lc.set_editor_property(prop, val)
+                    except Exception:
+                        pass
+            force_actor_no_collision_no_nav(dst)
 
         spawned += 1
 
@@ -423,6 +451,10 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
             actor_sub.destroy_actor(a)
             removed_stale_hull += 1
             continue
+        # Preserve Season 2 native dark lighting (S2_NativeLight_*) untouched!
+        if label.startswith("S2_NativeLight_"):
+            force_actor_no_collision_no_nav(a)
+            continue
         if cls_name in remove_classes or label.startswith("Bridge_Fixture_Light_"):
             actor_sub.destroy_actor(a)
             removed_lights_env += 1
@@ -435,6 +467,14 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
         if not sm:
             continue
         sm_name = sm.get_name()
+
+        # Milestone 18B: Flatten/remove raised floor buffer lips in the middle of S1 NorthHall (08)
+        if sm_name == "SM_Win_FloorBuffer_A":
+            loc_nh = a.get_actor_location()
+            if 2050.0 <= loc_nh.x <= 2750.0 and -4400.0 <= loc_nh.y <= -2900.0:
+                unreal.log(f"[BuildSciFi] Flattening S1 NorthHall (08) floor obstruction: {label} at {loc_nh}")
+                actor_sub.destroy_actor(a)
+                continue
 
         if sm_name in remove_door_meshes:
             unreal.log(f"[BuildSciFi] Removing blocking static door: {label} ({sm_name}) at {a.get_actor_location()}")
@@ -666,14 +706,24 @@ def seal_windows_gaps_and_underfloor(world):
         spawn_visible_glass_seal(cube_mesh, glass_mat, lbl, loc, rot, scale, affect_nav=True)
         visible_glass_seals.append(lbl)
 
-    # 2. Tight Structural Bridge Seam Collars (behind opaque bridge metal walls at S1 & S2 joins)
+    # 2. Tight Structural Tunnel/Bridge Seam Collars sealing ALL gaps at Locations 09, 12, 14, 15 (BlockAll)
     collar_slabs = [
-        ("PS_Seal_BridgeWestWall",  unreal.Vector(2195.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 15.0, 4.8)),
-        ("PS_Seal_BridgeEastWall",  unreal.Vector(2585.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.3, 15.0, 4.8)),
-        ("PS_Seal_BridgeSouthWest", unreal.Vector(2070.0, -2870.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8, 0.4, 4.8)),
-        ("PS_Seal_BridgeSouthEast", unreal.Vector(2710.0, -2870.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8, 0.4, 4.8)),
-        ("PS_Seal_BridgeNorthWest", unreal.Vector(2070.0, -1550.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8, 0.4, 4.8)),
-        ("PS_Seal_BridgeNorthEast", unreal.Vector(2710.0, -1550.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(2.8, 0.4, 4.8)),
+        # Location 09: Connecting Bridge full west/east wall collars + S1/S2 doorway joint collars (Y=[-3020..-1500])
+        ("PS_Seal_Tunnel09_WestWall",     unreal.Vector(2192.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.36, 15.8, 5.0)),
+        ("PS_Seal_Tunnel09_EastWall",     unreal.Vector(2588.0, -2260.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.36, 15.8, 5.0)),
+        ("PS_Seal_Tunnel09_SouthWest",    unreal.Vector(2065.0, -2870.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
+        ("PS_Seal_Tunnel09_SouthEast",    unreal.Vector(2715.0, -2870.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
+        ("PS_Seal_Tunnel09_NorthWest",    unreal.Vector(2065.0, -1550.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
+        ("PS_Seal_Tunnel09_NorthEast",    unreal.Vector(2715.0, -1550.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(3.1, 0.5, 5.0)),
+        # Location 12: S2 Corner Junction outer West & North turn seams (X=2390, Y=140)
+        ("PS_Seal_Tunnel12_OuterWest",    unreal.Vector(2175.0,   140.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 5.6, 5.0)),
+        ("PS_Seal_Tunnel12_OuterNorth",   unreal.Vector(2440.0,   355.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(5.8, 0.4, 5.0)),
+        # Location 14: S2 Engineering Junction outer East & South turn seams (X=3970, Y=140)
+        ("PS_Seal_Tunnel14_OuterEast",    unreal.Vector(4185.0,   140.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 5.6, 5.0)),
+        ("PS_Seal_Tunnel14_OuterSouth",   unreal.Vector(3920.0,   -75.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(5.8, 0.4, 5.0)),
+        # Location 15: S2 Engineering Approach West & East corridor seam seals (X=3970, Y=[300..3480])
+        ("PS_Seal_Tunnel15_WestSeam",     unreal.Vector(3755.0,  1890.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 32.0, 5.0)),
+        ("PS_Seal_Tunnel15_EastSeam",     unreal.Vector(4185.0,  1890.0, 230.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 32.0, 5.0)),
     ]
 
     for lbl, loc, rot, scale in collar_slabs:
@@ -719,6 +769,8 @@ def add_walkable_navmesh_floor_bridges():
     slabs = [
         # S1 South Corridor flush bridge (covers grate/trim seams between Y=-10800 and Y=-8600)
         ("S1_NavFloor_SouthHall",    unreal.Vector(2390.0, -9700.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(3.8, 22.0, 0.1)),
+        # S1 NorthHall (08) flattened flush floor slab (covers removed SM_Win_FloorBuffer_A lips so players sprint smoothly)
+        ("S1_NavFloor_NorthHall",    unreal.Vector(2390.0, -3650.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(4.4, 15.4, 0.1)),
         # S1 West Lab doorway & interior flush bridge (X in [-450, 1600], Y=-6080, top Z=10.0)
         ("S1_NavFloor_WestLab",      unreal.Vector(575.0,  -6080.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(20.5, 4.4, 0.1)),
         # S1 East Lab doorway & interior flush bridge (X in [3300, 4850], Y=-6480, top Z=10.0)
@@ -826,10 +878,12 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         if sn not in ceiling_fixture_meshes:
             continue
         orig, ext = a.get_actor_bounds(False)
-        # Strictly ceiling-only fixtures (exclude floor/low props < Z=260 and skybox/roof > Z=850)
+        # Strictly ceiling-only fixtures inside Season 1 ONLY (exclude Season 2 which preserves native dark lighting!)
         if orig.z < 260.0 or orig.z > 850.0:
             continue
         lbl = a.get_actor_label()
+        if lbl.startswith("S2_") or orig.y >= -1560.0:
+            continue
         prio = 1 if sn in ("SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square", "SM_AlarmLight") else 2
         fixtures.append({
             "label": lbl,
@@ -860,7 +914,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     mode_flicker = getattr(mode_enum, "FLICKERING_CEILING", None) if mode_enum else None
     mode_beacon = getattr(mode_enum, "ROTATING_BEACON", None) if mode_enum else None
 
-    # Pre-select 8-10 (target 9) actual scanned corridor & room ceiling light fixtures across S1 & S2 to convert into FlickeringCeiling
+    # Pre-select 15 actual scanned corridor & room ceiling light fixtures across S1 & S2 to convert into FlickeringCeiling
     flicker_mesh_types = {"SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square", "SM_Light_A", "SM_Light_B"}
     flicker_candidates = []
     for idx, f in enumerate(selected):
@@ -875,8 +929,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     flicker_indices = set()
     chosen_flickers = []
     if cls_dyn_light and flicker_candidates:
-        # Spread 9 flickering ceiling lights (within 8-10 target) evenly across key S1 & S2 hallways and rooms
-        target_flickers = min(9, len(flicker_candidates))
+        # Spread 15 flickering ceiling lights evenly across S1 & S2 hallways and rooms
+        target_flickers = min(15, len(flicker_candidates))
         if len(flicker_candidates) <= target_flickers:
             for item in flicker_candidates:
                 chosen_flickers.append(item)
@@ -887,17 +941,18 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                 if len(chosen_flickers) >= target_flickers:
                     break
                 cand = flicker_candidates[i]
-                if all((cand[2] - prev[2]).length() >= 720.0 for prev in chosen_flickers):
+                if all((cand[2] - prev[2]).length() >= 560.0 for prev in chosen_flickers):
                     chosen_flickers.append(cand)
                     flicker_indices.add(cand[0])
-            for cand in flicker_candidates:
-                if len(chosen_flickers) >= target_flickers:
-                    break
-                if cand[0] in flicker_indices:
-                    continue
-                if all((cand[2] - prev[2]).length() >= 480.0 for prev in chosen_flickers):
-                    chosen_flickers.append(cand)
-                    flicker_indices.add(cand[0])
+            for min_sep in (420.0, 320.0, 0.0):
+                for cand in flicker_candidates:
+                    if len(chosen_flickers) >= target_flickers:
+                        break
+                    if cand[0] in flicker_indices:
+                        continue
+                    if all((cand[2] - prev[2]).length() >= min_sep for prev in chosen_flickers):
+                        chosen_flickers.append(cand)
+                        flicker_indices.add(cand[0])
 
     # Pre-select 3 real ceiling fixtures in key horror corridors for steady red emergency lights
     red_emergency_indices = set()
@@ -945,7 +1000,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     beacons_spawned = 0
     dynamic_light_coords = []
 
-    # 1. Bridge ceiling-tucked lights (upward-traced flush beneath Bridge_Ceiling_* via hit.z - 6.0)
+    # 1. Connecting Tunnel / Bridge (09) ceiling-tucked RED lights + localized red foggy atmosphere
     for idx, y0 in enumerate([-2980.0, -2620.0, -2260.0, -1900.0]):
         probe_loc = unreal.Vector(2390.0, y0 + 180.0, 350.0)
         ceil_hit, ceil_lbl = trace_overhead_ceiling(world, probe_loc, 220.0)
@@ -963,21 +1018,60 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         lt = actor_sub.spawn_actor_from_class(
             unreal.SpotLight, anchor_loc, unreal.Rotator(0.0, -90.0, 0.0)
         )
-        lt.set_actor_label(f"PS_CeilLight_Bridge_{idx:02d}")
+        lt.set_actor_label(f"PS_TunnelRedLight_Bridge_{idx:02d}")
         comp = lt.get_component_by_class(unreal.SpotLightComponent)
         comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        comp.set_editor_property("intensity", 5.8)
-        comp.set_editor_property("light_color", unreal.Color(r=234, g=232, b=222, a=255))
-        comp.set_editor_property("attenuation_radius", 920.0)
-        comp.set_editor_property("inner_cone_angle", 52.0)
-        comp.set_editor_property("outer_cone_angle", 86.0)
-        comp.set_editor_property("source_radius", 22.0)
+        comp.set_editor_property("intensity", 7.8)
+        comp.set_editor_property("light_color", unreal.Color(r=255, g=34, b=24, a=255))
+        comp.set_editor_property("attenuation_radius", 1050.0)
+        comp.set_editor_property("inner_cone_angle", 54.0)
+        comp.set_editor_property("outer_cone_angle", 88.0)
+        comp.set_editor_property("source_radius", 28.0)
         comp.set_editor_property("cast_shadows", True)
+        try:
+            comp.set_editor_property("volumetric_scattering_intensity", 3.5)
+        except Exception:
+            pass
         force_actor_no_collision_no_nav(lt)
         bridge_lights += 1
         spawned_lights += 1
 
-    # 2. Season 1 & Season 2 ceiling-tucked lights (strictly flush beneath scanned real light fixtures)
+    # Localized red foggy mist billboards along Tunnel sections 09-15 (NoCollision + NoNav)
+    smoke_mat = unreal.EditorAssetLibrary.load_asset("/Game/Assets/Tools/Flare/M_PS_FlareSmoke")
+    plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
+    if smoke_mat and plane_mesh:
+        tunnel_fog_pts = [
+            (2390.0, -2780.0, 145.0, 0.0),
+            (2390.0, -2380.0, 150.0, 0.0),
+            (2390.0, -1980.0, 145.0, 0.0),
+            (2390.0, -1620.0, 140.0, 0.0),
+            (2390.0,  -950.0, 145.0, 0.0),
+            (2390.0,  -220.0, 145.0, 0.0),
+            (2820.0,   140.0, 145.0, 90.0),
+            (3560.0,   140.0, 145.0, 90.0),
+            (3970.0,   880.0, 145.0, 0.0),
+            (3970.0,  1880.0, 145.0, 0.0),
+            (3970.0,  2880.0, 145.0, 0.0),
+        ]
+        for fi, (fx, fy, fz, fyaw) in enumerate(tunnel_fog_pts):
+            fa = actor_sub.spawn_actor_from_class(
+                unreal.StaticMeshActor,
+                unreal.Vector(fx, fy, fz),
+                unreal.Rotator(pitch=90.0, yaw=fyaw, roll=0.0),
+            )
+            if fa:
+                fa.set_actor_label(f"PS_TunnelRedFog_{fi:02d}")
+                fa.set_actor_scale3d(unreal.Vector(3.4, 2.8, 1.0))
+                f_smc = fa.get_component_by_class(unreal.StaticMeshComponent)
+                f_smc.set_static_mesh(plane_mesh)
+                f_smc.set_cast_shadow(False)
+                mid = f_smc.create_dynamic_material_instance(0, smoke_mat)
+                if mid:
+                    mid.set_scalar_parameter_value("SmokeOpacity", 0.22)
+                    mid.set_vector_parameter_value("SmokeColor", unreal.LinearColor(0.85, 0.06, 0.03, 1.0))
+                force_actor_no_collision_no_nav(fa)
+
+    # 2. Season 1 ceiling-tucked LIGHT-BLUE ambient lights (strictly flush beneath scanned real S1 light fixtures)
     for idx, f in enumerate(selected):
         if idx in flicker_indices or idx in alarm_indices:
             continue  # converted to APSDynamicLightActor below
@@ -1026,7 +1120,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             comp.set_editor_property("light_color", unreal.Color(r=255, g=42, b=34, a=255))
             red_emergency_lights += 1
         else:
-            comp.set_editor_property("light_color", unreal.Color(r=218, g=232, b=248, a=255))
+            # Milestone 18B: Season 1 interior shifted to cool light-blue horror ambience
+            comp.set_editor_property("light_color", unreal.Color(r=142, g=202, b=255, a=255))
         comp.set_editor_property("attenuation_radius", att_rad)
         comp.set_editor_property("inner_cone_angle", 48.0)
         comp.set_editor_property("outer_cone_angle", 84.0 if is_red_emergency else 82.0)
@@ -1038,14 +1133,15 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
 
     # 3. Dynamic Ceiling Lights & Rotating Emergency Beacons (APSDynamicLightActor — ZERO hardcoded coords!)
     if cls_dyn_light:
-        # 3a. Convert 8-10 actual scanned hallway & room ceiling fixtures into clearly noticeable FlickeringCeiling actors
+        # 3a. Convert 15 actual scanned Season 1 hallway & room ceiling fixtures into BRIGHTER FlickeringCeiling actors
+        #     so under Preset 2 (Deep Horror) each flicker dramatically illuminates its surrounding corridor/room!
         for f_i, (_, f, anchor_loc) in enumerate(chosen_flickers, start=1):
             verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
             if verify_hit is None:
                 skipped_no_overhead += 1
                 continue
-            inten = 6.2 if anchor_loc.z >= 430.0 else 5.6
-            rad = 920.0 if anchor_loc.z >= 430.0 else 860.0
+            inten = 16.5 if anchor_loc.z >= 430.0 else 14.5
+            rad = 1320.0 if anchor_loc.z >= 430.0 else 1180.0
             act = actor_sub.spawn_actor_from_class(cls_dyn_light, anchor_loc, unreal.Rotator(0.0, 0.0, 0.0))
             if act:
                 lbl = f"PS_DynFlicker_{f_i:02d}_{f['label'][:24]}"
@@ -1054,6 +1150,10 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                     act.set_editor_property("light_mode", mode_flicker)
                 act.set_editor_property("base_intensity", inten)
                 act.set_editor_property("attenuation_radius", rad)
+                try:
+                    act.set_editor_property("light_color", unreal.LinearColor(0.56, 0.80, 1.0, 1.0))
+                except Exception:
+                    pass
                 try:
                     act.set_editor_property("flicker_phase_offset", round(f_i * 1.37, 2))
                 except Exception:
@@ -1435,110 +1535,112 @@ def scatter_blood_and_claw_decals(world):
     }
 
     # 52 Floor decals: 42 blood (16 dark pools + 8 smears + 18 long drag trails) + 10 floor claw marks
+    # Note: UE DecalSize is half-extent; compact 65..105 cm half-extents keep full footprint 130..210 cm
+    # so 2048x2048 texel density stays razor-sharp even inches away!
     # Format: (x, y, z_hint, kind, yaw_deg, size_y, size_z)
     floor_specs = [
         # --- Season 1 Wing: South Entry, South Hall, Junctions, West/East Labs, Central Hub, North Hall ---
-        (2390.0, -9980.0,  10.0, "blood_trail",   90.0, 195.0,  92.0),  # S1 South Entry drag trail
-        (2360.0, -9650.0,  10.0, "blood_a",       22.0,  86.0,  86.0),
-        (2415.0, -9120.0,  10.0, "blood_trail",   84.0, 205.0,  94.0),  # S1 South Hall long drag
-        (2440.0, -8620.0,  10.0, "claw_a",       -18.0,  80.0,  98.0),
-        (2350.0, -8120.0,  10.0, "blood_a",      -34.0,  90.0,  90.0),
-        (2310.0, -7450.0,  10.0, "blood_b",       64.0,  78.0,  88.0),
-        (2395.0, -7080.0,  10.0, "blood_trail",   95.0, 190.0,  88.0),  # Approaching Lower Junction
-        (2415.0, -6740.0,  10.0, "blood_a",      142.0,  94.0,  94.0),
-        (1820.0, -6100.0,  10.0, "blood_trail",    4.0, 210.0,  92.0),  # West Corridor entrance drag
-        (1320.0, -6080.0,  10.0, "claw_b",        85.0,  84.0,  98.0),
-        ( 640.0, -6080.0,  10.0, "blood_trail",   -6.0, 195.0,  88.0),  # Into West Lab
-        ( -90.0, -6040.0,  10.0, "blood_a",      -45.0, 102.0, 102.0),
-        ( -240.0, -6220.0, 10.0, "blood_b",       32.0,  82.0,  90.0),
-        (3080.0, -6240.0,  10.0, "blood_trail",   -8.0, 195.0,  90.0),  # East Corridor entrance drag
-        (3460.0, -6360.0,  10.0, "blood_b",      110.0,  78.0,  86.0),
-        (4080.0, -6460.0,  10.0, "blood_trail",    5.0, 200.0,  92.0),  # Into East Lab
-        (4560.0, -6480.0,  10.0, "blood_a",       15.0,  98.0,  98.0),
-        (4720.0, -6340.0,  10.0, "claw_a",       -40.0,  82.0,  96.0),
-        (2390.0, -5620.0,  10.0, "blood_trail",   88.0, 210.0,  94.0),  # Central Hub approach drag
-        (2370.0, -5180.0,  10.0, "claw_a",        38.0,  84.0,  96.0),
-        (2420.0, -4560.0,  10.0, "blood_a",      118.0,  92.0,  92.0),
-        (2390.0, -4080.0,  10.0, "blood_trail",   92.0, 205.0,  94.0),  # S1 North Hall drag toward bridge
-        (2430.0, -3720.0,  10.0, "blood_a",      -72.0,  92.0,  92.0),
-        (2370.0, -3180.0,  10.0, "blood_b",       48.0,  82.0,  90.0),  # S1 North Doorway threshold
+        (2390.0, -9980.0,  10.0, "blood_trail",   90.0, 102.0,  68.0),  # S1 South Entry drag trail
+        (2360.0, -9650.0,  10.0, "blood_a",       22.0,  78.0,  78.0),
+        (2415.0, -9120.0,  10.0, "blood_trail",   84.0, 104.0,  70.0),  # S1 South Hall long drag
+        (2440.0, -8620.0,  10.0, "claw_a",       -18.0,  72.0,  84.0),
+        (2350.0, -8120.0,  10.0, "blood_a",      -34.0,  82.0,  82.0),
+        (2310.0, -7450.0,  10.0, "blood_b",       64.0,  74.0,  82.0),
+        (2395.0, -7080.0,  10.0, "blood_trail",   95.0,  98.0,  66.0),  # Approaching Lower Junction
+        (2415.0, -6740.0,  10.0, "blood_a",      142.0,  84.0,  84.0),
+        (1820.0, -6100.0,  10.0, "blood_trail",    4.0, 105.0,  68.0),  # West Corridor entrance drag
+        (1320.0, -6080.0,  10.0, "claw_b",        85.0,  74.0,  84.0),
+        ( 640.0, -6080.0,  10.0, "blood_trail",   -6.0, 100.0,  66.0),  # Into West Lab
+        ( -90.0, -6040.0,  10.0, "blood_a",      -45.0,  88.0,  88.0),
+        ( -240.0, -6220.0, 10.0, "blood_b",       32.0,  76.0,  84.0),
+        (3080.0, -6240.0,  10.0, "blood_trail",   -8.0, 100.0,  68.0),  # East Corridor entrance drag
+        (3460.0, -6360.0,  10.0, "blood_b",      110.0,  74.0,  80.0),
+        (4080.0, -6460.0,  10.0, "blood_trail",    5.0, 102.0,  68.0),  # Into East Lab
+        (4560.0, -6480.0,  10.0, "blood_a",       15.0,  86.0,  86.0),
+        (4720.0, -6340.0,  10.0, "claw_a",       -40.0,  74.0,  84.0),
+        (2390.0, -5620.0,  10.0, "blood_trail",   88.0, 105.0,  70.0),  # Central Hub approach drag
+        (2370.0, -5180.0,  10.0, "claw_a",        38.0,  74.0,  84.0),
+        (2420.0, -4560.0,  10.0, "blood_a",      118.0,  84.0,  84.0),
+        (2390.0, -4080.0,  10.0, "blood_trail",   92.0, 104.0,  70.0),  # S1 North Hall drag toward bridge
+        (2430.0, -3720.0,  10.0, "blood_a",      -72.0,  84.0,  84.0),
+        (2370.0, -3180.0,  10.0, "blood_b",       48.0,  76.0,  82.0),  # S1 North Doorway threshold
         # --- Connecting Bridge (5 floor decals) ---
-        (2385.0, -2780.0,  10.0, "blood_trail",   90.0, 215.0,  96.0),  # Bridge south entry drag
-        (2355.0, -2640.0,  10.0, "blood_a",       14.0,  88.0,  88.0),
-        (2435.0, -2250.0,  10.0, "claw_b",        -6.0,  88.0, 102.0),
-        (2390.0, -2060.0,  10.0, "blood_trail",   87.0, 205.0,  92.0),  # Bridge north exit drag
-        (2385.0, -1860.0,  10.0, "blood_b",      168.0,  80.0,  88.0),
+        (2385.0, -2780.0,  10.0, "blood_trail",   90.0, 105.0,  70.0),  # Bridge south entry drag
+        (2355.0, -2640.0,  10.0, "blood_a",       14.0,  80.0,  80.0),
+        (2435.0, -2250.0,  10.0, "claw_b",        -6.0,  76.0,  86.0),
+        (2390.0, -2060.0,  10.0, "blood_trail",   87.0, 102.0,  68.0),  # Bridge north exit drag
+        (2385.0, -1860.0,  10.0, "blood_b",      168.0,  74.0,  82.0),
         # --- Season 2 Wing & EscapeDoor Approach (23 floor decals) ---
-        (2395.0, -1380.0,  10.0, "blood_a",       52.0,  88.0,  88.0),
-        (2390.0,  -980.0,  10.0, "blood_trail",   92.0, 200.0,  92.0),  # S2 South Corridor drag
-        (2420.0,  -560.0,  10.0, "claw_a",       -28.0,  78.0,  92.0),
-        (2390.0,  -160.0,  10.0, "blood_trail",   86.0, 195.0,  90.0),  # Approaching S2 Corner Junction
-        (2375.0,   145.0,  10.0, "blood_a",      124.0,  96.0,  96.0),
-        (2810.0,   140.0,  10.0, "blood_trail",    3.0, 210.0,  94.0),  # S2 Cross Hall drag
-        (3210.0,   130.0,  10.0, "blood_b",       88.0,  82.0,  90.0),
-        (3610.0,   145.0,  10.0, "blood_trail",   -4.0, 200.0,  90.0),  # Toward Engineering Junction
-        (3985.0,   155.0,  10.0, "claw_b",        42.0,  86.0,  98.0),
-        (3970.0,   760.0,  10.0, "blood_trail",   90.0, 210.0,  94.0),  # S2 Engineering Approach drag
-        (3950.0,  1480.0,  10.0, "blood_a",      -15.0,  94.0,  94.0),
-        (3975.0,  2120.0,  10.0, "blood_trail",   88.0, 205.0,  92.0),  # Mid Engineering Corridor drag
-        (3995.0,  2680.0,  10.0, "claw_a",        18.0,  82.0,  98.0),
-        (3965.0,  3280.0,  10.0, "blood_a",      -62.0,  92.0,  92.0),  # Before Eng Bay Ramp
-        (3970.0,  4050.0, -65.0, "blood_a",       35.0, 104.0, 104.0),
-        (3960.0,  4380.0, -65.0, "blood_a",       75.0, 112.0, 112.0),  # Eng Bay Core pool
-        (4240.0,  4360.0, -65.0, "blood_trail",    8.0, 215.0,  98.0),  # Eng Bay drag across pit
-        (4480.0,  4300.0, -65.0, "blood_b",      -55.0,  96.0, 102.0),
-        (4320.0,  4650.0, -65.0, "claw_a",        64.0,  86.0, 100.0),
-        (3970.0,  5560.0,  -8.0, "blood_trail",   90.0, 195.0,  90.0),  # Ramp toward EscapeDoor
-        (3945.0,  5830.0,  10.0, "blood_a",       30.0,  96.0,  96.0),  # EscapeDoor threshold pool
-        (4015.0,  5940.0,  10.0, "claw_b",       -12.0,  84.0,  98.0),
-        (3930.0,  5975.0,  10.0, "blood_b",       72.0,  82.0,  88.0),  # EscapeDoor base smear
+        (2395.0, -1380.0,  10.0, "blood_a",       52.0,  80.0,  80.0),
+        (2390.0,  -980.0,  10.0, "blood_trail",   92.0, 102.0,  68.0),  # S2 South Corridor drag
+        (2420.0,  -560.0,  10.0, "claw_a",       -28.0,  72.0,  82.0),
+        (2390.0,  -160.0,  10.0, "blood_trail",   86.0, 100.0,  68.0),  # Approaching S2 Corner Junction
+        (2375.0,   145.0,  10.0, "blood_a",      124.0,  86.0,  86.0),
+        (2810.0,   140.0,  10.0, "blood_trail",    3.0, 105.0,  70.0),  # S2 Cross Hall drag
+        (3210.0,   130.0,  10.0, "blood_b",       88.0,  76.0,  82.0),
+        (3610.0,   145.0,  10.0, "blood_trail",   -4.0, 102.0,  68.0),  # Toward Engineering Junction
+        (3985.0,   155.0,  10.0, "claw_b",        42.0,  76.0,  84.0),
+        (3970.0,   760.0,  10.0, "blood_trail",   90.0, 105.0,  70.0),  # S2 Engineering Approach drag
+        (3950.0,  1480.0,  10.0, "blood_a",      -15.0,  84.0,  84.0),
+        (3975.0,  2120.0,  10.0, "blood_trail",   88.0, 104.0,  68.0),  # Mid Engineering Corridor drag
+        (3995.0,  2680.0,  10.0, "claw_a",        18.0,  74.0,  84.0),
+        (3965.0,  3280.0,  10.0, "blood_a",      -62.0,  84.0,  84.0),  # Before Eng Bay Ramp
+        (3970.0,  4050.0, -65.0, "blood_a",       35.0,  90.0,  90.0),
+        (3960.0,  4380.0, -65.0, "blood_a",       75.0,  92.0,  92.0),  # Eng Bay Core pool
+        (4240.0,  4360.0, -65.0, "blood_trail",    8.0, 105.0,  72.0),  # Eng Bay drag across pit
+        (4480.0,  4300.0, -65.0, "blood_b",      -55.0,  84.0,  88.0),
+        (4320.0,  4650.0, -65.0, "claw_a",        64.0,  76.0,  86.0),
+        (3970.0,  5560.0,  -8.0, "blood_trail",   90.0, 100.0,  68.0),  # Ramp toward EscapeDoor
+        (3945.0,  5830.0,  10.0, "blood_a",       30.0,  86.0,  86.0),  # EscapeDoor threshold pool
+        (4015.0,  5940.0,  10.0, "claw_b",       -12.0,  76.0,  84.0),
+        (3930.0,  5975.0,  10.0, "blood_b",       72.0,  76.0,  82.0),  # EscapeDoor base smear
     ]
 
     # 38 Wall decals: 30 WALL CLAW MARKS heavily focused on entrances, doorframes, and plain corridor walls
-    #                 + 8 dark blood wall smears/splatters
+    #                 + 8 dark blood wall smears/splatters (compact 68..86 cm half-extents = 136..172 cm full)
     # Format: (trace_origin_x, trace_origin_y, trace_origin_z, dir_x, dir_y, kind, roll_deg, size_y, size_z)
     wall_specs = [
         # --- Season 1 Entrances, Doorframes & Plain Corridor Walls (18 wall decals: 15 claw + 3 blood) ---
-        (2390.0, -10120.0, 148.0, -1.0,  0.0, "claw_a",  -14.0,  78.0,  94.0),  # S1 South Entry West wall
-        (2390.0,  -9820.0, 142.0,  1.0,  0.0, "claw_b",   12.0,  76.0,  92.0),  # S1 South Entry East wall
-        (2390.0,  -9250.0, 152.0, -1.0,  0.0, "claw_b",   -9.0,  80.0,  96.0),  # S1 South Hall West wall
-        (2390.0,  -8850.0, 145.0, -1.0,  0.0, "claw_a",  -10.0,  76.0,  92.0),  # S1 South Hall West
-        (2390.0,  -8450.0, 146.0,  1.0,  0.0, "claw_a",   15.0,  78.0,  94.0),  # S1 South Hall East
-        (2390.0,  -7180.0, 150.0, -1.0,  0.0, "claw_b",  -12.0,  82.0,  96.0),  # S1 Lower Junction entrance
-        (2390.0,  -6850.0, 140.0,  1.0,  0.0, "blood_b",   4.0,  82.0,  96.0),
-        (1750.0,  -6080.0, 150.0,  0.0,  1.0, "claw_a",   11.0,  78.0,  94.0),  # West Corridor doorframe wall
-        (1150.0,  -6080.0, 148.0,  0.0, -1.0, "claw_b",   12.0,  80.0,  96.0),  # West Corridor south wall
-        ( 420.0,  -6080.0, 146.0,  0.0,  1.0, "claw_a",  -13.0,  78.0,  94.0),  # West Lab entrance wall
-        ( -150.0, -6080.0, 145.0,  0.0,  1.0, "blood_b",  -6.0,  86.0,  98.0),
-        (3320.0,  -6220.0, 148.0,  0.0,  1.0, "claw_b",   14.0,  78.0,  94.0),  # East Corridor entrance wall
-        (4550.0,  -6450.0, 150.0,  0.0, -1.0, "claw_a",    8.0,  78.0,  92.0),  # East Lab wall
-        (4650.0,  -6450.0, 146.0,  0.0,  1.0, "claw_b",  -11.0,  80.0,  94.0),  # East Lab north wall
-        (2390.0,  -5540.0, 150.0,  1.0,  0.0, "claw_a",   10.0,  78.0,  94.0),  # Central Hub East wall
-        (2390.0,  -5120.0, 150.0, -1.0,  0.0, "claw_b",  -14.0,  82.0,  96.0),  # Central Hub West wall
-        (2390.0,  -3050.0, 148.0, -1.0,  0.0, "claw_a",  -12.0,  80.0,  96.0),  # S1 North Bridge doorframe West
-        (2390.0,  -3050.0, 144.0,  1.0,  0.0, "blood_a",   6.0,  80.0,  92.0),  # S1 North Bridge doorframe East
+        (2390.0, -10120.0, 148.0, -1.0,  0.0, "claw_a",  -14.0,  70.0,  82.0),  # S1 South Entry West wall
+        (2390.0,  -9820.0, 142.0,  1.0,  0.0, "claw_b",   12.0,  68.0,  80.0),  # S1 South Entry East wall
+        (2390.0,  -9250.0, 152.0, -1.0,  0.0, "claw_b",   -9.0,  72.0,  84.0),  # S1 South Hall West wall
+        (2390.0,  -8850.0, 145.0, -1.0,  0.0, "claw_a",  -10.0,  68.0,  80.0),  # S1 South Hall West
+        (2390.0,  -8450.0, 146.0,  1.0,  0.0, "claw_a",   15.0,  70.0,  82.0),  # S1 South Hall East
+        (2390.0,  -7180.0, 150.0, -1.0,  0.0, "claw_b",  -12.0,  72.0,  84.0),  # S1 Lower Junction entrance
+        (2390.0,  -6850.0, 140.0,  1.0,  0.0, "blood_b",   4.0,  74.0,  84.0),
+        (1750.0,  -6080.0, 150.0,  0.0,  1.0, "claw_a",   11.0,  70.0,  82.0),  # West Corridor doorframe wall
+        (1150.0,  -6080.0, 148.0,  0.0, -1.0, "claw_b",   12.0,  72.0,  84.0),  # West Corridor south wall
+        ( 420.0,  -6080.0, 146.0,  0.0,  1.0, "claw_a",  -13.0,  70.0,  82.0),  # West Lab entrance wall
+        ( -150.0, -6080.0, 145.0,  0.0,  1.0, "blood_b",  -6.0,  76.0,  86.0),
+        (3320.0,  -6220.0, 148.0,  0.0,  1.0, "claw_b",   14.0,  70.0,  82.0),  # East Corridor entrance wall
+        (4550.0,  -6450.0, 150.0,  0.0, -1.0, "claw_a",    8.0,  70.0,  80.0),  # East Lab wall
+        (4650.0,  -6450.0, 146.0,  0.0,  1.0, "claw_b",  -11.0,  72.0,  82.0),  # East Lab north wall
+        (2390.0,  -5540.0, 150.0,  1.0,  0.0, "claw_a",   10.0,  70.0,  82.0),  # Central Hub East wall
+        (2390.0,  -5120.0, 150.0, -1.0,  0.0, "claw_b",  -14.0,  72.0,  84.0),  # Central Hub West wall
+        (2390.0,  -3050.0, 148.0, -1.0,  0.0, "claw_a",  -12.0,  72.0,  84.0),  # S1 North Bridge doorframe West
+        (2390.0,  -3050.0, 144.0,  1.0,  0.0, "blood_a",   6.0,  72.0,  80.0),  # S1 North Bridge doorframe East
         # --- Connecting Bridge Walls (4 wall decals: 3 claw + 1 blood) ---
-        (2390.0,  -2740.0, 148.0,  1.0,  0.0, "claw_a",   11.0,  78.0,  94.0),  # Bridge South East wall
-        (2390.0,  -2420.0, 152.0, -1.0,  0.0, "claw_b",  -12.0,  80.0,  96.0),  # Bridge Mid West wall
-        (2390.0,  -2080.0, 148.0,  1.0,  0.0, "blood_b",   5.0,  82.0,  96.0),  # Bridge Mid East wall
-        (2390.0,  -1760.0, 150.0, -1.0,  0.0, "claw_a",  -15.0,  80.0,  96.0),  # Bridge North Exit West wall
+        (2390.0,  -2740.0, 148.0,  1.0,  0.0, "claw_a",   11.0,  70.0,  82.0),  # Bridge South East wall
+        (2390.0,  -2420.0, 152.0, -1.0,  0.0, "claw_b",  -12.0,  72.0,  84.0),  # Bridge Mid West wall
+        (2390.0,  -2080.0, 148.0,  1.0,  0.0, "blood_b",   5.0,  74.0,  84.0),  # Bridge Mid East wall
+        (2390.0,  -1760.0, 150.0, -1.0,  0.0, "claw_a",  -15.0,  72.0,  84.0),  # Bridge North Exit West wall
         # --- Season 2 Entrances, Doorframes, Corridors & EscapeDoor Flanking Walls (16 wall decals: 12 claw + 4 blood) ---
-        (2390.0,  -1320.0, 148.0, -1.0,  0.0, "claw_b",  -10.0,  78.0,  94.0),  # S2 South Entry West wall
-        (2390.0,   -920.0, 145.0,  1.0,  0.0, "claw_a",   10.0,  78.0,  92.0),  # S2 Glass Corridor East wall
-        (2390.0,   -380.0, 150.0, -1.0,  0.0, "claw_b",  -13.0,  80.0,  94.0),  # S2 Corridor West wall
-        (2390.0,    140.0, 150.0, -1.0,  0.0, "blood_b",  -5.0,  84.0,  98.0),  # S2 Corner Junction
-        (2850.0,    140.0, 148.0,  0.0, -1.0, "claw_a",   -9.0,  78.0,  94.0),  # S2 Cross Hall South wall
-        (3210.0,    140.0, 148.0,  0.0,  1.0, "claw_b",   14.0,  80.0,  96.0),  # S2 Cross Hall North wall
-        (3620.0,    140.0, 146.0,  0.0, -1.0, "claw_a",   12.0,  78.0,  94.0),  # S2 Eng Junction entrance
-        (3970.0,    560.0, 148.0,  1.0,  0.0, "claw_b",    9.0,  80.0,  94.0),  # S2 Eng Approach East wall
-        (3970.0,    920.0, 145.0, -1.0,  0.0, "claw_a",   -8.0,  78.0,  94.0),  # S2 Eng Approach West wall
-        (3970.0,   1680.0, 148.0, -1.0,  0.0, "claw_b",  -14.0,  82.0,  96.0),  # S2 Eng Approach Mid West wall
-        (3970.0,   2180.0, 145.0,  1.0,  0.0, "blood_b",   6.0,  84.0,  96.0),  # S2 Eng Approach Mid East wall
-        (3970.0,   2720.0, 150.0,  1.0,  0.0, "claw_a",   13.0,  80.0,  96.0),  # S2 Eng Corridor East wall
-        (3970.0,   3120.0, 150.0, -1.0,  0.0, "claw_b",  -11.0,  82.0,  98.0),  # S2 Eng Bay entrance West wall
-        (3970.0,   5760.0, 146.0,  1.0,  0.0, "blood_a",   8.0,  80.0,  94.0),  # EscapeDoor approach East wall
-        (3970.0,   5930.0, 148.0, -1.0,  0.0, "claw_b",  -12.0,  82.0,  98.0),  # EscapeDoor flanking West wall
-        (3970.0,   5930.0, 142.0,  1.0,  0.0, "blood_b",   4.0,  80.0,  94.0),  # EscapeDoor flanking East wall
+        (2390.0,  -1320.0, 148.0, -1.0,  0.0, "claw_b",  -10.0,  70.0,  82.0),  # S2 South Entry West wall
+        (2390.0,   -920.0, 145.0,  1.0,  0.0, "claw_a",   10.0,  70.0,  80.0),  # S2 Glass Corridor East wall
+        (2390.0,   -380.0, 150.0, -1.0,  0.0, "claw_b",  -13.0,  72.0,  82.0),  # S2 Corridor West wall
+        (2390.0,    140.0, 150.0, -1.0,  0.0, "blood_b",  -5.0,  74.0,  86.0),  # S2 Corner Junction
+        (2850.0,    140.0, 148.0,  0.0, -1.0, "claw_a",   -9.0,  70.0,  82.0),  # S2 Cross Hall South wall
+        (3210.0,    140.0, 148.0,  0.0,  1.0, "claw_b",   14.0,  72.0,  84.0),  # S2 Cross Hall North wall
+        (3620.0,    140.0, 146.0,  0.0, -1.0, "claw_a",   12.0,  70.0,  82.0),  # S2 Eng Junction entrance
+        (3970.0,    560.0, 148.0,  1.0,  0.0, "claw_b",    9.0,  72.0,  82.0),  # S2 Eng Approach East wall
+        (3970.0,    920.0, 145.0, -1.0,  0.0, "claw_a",   -8.0,  70.0,  82.0),  # S2 Eng Approach West wall
+        (3970.0,   1680.0, 148.0, -1.0,  0.0, "claw_b",  -14.0,  72.0,  84.0),  # S2 Eng Approach Mid West wall
+        (3970.0,   2180.0, 145.0,  1.0,  0.0, "blood_b",   6.0,  74.0,  84.0),  # S2 Eng Approach Mid East wall
+        (3970.0,   2720.0, 150.0,  1.0,  0.0, "claw_a",   13.0,  72.0,  84.0),  # S2 Eng Corridor East wall
+        (3970.0,   3120.0, 150.0, -1.0,  0.0, "claw_b",  -11.0,  74.0,  86.0),  # S2 Eng Bay entrance West wall
+        (3970.0,   5760.0, 146.0,  1.0,  0.0, "blood_a",   8.0,  72.0,  82.0),  # EscapeDoor approach East wall
+        (3970.0,   5930.0, 148.0, -1.0,  0.0, "claw_b",  -12.0,  74.0,  86.0),  # EscapeDoor flanking West wall
+        (3970.0,   5930.0, 142.0,  1.0,  0.0, "blood_b",   4.0,  72.0,  82.0),  # EscapeDoor flanking East wall
     ]
 
     total = 0
@@ -1553,7 +1655,20 @@ def scatter_blood_and_claw_decals(world):
         fz = trace_floor_z(world, x, y, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
         z = (fz if fz is not None else z_hint) + 1.0
         loc = unreal.Vector(x, y, z)
-        # UE DecalComponent projects along +X; Pitch=-90 projects straight downward onto floor
+        # Milestone 18B decal scale variety:
+        # - Blood pools (blood_a / blood_b): larger (+24%) organic dark pools
+        # - Claw marks: mix large + 10-40% smaller scale variants for natural variety
+        if kind in ("blood_a", "blood_b"):
+            sy_final = sy * 1.24
+            sz_final = sz * 1.24
+        elif "claw" in kind:
+            claw_scales = (1.00, 0.86, 0.72, 0.62, 0.92, 0.66)
+            cs = claw_scales[idx % len(claw_scales)]
+            sy_final = sy * cs
+            sz_final = sz * cs
+        else:
+            sy_final = sy
+            sz_final = sz
         rot = unreal.Rotator(0.0, -90.0, yaw_deg)
         da = actor_sub.spawn_actor_from_class(unreal.DecalActor, loc, rot)
         if not da:
@@ -1561,7 +1676,7 @@ def scatter_blood_and_claw_decals(world):
         da.set_actor_label(f"PS_Decal_Floor_{idx:02d}_{kind}")
         dc = da.get_component_by_class(unreal.DecalComponent)
         dc.set_editor_property("decal_material", mat_lookup[kind])
-        dc.set_editor_property("decal_size", unreal.Vector(34.0, sy, sz))
+        dc.set_editor_property("decal_size", unreal.Vector(34.0, sy_final, sz_final))
         dc.set_editor_property("sort_order", 3 if kind == "blood_trail" else (2 if "blood" in kind else 1))
         force_actor_no_collision_no_nav(da)
         total += 1
@@ -1573,7 +1688,63 @@ def scatter_blood_and_claw_decals(world):
         else:
             claw_count += 1
 
+    # Milestone 18B: Long 3-7m Handprint Blood Drag Trails (straight & curved) concentrated near doorways & entrances
+    # Format: (start_x, start_y, z_hint, length_cm, base_yaw_deg, curve_deg_total)
+    long_drag_trails = [
+        (2390.0, -10080.0,  10.0, 460.0,  90.0,   0.0),  # S1 South Entry doorway (4.6 m straight)
+        (2390.0,  -7220.0,  10.0, 580.0,  86.0,  22.0),  # S1 Lower Junction doorway (5.8 m curved)
+        (1650.0,  -6080.0,  10.0, 420.0, 180.0, -18.0),  # S1 West Corridor entrance (4.2 m curved)
+        (3320.0,  -6220.0,  10.0, 510.0,   0.0,  16.0),  # S1 East Corridor entrance (5.1 m curved)
+        (2390.0,  -3340.0,  10.0, 640.0,  90.0,   0.0),  # S1 NorthHall (08) -> Bridge doorway (6.4 m straight)
+        (2390.0,  -1640.0,  10.0, 480.0,  90.0, -14.0),  # Bridge -> S2 South Entry doorway (4.8 m slight curve)
+        (2390.0,    -80.0,  10.0, 540.0,  45.0, -35.0),  # S2 Corner Junction (12) turn (5.4 m curved)
+        (3760.0,    140.0,  10.0, 620.0,  45.0,  38.0),  # S2 Eng Junction (14) turn (6.2 m curved)
+        (3970.0,   2950.0,  10.0, 440.0,  90.0,   0.0),  # S2 Eng Bay entrance (4.4 m straight)
+        (3970.0,   5560.0,  10.0, 390.0,  90.0,  12.0),  # S2 Exit Door approach (3.9 m slight curve)
+    ]
+    for t_idx, (sx, sy0, z_hint, total_len_cm, base_yaw, curve_deg) in enumerate(long_drag_trails):
+        # Segment spacing ~160 cm -> 300..700 cm trails use 2..4 chained overlapping decals
+        num_segs = max(2, min(4, int(round(total_len_cm / 160.0))))
+        seg_step = total_len_cm / float(num_segs)
+        cx, cy = sx, sy0
+        for s_i in range(num_segs):
+            frac = float(s_i) / float(max(1, num_segs - 1))
+            seg_yaw = base_yaw + curve_deg * (frac - 0.5)
+            rad = math.radians(seg_yaw)
+            # Offset segment center forward along drag path
+            px = cx + math.cos(rad) * (seg_step * 0.5)
+            py = cy + math.sin(rad) * (seg_step * 0.5)
+            fz = trace_floor_z(world, px, py, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
+            pz = (fz if fz is not None else z_hint) + 1.0
+            da = actor_sub.spawn_actor_from_class(
+                unreal.DecalActor,
+                unreal.Vector(px, py, pz),
+                unreal.Rotator(0.0, -90.0, seg_yaw),
+            )
+            if da:
+                da.set_actor_label(f"PS_Decal_HandprintTrail_{t_idx:02d}_Seg{s_i}")
+                dc = da.get_component_by_class(unreal.DecalComponent)
+                dc.set_editor_property("decal_material", m_blood_trail)
+                # Slightly taper width along the drag trail (origin handprint widest)
+                width_taper = 1.0 - 0.16 * frac
+                dc.set_editor_property("decal_size", unreal.Vector(34.0, seg_step * 0.62, 74.0 * width_taper))
+                dc.set_editor_property("sort_order", 4 if s_i == 0 else 3)
+                force_actor_no_collision_no_nav(da)
+                total += 1
+                floor_placed += 1
+                blood_count += 1
+                blood_trail_count += 1
+            cx += math.cos(rad) * seg_step
+            cy += math.sin(rad) * seg_step
+
     for idx, (ox, oy, oz, dx, dy, kind, roll_deg, sy, sz) in enumerate(wall_specs):
+        # Varied wall claw sizes: keep large + 10-40% smaller variants
+        if "claw" in kind:
+            wall_claw_scales = (1.00, 0.84, 0.68, 0.60, 0.90, 0.74)
+            wcs = wall_claw_scales[idx % len(wall_claw_scales)]
+            sy_w, sz_w = sy * wcs, sz * wcs
+        else:
+            sy_w, sz_w = sy * 1.18, sz * 1.18
         origin = unreal.Vector(ox, oy, oz)
         direction = unreal.Vector(dx, dy, 0.0)
         hit_loc, hit_norm = trace_wall_hit(world, origin, direction, max_dist=520.0)
@@ -1588,7 +1759,7 @@ def scatter_blood_and_claw_decals(world):
             da.set_actor_label(f"PS_Decal_Wall_{idx:02d}_{kind}")
             dc = da.get_component_by_class(unreal.DecalComponent)
             dc.set_editor_property("decal_material", mat_lookup[kind])
-            dc.set_editor_property("decal_size", unreal.Vector(38.0, sy, sz))
+            dc.set_editor_property("decal_size", unreal.Vector(38.0, sy_w, sz_w))
             dc.set_editor_property("sort_order", 2 if "blood" in kind else 1)
             force_actor_no_collision_no_nav(da)
             total += 1
@@ -1816,7 +1987,7 @@ def place_gameplay_actors_and_verify(world, nav_sys):
         if lbl.startswith("PS_Skirt"):
             skirt_actor_count += 1
         cn = a.get_class().get_name()
-        if cn in positional_light_classes:
+        if cn in positional_light_classes and not lbl.startswith("S2_NativeLight_"):
             audited_light_count += 1
             hit_loc, hit_lbl = trace_overhead_ceiling(world, a.get_actor_location(), 60.0)
             if hit_loc is None:

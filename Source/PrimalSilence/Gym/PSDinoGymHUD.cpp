@@ -83,7 +83,7 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	const FLinearColor DimRowColor(0.68f, 0.74f, 0.80f, 0.92f);
 
 	TArray<FLegendRow> Rows;
-	Rows.Add({ TEXT("=== DINOSAUR SHOWCASE GYM (L_DinoGym_Showcase) ==="), HeaderColor });
+	Rows.Add({ TEXT("=== DINOSAUR SHOWCASE GYM (DinoGym) ==="), HeaderColor });
 	Rows.Add({ FString::Printf(TEXT("Active Action : %s"), *ActiveActionName), StatusHighlight });
 	Rows.Add({ FString::Printf(TEXT("Movement [M]  : %s"), bWalkInPlace ? TEXT("WALK-IN-PLACE (Treadmill)") : TEXT("ROAMING (Free Arena)")),
 		bWalkInPlace ? FLinearColor(1.0f, 0.68f, 0.25f, 1.0f) : ActiveRowColor });
