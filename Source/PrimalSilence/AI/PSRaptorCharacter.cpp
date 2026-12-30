@@ -131,29 +131,15 @@ void APSRaptorCharacter::SetupIndoraptorMesh()
 		IndoraptorEyesMesh->SetVisibility(false, false);
 		IndoraptorEyesMesh->SetHiddenInGame(true);
 
-		// Attach iconic shining yellow predator eye lenses cleanly to def_eye_joint_L_079 and def_eye_joint_R_086
-		auto ConfigureEyeLens = [&](UStaticMeshComponent* LensComp, const FName EyeBoneName)
-		{
-			if (!LensComp)
-			{
-				return;
-			}
-			LensComp->SetupAttachment(IndoraptorPoseableMesh, EyeBoneName);
-			LensComp->SetRelativeLocation(FVector::ZeroVector);
-			LensComp->SetRelativeRotation(FRotator::ZeroRotator);
-			// 0.044 scale (~2.2 cm radius in mesh space) sits slightly proud of the cornea/eyelids so the glowing yellow eyes shine fiercely in dark fog
-			LensComp->SetRelativeScale3D(FVector(0.044f, 0.044f, 0.044f));
-			if (EyeSphereFinder.Succeeded() && EyeSphereFinder.Object)
-			{
-				LensComp->SetStaticMesh(EyeSphereFinder.Object);
-			}
-			if (EyeGlowMatFinder.Succeeded() && EyeGlowMatFinder.Object)
-			{
-				LensComp->SetMaterial(0, EyeGlowMatFinder.Object);
-			}
-		};
-		ConfigureEyeLens(LeftPredatorEyeLens, TEXT("def_eye_joint_L_079"));
-		ConfigureEyeLens(RightPredatorEyeLens, TEXT("def_eye_joint_R_086"));
+		// Hide legacy sphere eye lenses — M_Indoraptor_JWE2_PBR_V2 drives the sculpted JWE2 eye UVs directly with a
+		// razor-sharp dark vertical slit pupil and piercing golden-yellow emissive iris!
+		LeftPredatorEyeLens->SetupAttachment(IndoraptorPoseableMesh, TEXT("def_eye_joint_L_079"));
+		LeftPredatorEyeLens->SetVisibility(false, false);
+		LeftPredatorEyeLens->SetHiddenInGame(true);
+
+		RightPredatorEyeLens->SetupAttachment(IndoraptorPoseableMesh, TEXT("def_eye_joint_R_086"));
+		RightPredatorEyeLens->SetVisibility(false, false);
+		RightPredatorEyeLens->SetHiddenInGame(true);
 
 		HideProxyGeometry();
 	}
@@ -329,7 +315,7 @@ void APSRaptorCharacter::BeginPlay()
 	bHasPrevActorYaw = true;
 	PrevActorLocation = GetActorLocation();
 	bHasPrevActorLocation = true;
-	AmbientVocalTimer = FMath::FRandRange(5.0f, 10.0f);
+	AmbientVocalTimer = FMath::FRandRange(10.0f, 16.0f);
 	ChaseVocalTimer = FMath::FRandRange(4.5f, 7.5f);
 	ArmOrganicTime = FMath::FRandRange(0.f, 10.f);
 	PatrolLookTimer = FMath::FRandRange(1.2f, 2.8f);
@@ -341,7 +327,7 @@ void APSRaptorCharacter::BeginPlay()
 	ActivePatrolSpeed = PatrolSpeed;
 	CuriousTiltSwitchTimer = FMath::FRandRange(2.2f, 3.2f);
 	SearchStandScanTimer = FMath::FRandRange(3.0f, 5.5f);
-	OrganicJawClickTimer = FMath::FRandRange(2.4f, 4.8f);
+	OrganicJawClickTimer = FMath::FRandRange(9.0f, 16.0f);
 
 	if (EyeGlowLight)
 	{
@@ -423,28 +409,27 @@ void APSRaptorCharacter::BeginPlay()
 
 void APSRaptorCharacter::EnsurePredatorEyeLensMaterial(float EmissiveStrength)
 {
-	if (!LeftPredatorEyeLens || !RightPredatorEyeLens)
+	if (!IndoraptorPoseableMesh)
 	{
 		return;
 	}
 	if (!PredatorEyeLensMat)
 	{
-		UMaterialInterface* BaseEyeMat = LeftPredatorEyeLens->GetMaterial(0);
-		if (!BaseEyeMat)
+		UMaterialInterface* BaseBodyMat = IndoraptorPoseableMesh->GetMaterial(0);
+		if (!BaseBodyMat)
 		{
-			BaseEyeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Raptor/JWE2/M_Indoraptor_JWE2_EyeGlow.M_Indoraptor_JWE2_EyeGlow"));
+			BaseBodyMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Raptor/JWE2/M_Indoraptor_JWE2_PBR_V2.M_Indoraptor_JWE2_PBR_V2"));
 		}
-		if (BaseEyeMat)
+		if (BaseBodyMat)
 		{
-			PredatorEyeLensMat = UMaterialInstanceDynamic::Create(BaseEyeMat, this);
+			PredatorEyeLensMat = UMaterialInstanceDynamic::Create(BaseBodyMat, this);
 		}
 	}
 	if (PredatorEyeLensMat)
 	{
-		PredatorEyeLensMat->SetVectorParameterValue(TEXT("EyeColor"), FLinearColor(1.0f, 0.80f, 0.06f, 1.f));
-		PredatorEyeLensMat->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
-		LeftPredatorEyeLens->SetMaterial(0, PredatorEyeLensMat);
-		RightPredatorEyeLens->SetMaterial(0, PredatorEyeLensMat);
+		PredatorEyeLensMat->SetVectorParameterValue(TEXT("EyeGlowColor"), FLinearColor(1.0f, 0.78f, 0.04f, 1.f));
+		PredatorEyeLensMat->SetScalarParameterValue(TEXT("EyeEmissiveStrength"), EmissiveStrength);
+		IndoraptorPoseableMesh->SetMaterial(0, PredatorEyeLensMat);
 	}
 }
 
@@ -520,6 +505,11 @@ void APSRaptorCharacter::Tick(float DeltaTime)
 	if (VocalJawPulseTimer > 0.f)
 	{
 		VocalJawPulseTimer = FMath::Max(0.f, VocalJawPulseTimer - DeltaTime);
+	}
+
+	if (VocalMouthTimer > 0.f)
+	{
+		VocalMouthTimer = FMath::Max(0.f, VocalMouthTimer - DeltaTime);
 	}
 
 	if (JawRoarBurstTimer > 0.f)
@@ -602,7 +592,7 @@ void APSRaptorCharacter::PlaySpotVocal(float Distance)
 		return;
 	}
 	UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), Distance, 1.85f);
-	VocalJawPulseTimer = 0.85f;
+	TriggerVocalMouthOpen(28.f, 0.95f);
 }
 
 void APSRaptorCharacter::PlayChaseStartScreech()
@@ -614,13 +604,13 @@ void APSRaptorCharacter::PlayChaseStartScreech()
 	}
 	LastChaseShriekTime = Now;
 	UPSAudioHelper::PlayRaptorScreech(this, GetHeadAudioLocation(), 1.95f);
-	VocalJawPulseTimer = 0.85f;
+	TriggerVocalMouthOpen(44.f, 1.35f);
 }
 
 void APSRaptorCharacter::TriggerSneakAmbushHiss()
 {
 	UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
-	TriggerJawRoarBurst(1.15f);
+	TriggerVocalMouthOpen(48.f, 1.45f);
 }
 
 void APSRaptorCharacter::TriggerDisappointedHeadShake()
@@ -684,11 +674,20 @@ void APSRaptorCharacter::TriggerAmbientRoar()
 	if (!bShowcaseMode && GetCurrentState() == EPSRaptorState::Patrol && IsQuadrupedStance())
 	{
 		UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Scream, GetHeadAudioLocation(), 1.85f, FMath::FRandRange(0.96f, 1.04f));
+		TriggerVocalMouthOpen(50.f, 1.85f);
 	}
 	else
 	{
 		UPSAudioHelper::PlayRaptorRoarRandom(this, GetHeadAudioLocation(), 1.85f);
+		TriggerVocalMouthOpen(48.f, 1.85f);
 	}
+}
+
+void APSRaptorCharacter::TriggerVocalMouthOpen(float TargetDeg, float DurationSec)
+{
+	VocalMouthTargetDeg = FMath::Clamp(TargetDeg, 8.f, 56.f);
+	VocalMouthDuration = FMath::Max(0.35f, DurationSec);
+	VocalMouthTimer = VocalMouthDuration;
 }
 
 void APSRaptorCharacter::SetCurrentPatrolSpeed(float NewSpeed)
@@ -803,19 +802,20 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 		SetQuadrupedStance(false);
 		ChaseSnapBiteElapsed = -1.f;
 		ChaseSnapBiteCooldown = 0.90f;
-		TriggerJawRoarBurst(1.25f);
+		TriggerVocalMouthOpen(44.f, 1.35f);
 		UPSAudioHelper::PlayRaptorScreech(this, GetHeadAudioLocation(), 1.95f);
 		break;
 
 	case 4: // Attack Top-Down Bite Lunge
 		SetQuadrupedStance(false);
+		TriggerVocalMouthOpen(48.f, 1.35f);
 		UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
 		break;
 
 	case 5: // Search Scan + Growl
 		SetQuadrupedStance(true);
 		UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
-		VocalJawPulseTimer = 0.85f;
+		TriggerVocalMouthOpen(22.f, 0.90f);
 		break;
 
 	case 6: // SneakAttack Stalk + Jumpscare
@@ -826,6 +826,7 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 		SetQuadrupedStance(false);
 		RoarPoseDuration = 1.85f;
 		RoarPoseTimer = RoarPoseDuration;
+		TriggerVocalMouthOpen(50.f, 1.85f);
 		UPSAudioHelper::PlayRaptorRoarRandom(this, GetHeadAudioLocation(), 1.85f);
 		break;
 
@@ -1094,17 +1095,17 @@ float APSRaptorCharacter::ComputeForwardWallPullback() const
 		return 0.f;
 	}
 
-	// Multi-height, multi-angle fan scaled cleanly for 2.38f Indoraptor:
-	// Yaw angles 0, +/-18, +/-36, +/-55 deg at head/snout height (Z + 126) and chest height (Z + 66)
-	static constexpr float Heights[2] = { 126.f, 66.f };
+	// Multi-height, multi-angle fan scaled cleanly for bulkier JWE2 Indoraptor:
+	// Yaw angles 0, +/-18, +/-36, +/-55 deg at head/snout height (Z + 135) and chest height (Z + 70)
+	static constexpr float Heights[2] = { 135.f, 70.f };
 	static constexpr float YawAngles[7] = { 0.f, -18.f, 18.f, -36.f, 36.f, -55.f, 55.f };
-	static constexpr float SweepDistance = 230.f;
-	static constexpr float MaxPullbackCm = 135.f;
+	static constexpr float SweepDistance = 260.f;
+	static constexpr float MaxPullbackCm = 175.f;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RaptorWallClipFan), false, this);
 	FCollisionObjectQueryParams StaticObjParams;
 	StaticObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
-	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(16.f);
+	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(18.f);
 
 	float MinHitDistance = SweepDistance;
 	bool bAnyHit = false;
@@ -1146,13 +1147,53 @@ float APSRaptorCharacter::ComputeForwardWallPullback() const
 		}
 	}
 
-	if (!bAnyHit)
+	float Pullback = 0.f;
+	if (bAnyHit)
 	{
-		return 0.f;
+		const float PenetrationAlpha = FMath::Clamp(1.f - (MinHitDistance / SweepDistance), 0.f, 1.f);
+		Pullback = FMath::Clamp(-MaxPullbackCm * PenetrationAlpha, -MaxPullbackCm, 0.f);
 	}
 
-	const float PenetrationAlpha = FMath::Clamp(1.f - (MinHitDistance / SweepDistance), 0.f, 1.f);
-	return FMath::Clamp(-MaxPullbackCm * PenetrationAlpha, -MaxPullbackCm, 0.f);
+	// Live head-bone-to-snout sphere sweep from def_c_head_joint_071 forward (~95 cm) so snout NEVER pokes through walls/doorways
+	if (bHasIndoraptorMesh && IndoraptorPoseableMesh && IndoraptorPoseableMesh->GetBoneIndex(TEXT("def_c_head_joint_071")) != INDEX_NONE)
+	{
+		const FVector HeadWorld = IndoraptorPoseableMesh->GetSocketLocation(TEXT("def_c_head_joint_071"));
+		const FVector HeadFwd = GetAnimatedHeadForwardVector();
+		if (!HeadWorld.IsNearlyZero() && !HeadFwd.IsNearlyZero())
+		{
+			static constexpr float SnoutSweepDist = 95.f;
+			const FVector SnoutEnd = HeadWorld + HeadFwd * SnoutSweepDist;
+			float SnoutMinDist = SnoutSweepDist;
+			bool bSnoutHit = false;
+
+			auto EvalSnoutHit = [&](const FHitResult& Hit)
+			{
+				if (Hit.GetActor() && Hit.GetActor()->IsA<APawn>()) return;
+				if (Hit.ImpactNormal.Z > 0.65f) return;
+				bSnoutHit = true;
+				SnoutMinDist = FMath::Min(SnoutMinDist, Hit.Distance);
+			};
+
+			FHitResult SnoutStaticHit;
+			if (World->SweepSingleByObjectType(SnoutStaticHit, HeadWorld, SnoutEnd, FQuat::Identity, StaticObjParams, SphereShape, Params))
+			{
+				EvalSnoutHit(SnoutStaticHit);
+			}
+			FHitResult SnoutVisHit;
+			if (World->SweepSingleByChannel(SnoutVisHit, HeadWorld, SnoutEnd, FQuat::Identity, ECC_Visibility, SphereShape, Params))
+			{
+				EvalSnoutHit(SnoutVisHit);
+			}
+
+			if (bSnoutHit)
+			{
+				const float SnoutPullback = -FMath::Clamp(SnoutSweepDist - SnoutMinDist + 16.f, 0.f, MaxPullbackCm);
+				Pullback = FMath::Min(Pullback, SnoutPullback);
+			}
+		}
+	}
+
+	return Pullback;
 }
 
 void APSRaptorCharacter::ComputeLateralWallYawLimits(float& OutMinYawDeg, float& OutMaxYawDeg) const
@@ -1380,25 +1421,32 @@ void APSRaptorCharacter::UpdateAmbientVocalizations(float DeltaTime, EPSRaptorSt
 	AmbientVocalTimer -= DeltaTime;
 	if (AmbientVocalTimer <= 0.f)
 	{
-		AmbientVocalTimer = FMath::FRandRange(5.0f, 10.0f);
+		AmbientVocalTimer = FMath::FRandRange(11.0f, 18.0f);
 		if (State == EPSRaptorState::Patrol)
 		{
-			// Patrol Raptor_Call strictly in 2-legged bipedal stance only; 4-legged prowling uses soft growl/rumble only
-			if (!IsQuadrupedStance() && FMath::FRand() < 0.45f)
+			// Patrol Raptor_Call strictly in 2-legged bipedal stance only; drastically reduce Raptor_Rumble frequency!
+			const float Roll = FMath::FRand();
+			if (!IsQuadrupedStance() && Roll < 0.45f)
 			{
 				UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Call, GetHeadAudioLocation(), 1.65f, FMath::FRandRange(0.95f, 1.05f));
+				TriggerVocalMouthOpen(42.f, 1.35f);
+			}
+			else if (Roll < 0.85f)
+			{
+				UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Soft_Growl, GetHeadAudioLocation(), 1.45f, FMath::FRandRange(0.95f, 1.05f));
+				TriggerVocalMouthOpen(20.f, 0.85f);
 			}
 			else
 			{
-				const TCHAR* QuadVocal = FMath::RandBool() ? PSAudioPaths::Raptor_Rumble : PSAudioPaths::Raptor_Soft_Growl;
-				UPSAudioHelper::PlayRaptorSpatialSound(this, QuadVocal, GetHeadAudioLocation(), 1.55f, FMath::FRandRange(0.95f, 1.05f));
+				UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Rumble, GetHeadAudioLocation(), 1.35f, FMath::FRandRange(0.95f, 1.05f));
+				TriggerVocalMouthOpen(16.f, 0.80f);
 			}
 		}
 		else
 		{
-			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
+			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.50f);
+			TriggerVocalMouthOpen(24.f, 0.90f);
 		}
-		VocalJawPulseTimer = 0.85f;
 	}
 }
 
@@ -1420,16 +1468,16 @@ void APSRaptorCharacter::UpdateBreathAudio(EPSRaptorState State)
 		if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
 		{
 			const float DistToPlayer = FVector::Dist(GetActorLocation(), PlayerPawn->GetActorLocation());
-			if (DistToPlayer <= 1000.f)
+			if (DistToPlayer <= 650.f)
 			{
-				const float ProximityAlpha = FMath::Clamp(1.f - (DistToPlayer / 1000.f), 0.f, 1.f);
-				TargetVolume = FMath::Lerp(0.45f, 0.95f, ProximityAlpha);
+				const float ProximityAlpha = FMath::Clamp(1.f - (DistToPlayer / 650.f), 0.f, 1.f);
+				TargetVolume = FMath::Lerp(0.22f, 0.50f, ProximityAlpha);
 			}
-			else if (DistToPlayer <= 1200.f && BreathAudioComp && BreathAudioComp->IsPlaying())
+			else if (DistToPlayer <= 800.f && BreathAudioComp && BreathAudioComp->IsPlaying())
 			{
-				// Hysteresis fade zone (1000..1200 cm) to prevent abrupt cutoffs
-				const float FadeAlpha = FMath::Clamp(1.f - ((DistToPlayer - 1000.f) / 200.f), 0.f, 1.f);
-				TargetVolume = 0.45f * FadeAlpha;
+				// Hysteresis fade zone (650..800 cm) to prevent abrupt cutoffs
+				const float FadeAlpha = FMath::Clamp(1.f - ((DistToPlayer - 650.f) / 150.f), 0.f, 1.f);
+				TargetVolume = 0.22f * FadeAlpha;
 			}
 		}
 	}
@@ -1551,16 +1599,17 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 	const float CrouchA = FMath::Clamp(Pose.CrouchStalkAlpha, 0.f, 1.f);
 	const float SprintPumpA = FMath::Clamp(Pose.ArmSprintPumpAlpha, 0.f, 1.f);
 	const float RunStableA = FMath::Clamp(FMath::Max(SprintPumpA, Pose.RunStabilityAlpha), 0.f, 1.f);
-	const float RunRollDamp = FMath::Lerp(1.0f, 0.50f, RunStableA);   // 50% reduced left/right roll during fast runs/chases
-	const float RunYawDamp = FMath::Lerp(1.0f, 0.35f, RunStableA);    // Keep pelvis & spine driving straight forward while sprinting
+	const float RunRollDamp = FMath::Lerp(1.0f, 0.25f, RunStableA);   // Damp pelvis/spine roll by 75% during sprint so lean never stacks
+	const float RunYawDamp = FMath::Lerp(1.0f, 0.30f, RunStableA);    // Keep pelvis & spine driving straight forward while sprinting
 	const float SinGait = FMath::Sin(GaitRad);
 	const float CosGait = FMath::Cos(GaitRad);
 	const float BreathWave = FMath::Sin(IdleBreathTime);
 
-	// 1. Pelvis weight shift & grounded vertical compression (50% reduced running lean)
-	const float PelvisPitch = -Pose.SpinePitchDeg * 0.16f - FMath::Max(0.f, FMath::Sin(2.f * GaitRad + 0.35f)) * 3.0f * StrideW;
-	const float PelvisYaw = (-CosGait * 6.5f * StrideW * RunYawDamp) + Pose.SpineYawDeg * 0.2f;
-	const float PelvisRoll = ((-SinGait * 2.8f * StrideW) - Pose.TurnBankDeg * 0.22f) * RunRollDamp;
+	// 1. Pelvis weight shift & smooth weighted vertical compression (zero snappy jitter)
+	const float SmoothStridePulse = 0.5f - 0.5f * FMath::Cos(2.f * GaitRad);
+	const float PelvisPitch = -Pose.SpinePitchDeg * 0.16f - SmoothStridePulse * 1.8f * StrideW;
+	const float PelvisYaw = (-CosGait * 5.0f * StrideW * RunYawDamp) + Pose.SpineYawDeg * 0.2f;
+	const float PelvisRoll = ((-SinGait * 1.8f * StrideW) - Pose.TurnBankDeg * 0.18f) * RunRollDamp;
 	SetBoneDelta(TEXT("def_c_hips_joint_02"), PelvisPitch, PelvisYaw, PelvisRoll);
 
 	// 2. Fallback FK leg stride (only used if 2-bone Foot IK is disabled or chains unavailable)
@@ -1911,7 +1960,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				}
 			}
 
-			const float MinAllowedToeZ = Pose.GroundZ + 1.0f;
+			const float MinAllowedToeZ = Pose.GroundZ + 0.5f;
 			if (MinToeWorldZ < MinAllowedToeZ)
 			{
 				const float LiftCorrectionZ = MinAllowedToeZ - MinToeWorldZ;
@@ -2149,12 +2198,13 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(32.0f);
+	EnsurePredatorEyeLensMaterial(30.0f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
-	const float ImpactCompZ = -FMath::Max(0.f, FMath::Sin(2.f * PhaseRad + 0.35f)) * (5.0f * ScaleRatio);
-	const float LateralShiftY = FMath::Sin(PhaseRad) * (1.2f * ScaleRatio);
+	const float SmoothImpact = 0.5f - 0.5f * FMath::Cos(2.f * PhaseRad);
+	const float ImpactCompZ = -SmoothImpact * (6.5f * ScaleRatio);
+	const float LateralShiftY = FMath::Sin(PhaseRad) * (0.7f * ScaleRatio);
 	const float GroundZ = ComputeGroundZ();
 	const float WallPullbackX = ComputeForwardWallPullback();
 
@@ -2162,9 +2212,9 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 134.f;
 		const float ForwardX = (WallPullbackX < -0.5f) ? WallPullbackX : 8.f;
-		// Predatory 2-legged sprint with 50% reduced left/right lean (±4.2 deg) and head held up staring forward
-		IndoraptorPivot->SetRelativeLocation(FVector(ForwardX, LateralShiftY, -CapsuleHalfHeight - 12.f + ImpactCompZ));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-11.f, 0.f, FMath::Sin(PhaseRad) * 4.2f));
+		// Stable physics-grounded 2-legged sprint with very subtle lean (±1.4 deg) and steady head locked forward
+		IndoraptorPivot->SetRelativeLocation(FVector(ForwardX, LateralShiftY, -CapsuleHalfHeight - 10.f + ImpactCompZ));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-11.f, 0.f, FMath::Sin(PhaseRad) * 1.4f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -2177,23 +2227,23 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 
 	// Right leg planted solidly on GroundZ (stance, zero toe clipping/floating); Left leg lifted cleanly in mid-swing
 	const FVector PreviewRightFoot = FloorCenter + Forward2D * (16.f * ScaleRatio) + Right2D * FootLateralOffset;
-	const FVector PreviewLeftFoot = FloorCenter + Forward2D * (36.f * ScaleRatio) - Right2D * FootLateralOffset + FVector(0.f, 0.f, 46.f * ScaleRatio);
+	const FVector PreviewLeftFoot = FloorCenter + Forward2D * (36.f * ScaleRatio) - Right2D * FootLateralOffset + FVector(0.f, 0.f, 44.f * ScaleRatio);
 
 	FPSRaptorBonePoseParams Pose;
 	Pose.GaitPhaseRad = PhaseRad;
 	Pose.StrideWeight = 1.18f;
-	Pose.TurnBankDeg = 3.2f;
-	Pose.TailAmpDeg = 3.4f;                   // Heavy counterbalance tail
+	Pose.TurnBankDeg = 1.2f;
+	Pose.TailAmpDeg = 3.0f;                   // Heavy counterbalance tail
 	Pose.TailWavePhaseRad = PhaseRad + 0.55f;
 	Pose.TailPitchBiasDeg = -10.f;
 	Pose.TailTipWiggleWeight = 0.f;
 	Pose.SpinePitchDeg = -22.f;               // Hunched predatory sprint spine
-	Pose.SpineYawDeg = 1.f;
-	Pose.NeckPitchDeg = 14.f;                 // Head up, staring menacingly forward/slightly up
-	Pose.HeadLevelCompPitchDeg = 24.f;        // Eye lock forward (45/55 upper+lower jaw split applied automatically!)
+	Pose.SpineYawDeg = 0.5f;
+	Pose.NeckPitchDeg = 14.f;                 // Head up, staring menacingly forward
+	Pose.HeadLevelCompPitchDeg = 22.f;        // Steady predator head lock
 	Pose.NeckYawDeg = 0.f;
-	Pose.HeadRollDeg = -FMath::Sin(PhaseRad) * 3.5f;
-	Pose.JawOpenDeg = bOpenJaw ? 46.f : 6.f;  // Wide-open balanced 45% upper / 55% lower jaw gape
+	Pose.HeadRollDeg = -FMath::Sin(PhaseRad) * 1.4f;
+	Pose.JawOpenDeg = bOpenJaw ? 48.f : 3.f;  // Mostly closed/slightly parted (~3 deg) during silent run; 48 deg when vocalizing
 	Pose.ArmSprintPumpAlpha = 1.0f;           // Inward-tucked pumping sprint arms
 	Pose.RunStabilityAlpha = 1.0f;
 	Pose.CrouchStalkAlpha = 0.f;
@@ -2211,7 +2261,66 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 
 void APSRaptorCharacter::ApplyPreviewChaseRunPose(float GaitPhase)
 {
-	ApplyPreviewStridePose(GaitPhase, true);
+	// M23: Stable running pose with mostly closed/slightly parted mouth (~3 deg) and very subtle 1.4 deg lean
+	ApplyPreviewStridePose(GaitPhase, false);
+}
+
+void APSRaptorCharacter::ApplyPreviewVocalOpenPose(float JawDeg)
+{
+	if (!bHasIndoraptorMesh || !IndoraptorPoseableMesh)
+	{
+		return;
+	}
+
+	EnsurePredatorEyeLensMaterial(30.0f);
+
+	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
+	const float GroundZ = ComputeGroundZ();
+	const float WallPullbackX = ComputeForwardWallPullback();
+
+	if (IndoraptorPivot)
+	{
+		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 134.f;
+		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - 6.f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-6.f, 0.f, 0.f));
+		IndoraptorPivot->UpdateComponentToWorld();
+		IndoraptorPoseableMesh->UpdateComponentToWorld();
+	}
+
+	const FVector ActorLoc = GetActorLocation();
+	const FVector Forward2D = GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
+	const float FootLateralOffset = 30.5f * IndoraptorMeshScale3D.Y;
+	const FVector FloorCenter(ActorLoc.X, ActorLoc.Y, GroundZ);
+
+	FPSRaptorBonePoseParams Pose;
+	Pose.GaitPhaseRad = 0.f;
+	Pose.StrideWeight = 0.f;
+	Pose.TurnBankDeg = 0.f;
+	Pose.TailAmpDeg = 3.2f;
+	Pose.TailWavePhaseRad = 0.4f;
+	Pose.TailPitchBiasDeg = -8.f;
+	Pose.TailTipWiggleWeight = 0.f;
+	Pose.SpinePitchDeg = -10.f;
+	Pose.SpineYawDeg = 0.f;
+	Pose.NeckPitchDeg = 14.f;
+	Pose.HeadLevelCompPitchDeg = 10.f;
+	Pose.NeckYawDeg = 0.f;
+	Pose.HeadRollDeg = 0.f;
+	Pose.JawOpenDeg = FMath::Clamp(JawDeg, 10.f, 56.f); // Fierce sound-synced wide-open balanced 45/55 jaw!
+	Pose.ArmSprintPumpAlpha = 0.65f;
+	Pose.RunStabilityAlpha = 0.5f;
+	Pose.CrouchStalkAlpha = 0.f;
+	Pose.bUseFootIK = true;
+	Pose.GroundZ = GroundZ;
+	Pose.RightFootTargetWorld = FloorCenter + Forward2D * (8.f * ScaleRatio) + Right2D * FootLateralOffset;
+	Pose.LeftFootTargetWorld = FloorCenter - Forward2D * (12.f * ScaleRatio) - Right2D * FootLateralOffset;
+	Pose.bRightFootPlanted = true;
+	Pose.bLeftFootPlanted = true;
+	Pose.RightSwingLiftAlpha = 0.f;
+	Pose.LeftSwingLiftAlpha = 0.f;
+
+	ApplySkeletalBonePose(Pose);
 }
 
 void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
@@ -2507,17 +2616,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 
 	if (bMoving && EffectiveDeltaDist > KINDA_SMALL_NUMBER && EffectiveDeltaDist <= 240.f)
 	{
-		const float StrideLength = 210.f * ScaleRatio; // ~273 cm per full 2-step stride cycle at +30% scale
-		const float PrevGait = GaitCycleTime;
+		const float StrideLength = 210.f * ScaleRatio;
+		// Advance distance-driven gait phase; OnFootPlant() fires directly on exact IK foot-plant transition below!
 		GaitCycleTime += (EffectiveDeltaDist / StrideLength) * (2.f * PI);
-
-		const int32 PrevHalf = FMath::FloorToInt(PrevGait / PI);
-		const int32 NewHalf = FMath::FloorToInt(GaitCycleTime / PI);
-		if (NewHalf > PrevHalf)
-		{
-			const bool bIsRightFoot = ((NewHalf & 1) == 0);
-			OnFootPlant(bIsRightFoot);
-		}
 	}
 
 	// Organic Patrol head/neck wandering & stationary-only brief 2-legged scan transitions
@@ -2615,11 +2716,11 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		bSearchStandingScan = false;
 	}
 
-	// Subtle organic occasional mouth open/close breathing/clicking during Patrol & Search/Scan modes
+	// Natural brief 2-3s mouth-open snarl/breath (~18-26 deg) every 9-16s across Patrol/Search/Investigate/Chase
 	const bool bAllowOrganicJawClick = (!bIsBentDownCamping && RoarPoseTimer <= 0.f && GlassSlamTimer <= 0.f && !IsFlinching() && !bCaptureTriggered)
 		&& (bShowcaseMode
-			? (ActiveShowcaseAction == 1 || ActiveShowcaseAction == 2 || ActiveShowcaseAction == 5)
-			: (State == EPSRaptorState::Patrol || State == EPSRaptorState::Search || State == EPSRaptorState::Investigate));
+			? (ActiveShowcaseAction == 1 || ActiveShowcaseAction == 2 || ActiveShowcaseAction == 3 || ActiveShowcaseAction == 5)
+			: (State == EPSRaptorState::Patrol || State == EPSRaptorState::Search || State == EPSRaptorState::Investigate || State == EPSRaptorState::Chase));
 	float OrganicJawClickDeg = 0.f;
 	if (bAllowOrganicJawClick)
 	{
@@ -2630,12 +2731,14 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			{
 				OrganicJawClickDuration = 0.f;
 				OrganicJawClickElapsed = 0.f;
-				OrganicJawClickTimer = FMath::FRandRange(2.8f, 5.5f);
+				OrganicJawClickTimer = FMath::FRandRange(9.0f, 16.0f);
 			}
 			else
 			{
 				const float ClickAlpha = FMath::Clamp(OrganicJawClickElapsed / OrganicJawClickDuration, 0.f, 1.f);
-				OrganicJawClickDeg = FMath::Sin(PI * ClickAlpha) * 9.5f;
+				// Smooth open -> brief snarl hold -> smooth close
+				const float SnarlEnv = FMath::Pow(FMath::Sin(PI * ClickAlpha), 0.75f);
+				OrganicJawClickDeg = SnarlEnv * OrganicJawClickPeakDeg;
 			}
 		}
 		else
@@ -2643,7 +2746,8 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			OrganicJawClickTimer -= DeltaTime;
 			if (OrganicJawClickTimer <= 0.f)
 			{
-				OrganicJawClickDuration = FMath::FRandRange(0.55f, 1.05f);
+				OrganicJawClickDuration = FMath::FRandRange(2.0f, 3.0f);
+				OrganicJawClickPeakDeg = FMath::FRandRange(18.f, 26.f);
 				OrganicJawClickElapsed = 0.f;
 			}
 		}
@@ -2736,13 +2840,13 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		const float TailFreq = bBentDownCampActive ? 3.6f : (bCuriousTailMode ? 1.2f : (bChasing ? 4.4f : (bMoving ? 2.2f : 1.1f)));
 		TailWaveTime += DeltaTime * TailFreq;
 
-		// 50% reduced turn banking during fast runs/chases
+		// Very subtle turn banking during fast runs/chases (zero shakiness)
 		const float BankScale = bChasing
-			? 0.0325f
-			: (bMoving ? FMath::Lerp(0.015f, 0.0325f, SprintAlpha) : 0.f);
-		const float MaxBankDeg = (bChasing || SprintAlpha > 0.35f) ? 5.2f : 4.0f;
+			? 0.014f
+			: (bMoving ? FMath::Lerp(0.010f, 0.014f, SprintAlpha) : 0.f);
+		const float MaxBankDeg = 2.5f;
 		const float TurnBankDeg = FMath::Clamp(SmoothedYawRate * BankScale, -MaxBankDeg, MaxBankDeg);
-		const float TurnLeadYaw = bMoving ? FMath::Clamp(SmoothedYawRate * (bChasing ? 0.055f : 0.038f), -14.f, 14.f) : 0.f;
+		const float TurnLeadYaw = bMoving ? FMath::Clamp(SmoothedYawRate * (bChasing ? 0.045f : 0.035f), -12.f, 12.f) : 0.f;
 
 		// Periodic Chase snap-bite state machine (0.00-0.14s snap 44->4 deg, 0.14-0.20s clench 4 deg, 0.20-0.32s fling 4->44 deg)
 		const bool bCanChaseSnapBite = !IsFlinching() && !bCaptureTriggered && !bIsBentDownCamping
@@ -2821,7 +2925,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		float DesiredHeadLevelCompPitch = 0.f;
 		float DesiredNeckYaw = TargetHeadYaw + TurnLeadYaw * 0.55f;
 		float DesiredHeadRoll = TargetHeadRoll;
-		float DesiredJawOpen = 3.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime)) * 2.0f;
+		float DesiredJawOpen = 1.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime)) * 1.5f;
 		float DesiredArmSprintPumpAlpha = 0.f;
 		float DesiredTailPitchBias = 2.f;
 		float TailAmpDeg = bMoving ? 3.5f : 2.2f;
@@ -2951,25 +3055,19 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				TailAmpDeg = 3.2f;
 				break;
 
-			case 3: // Biped Chase Run (head up, eyes locked forward, wide-open balanced 45/55 jaw, 50% reduced lean)
+			case 3: // Biped Chase Run (stable physics-grounded sprint, head up, mostly closed mouth between vocalizations!)
 			{
-				DesiredPitch = -11.f + (bMoving ? -FMath::Max(0.f, FMath::Sin(2.f * GaitCycleTime + 0.35f)) * 2.6f : 0.f);
-				DesiredCrouch = -12.f;
+				const float SmoothRunWave = 0.5f - 0.5f * FMath::Cos(2.f * GaitCycleTime);
+				DesiredPitch = -11.f - (bMoving ? SmoothRunWave * 1.2f : 0.f);
+				DesiredCrouch = -10.f;
 				DesiredSpinePitch = -22.f;
 				DesiredNeckPitch = 14.f;
-				DesiredHeadLevelCompPitch = 24.f;
+				DesiredHeadLevelCompPitch = 22.f;
 				DesiredHeadRoll = 0.f;
-				const float StrideJawBounce = 0.5f + 0.5f * FMath::Sin(GaitCycleTime * 2.f + IdleBreathTime * 1.4f);
-				DesiredJawOpen = bChaseSnapBiteActive
-					? SnapBiteJawDeg
-					: FMath::Lerp(44.f, 50.f, StrideJawBounce);
-				if (bChaseSnapBiteActive)
-				{
-					bFastHeadResponse = true;
-				}
+				DesiredJawOpen = 2.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.8f)) * 2.0f;
 				DesiredArmSprintPumpAlpha = 1.0f;
 				DesiredTailPitchBias = -10.f;
-				TailAmpDeg = 3.2f;
+				TailAmpDeg = 3.0f;
 				break;
 			}
 
@@ -3140,12 +3238,14 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		}
 		else if (bChasing)
 		{
-			// Heavy grounded bipedal sprint: head lifted UP staring menacingly at player, eyes locked on player, wide-open balanced 45/55 jaw, 50% reduced lean
-			DesiredPitch = -11.f + (bMoving ? -FMath::Max(0.f, FMath::Sin(2.f * GaitCycleTime + 0.35f)) * 2.6f : 0.f);
-			DesiredCrouch = -12.f;
+			// Physics-grounded stable bipedal sprint: smooth weighted body beneath a steady predator head locked onto player,
+			// mostly closed/slightly parted mouth (2.5-4.5 deg) between sound-triggered vocalizations & organic 2-3s snarls!
+			const float SmoothRunWave = 0.5f - 0.5f * FMath::Cos(2.f * GaitCycleTime);
+			DesiredPitch = -11.f - (bMoving ? SmoothRunWave * 1.2f : 0.f);
+			DesiredCrouch = -10.f;
 			DesiredSpinePitch = -22.f;
 			DesiredNeckPitch = 14.f;
-			DesiredHeadLevelCompPitch = 24.f;
+			DesiredHeadLevelCompPitch = 22.f;
 			DesiredHeadRoll = 0.f;
 
 			// Lock gaze/eyes directly onto the player while chasing
@@ -3170,26 +3270,15 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 						const float LookPitchDeg = FMath::Clamp(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDir.Z, -1.f, 1.f))), -8.f, 22.f);
 						DesiredNeckYaw = LookYawDeg;
 						DesiredNeckPitch = 14.f + LookPitchDeg * 0.55f;
-						DesiredHeadLevelCompPitch = 24.f + LookPitchDeg * 0.45f;
+						DesiredHeadLevelCompPitch = 22.f + LookPitchDeg * 0.45f;
 					}
 				}
 			}
 
-			const float SpeedJawAlpha = FMath::Clamp((EffectiveSpeed2D - 140.f) / 220.f, 0.f, 1.f);
-			const float StrideJawBounce = 0.5f + 0.5f * FMath::Sin(GaitCycleTime * 2.f + IdleBreathTime * 1.4f);
-			const float RunningJawDeg = bChaseSnapBiteActive
-				? SnapBiteJawDeg
-				: FMath::Lerp(44.f, 50.f, StrideJawBounce);
-			DesiredJawOpen = bChaseSnapBiteActive
-				? SnapBiteJawDeg
-				: FMath::Lerp(32.f, RunningJawDeg, SpeedJawAlpha);
-			if (bChaseSnapBiteActive)
-			{
-				bFastHeadResponse = true;
-			}
+			DesiredJawOpen = 2.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.8f)) * 2.0f;
 			DesiredArmSprintPumpAlpha = 1.0f;
 			DesiredTailPitchBias = -10.f;
-			TailAmpDeg = 3.2f;
+			TailAmpDeg = 3.0f;
 		}
 		else if (State == EPSRaptorState::SneakAttack || State == EPSRaptorState::StalkAmbush)
 		{
@@ -3373,14 +3462,29 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredNeckPitch -= 3.f * Envelope;
 		}
 
-		// Smooth intermittent jaw-roar burst envelope (suppressed when jaw is forced closed or mid Chase snap-bite!)
-		if (!bForceClosedJaw && !bChaseSnapBiteActive)
+		// Sound-synced wide-open mouth (Call/Hiss/Scream/Screech) + organic 2-3s snarl every 9-16s (suppressed when jaw is forced closed!)
+		if (!bForceClosedJaw)
 		{
+			if (VocalMouthTimer > 0.f && VocalMouthDuration > KINDA_SMALL_NUMBER)
+			{
+				const float Progress = 1.f - FMath::Clamp(VocalMouthTimer / VocalMouthDuration, 0.f, 1.f);
+				float VocalEnv = 1.f;
+				if (Progress < 0.15f)
+				{
+					VocalEnv = FMath::SmoothStep(0.f, 0.15f, Progress);
+				}
+				else if (Progress > 0.70f)
+				{
+					VocalEnv = 1.f - FMath::SmoothStep(0.70f, 1.f, Progress);
+				}
+				DesiredJawOpen = FMath::Max(DesiredJawOpen, VocalMouthTargetDeg * VocalEnv);
+			}
+
 			if (JawRoarBurstTimer > 0.f && JawRoarBurstDuration > KINDA_SMALL_NUMBER)
 			{
 				const float BurstProgress = 1.f - FMath::Clamp(JawRoarBurstTimer / JawRoarBurstDuration, 0.f, 1.f);
 				const float RoarEnvelope = FMath::Pow(FMath::Sin(PI * BurstProgress), 0.65f);
-				DesiredJawOpen = FMath::Max(DesiredJawOpen, FMath::Lerp(10.f, 44.f, RoarEnvelope));
+				DesiredJawOpen = FMath::Max(DesiredJawOpen, FMath::Lerp(10.f, 46.f, RoarEnvelope));
 			}
 
 			if (VocalJawPulseTimer > 0.f)
@@ -3391,27 +3495,27 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 
 			if (OrganicJawClickDeg > 0.01f)
 			{
-				DesiredJawOpen = FMath::Max(DesiredJawOpen, 4.f + OrganicJawClickDeg);
+				DesiredJawOpen = FMath::Max(DesiredJawOpen, 2.f + OrganicJawClickDeg);
 			}
 		}
-		else if (bForceClosedJaw)
+		else
 		{
 			DesiredJawOpen = 0.f;
 		}
 
 		if (bMoving)
 		{
-			// 50% reduced left/right stride lean during Chase/fast sprint (±4.2 deg)
-			const float StrideRollAmp = bChasing ? 4.2f : FMath::Lerp(1.6f, 4.2f, SprintAlpha);
-			const float StrideYawAmp = bChasing ? 1.2f : FMath::Lerp(1.4f, 1.2f, SprintAlpha);
+			// Very subtle left/right stride lean during Chase/fast sprint (±1.4 deg, zero shakiness!)
+			const float StrideRollAmp = bChasing ? 1.4f : FMath::Lerp(1.0f, 1.4f, SprintAlpha);
+			const float StrideYawAmp = bChasing ? 0.9f : FMath::Lerp(1.0f, 0.9f, SprintAlpha);
 			DesiredRoll += FMath::Sin(GaitCycleTime) * StrideRollAmp;
 			DesiredYaw += FMath::Cos(GaitCycleTime) * StrideYawAmp;
 		}
 
-		// Clamp running DesiredRoll to [-6.2, +6.2] deg (50% reduced stride bank + turn bank)
+		// Clamp running DesiredRoll to [-2.8, +2.8] deg
 		if (bChasing || SprintAlpha > 0.35f)
 		{
-			DesiredRoll = FMath::Clamp(DesiredRoll, -6.2f, 6.2f);
+			DesiredRoll = FMath::Clamp(DesiredRoll, -2.8f, 2.8f);
 		}
 
 		// Permanent Forward Wall-Clip Sweep (14-ray multi-height fan up to -135 cm) & Lateral Wall Head-Yaw Clamp
@@ -3439,10 +3543,10 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 
 		CurrentCrouchOffset = FMath::FInterpTo(CurrentCrouchOffset, DesiredCrouch, DeltaTime, 5.5f);
 		CurrentBodyPitch = FMath::FInterpTo(CurrentBodyPitch, DesiredPitch, DeltaTime, BodyPitchInterpSpeed);
-		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 9.0f);
+		CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, DesiredRoll, DeltaTime, 8.0f);
 		if (bChasing || SprintAlpha > 0.35f)
 		{
-			CurrentBodyRoll = FMath::Clamp(CurrentBodyRoll, -6.2f, 6.2f);
+			CurrentBodyRoll = FMath::Clamp(CurrentBodyRoll, -2.8f, 2.8f);
 		}
 		CurrentBodyYaw = FMath::FInterpTo(CurrentBodyYaw, DesiredYaw, DeltaTime, 6.0f);
 		CurrentSpinePitch = FMath::FInterpTo(CurrentSpinePitch, DesiredSpinePitch, DeltaTime, BodyPitchInterpSpeed);
@@ -3458,15 +3562,15 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		CurrentArmSprintPumpAlpha = FMath::FInterpTo(CurrentArmSprintPumpAlpha, DesiredArmSprintPumpAlpha, DeltaTime, 7.f);
 		CurrentTailPitchBias = FMath::FInterpTo(CurrentTailPitchBias, DesiredTailPitchBias, DeltaTime, 5.f);
 
-		// Heavy grounded foot-plant compression (strictly <= 0 while moving so planted leg NEVER floats off GroundZ!)
-		const float ImpactWave = FMath::Max(0.f, FMath::Sin(2.f * GaitCycleTime + 0.35f));
-		const float ImpactAmp = (bChasing ? 11.5f : 4.5f) * (1.f - 0.45f * CurrentCrouchStalkAlpha);
+		// Smooth weighted sinusoidal foot-plant compression (-6.5 cm max, zero snappy jitter!)
+		const float SmoothImpactWave = 0.5f - 0.5f * FMath::Cos(2.f * GaitCycleTime);
+		const float ImpactAmp = (bChasing ? 6.5f : 3.5f) * (1.f - 0.45f * CurrentCrouchStalkAlpha);
 		const float PelvisBounceZ = bMoving
-			? (-ImpactWave * ImpactAmp)
-			: (FMath::Sin(IdleBreathTime) * 0.8f);
-		// Controlled lateral weight shift synced with 50% reduced running lean
+			? (-SmoothImpactWave * ImpactAmp)
+			: (FMath::Sin(IdleBreathTime) * 0.7f);
+		// Subtle lateral weight shift synced with stable running lean
 		const float LateralShiftY = bMoving
-			? (FMath::Sin(GaitCycleTime) * (bChasing ? 1.4f : FMath::Lerp(1.6f, 1.4f, SprintAlpha)))
+			? (FMath::Sin(GaitCycleTime) * (bChasing ? 0.8f : FMath::Lerp(1.0f, 0.8f, SprintAlpha)))
 			: 0.f;
 		const float RamKickX = (DoorRamPulseTimer > 0.f) ? FMath::Sin(DoorRamPulseTimer * 25.f) * 14.f : 0.f;
 
@@ -3516,6 +3620,18 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 
 			if (bShowcaseMovingAction)
 			{
+				// Trigger exact footstep audio on the exact frame each foot transitions to planted in Showcase mode
+				if (bRightPlanted && !bPrevRightInStance)
+				{
+					OnFootPlant(true);
+				}
+				if (bLeftPlanted && !bPrevLeftInStance)
+				{
+					OnFootPlant(false);
+				}
+				bPrevRightInStance = bRightPlanted;
+				bPrevLeftInStance = bLeftPlanted;
+
 				// Treadmill in-place stride targets for Showcase Gym inspection
 				const float RightCycle = bRightPlanted ? (PhaseMod / PI) : ((PhaseMod - PI) / PI);
 				const float LeftCycle = bLeftPlanted ? ((PhaseMod - PI) / PI) : (PhaseMod / PI);
@@ -3547,9 +3663,10 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 
 					if (bPlanted && !bPrevPlanted)
 					{
-						// Foot just planted: lock exact world-space contact point strictly at GroundZ
+						// Foot just planted: lock exact world-space contact point strictly at GroundZ & fire exact-frame footstep audio!
 						PinnedWorld = PredictedPlant;
 						PinnedWorld.Z = GroundZ;
+						OnFootPlant(SideSign > 0.f);
 					}
 					else if (!bPlanted && bPrevPlanted)
 					{
@@ -3617,8 +3734,8 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		Pose.NeckPitchDeg = CurrentHeadPitch;
 		Pose.HeadLevelCompPitchDeg = CurrentHeadLevelCompPitch;
 		Pose.NeckYawDeg = CurrentHeadYaw;
-		// During Chase sprint, strongly counter-stabilize head roll so shining yellow eyes stay locked directly onto player!
-		Pose.HeadRollDeg = (bChasing && DisappointedShakeTimer <= 0.f) ? (-CurrentBodyRoll * 0.85f) : CurrentHeadRoll;
+		// During Chase sprint, 100% counter-stabilize head roll so the steady predator head stays dead-locked onto target!
+		Pose.HeadRollDeg = (bChasing && DisappointedShakeTimer <= 0.f) ? -CurrentBodyRoll : CurrentHeadRoll;
 		Pose.JawOpenDeg = CurrentJawOpen;
 		Pose.ArmSprintPumpAlpha = CurrentArmSprintPumpAlpha;
 		Pose.RunStabilityAlpha = SprintAlpha;
@@ -4120,6 +4237,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 		if (HissSound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetHeadAudioLocation(), FRotator::ZeroRotator, 1.85f, 1.0f, 0.0f, UPSAudioHelper::GetRaptorSpatialAttenuation());
+			TriggerVocalMouthOpen(44.f, 1.15f);
 		}
 		else if (OldState != NewState)
 		{
@@ -4172,7 +4290,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 		if (OldState != NewState)
 		{
 			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
-			VocalJawPulseTimer = 0.85f;
+			TriggerVocalMouthOpen(24.f, 0.90f);
 		}
 	}
 	else

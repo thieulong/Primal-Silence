@@ -256,13 +256,17 @@ void UPSAudioHelper::PlayRandomRaptorPatrolVocal(
 	const FVector& Location,
 	float VolumeMultiplier)
 {
-	static int32 LastPatrolIndex = INDEX_NONE;
-	const TCHAR* Path = PickNonRepeatingPath(
-		PSAudioPaths::Raptor_PatrolVocals,
-		UE_ARRAY_COUNT(PSAudioPaths::Raptor_PatrolVocals),
-		LastPatrolIndex);
+	// Keep Raptor_Rumble rare (~20% chance, never twice in a row) and favor subtle Raptor_Soft_Growl (~80%)
+	// while keeping Raptor_Call strictly gated to 2-legged bipedal Patrol roars/scans.
+	static bool bLastWasRumble = false;
+	const bool bPlayRumble = !bLastWasRumble && (FMath::FRand() < 0.20f);
+	bLastWasRumble = bPlayRumble;
 
-	const float Pitch = FMath::FRandRange(0.95f, 1.05f);
+	const TCHAR* Path = bPlayRumble
+		? PSAudioPaths::Raptor_Rumble
+		: PSAudioPaths::Raptor_Soft_Growl;
+
+	const float Pitch = FMath::FRandRange(0.93f, 1.06f);
 	PlayRaptorSpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
 }
 
@@ -307,7 +311,7 @@ void UPSAudioHelper::PlayRaptorSpotVocal(
 {
 	const TCHAR* Path = (DistToPlayerCm <= 1200.0f)
 		? PSAudioPaths::Raptor_Growl
-		: PSAudioPaths::Raptor_Rumble;
+		: ((FMath::FRand() < 0.25f) ? PSAudioPaths::Raptor_Rumble : PSAudioPaths::Raptor_Soft_Growl);
 
 	const float Pitch = FMath::FRandRange(0.96f, 1.04f);
 	PlayRaptorSpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);

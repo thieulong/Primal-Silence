@@ -1694,23 +1694,42 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// Nearby Hiding Ambush: only when player is actually heard/seen (never blind through walls!) with >= 60s cooldown
+	// Nearby Hiding Ambush: only when player is actually heard/seen AND NOT separated by a solid wall!
+	// NEVER transition directly to Chase without live bCurrentlySeesPlayer Line-of-Sight.
 	if (CurrentState != EPSRaptorState::Chase && RefPlayer && GetPawn() && NearbyHidingAmbushCooldown <= 0.f)
 	{
 		FPSPlayerStealthSnapshot NoisePlayerSnap;
 		QueryPlayerStealth(const_cast<APSPlayerCharacter*>(RefPlayer), NoisePlayerSnap);
-		const float DistToPlayer = FVector::Dist(GetPawn()->GetActorLocation(), RefPlayer->GetActorLocation());
+		const FVector RaptorLoc = GetPawn()->GetActorLocation();
+		const FVector PlayerLoc = RefPlayer->GetActorLocation();
+		const float DistToPlayer = FVector::Dist(RaptorLoc, PlayerLoc);
 		FString RecentTag;
 		float RecentAge = 999.f;
 		const bool bHeardRecently = HeardPlayerRecently(RecentTag, RecentAge) && (RecentAge <= 5.0f);
+
+		bool bNotBlockedByWall = bCurrentlySeesPlayer;
+		if (!bNotBlockedByWall && DistToPlayer <= NearbyHidingAmbushRange)
+		{
+			if (UWorld* World = GetWorld())
+			{
+				double PathLen = 0.0;
+				if (UNavigationSystemV1::GetPathLength(World, RaptorLoc, PlayerLoc, PathLen) == ENavigationQueryResult::Success &&
+				    PathLen <= 1100.0)
+				{
+					bNotBlockedByWall = true;
+				}
+			}
+		}
+
 		if (DistToPlayer <= NearbyHidingAmbushRange &&
 		    (bCurrentlySeesPlayer || bHeardRecently) &&
+		    bNotBlockedByWall &&
 		    (NoisePlayerSnap.bIsCrouched || NoisePlayerSnap.bIsHidden) &&
 		    !IsPlayerLookingAtRaptor(RefPlayer, 65.f))
 		{
-			LastKnownPlayerLocation = RefPlayer->GetActorLocation();
-			LastKnownPlayerVelocity = RefPlayer->GetVelocity();
-			if (FMath::FRand() < 0.20f)
+			LastKnownPlayerLocation = bCurrentlySeesPlayer ? PlayerLoc : Stimulus.StimulusLocation;
+			LastKnownPlayerVelocity = bCurrentlySeesPlayer ? RefPlayer->GetVelocity() : FVector::ZeroVector;
+			if (bCurrentlySeesPlayer && FMath::FRand() < 0.20f)
 			{
 				if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
 				{
@@ -1906,7 +1925,42 @@ void APSRaptorAIController::Tick(float DeltaTime)
 			}
 			else if (CurrentState != EPSRaptorState::Chase && CurrentState != EPSRaptorState::SneakAttack)
 			{
-				// Nearby Hiding Ambush: REQUIRE actual Line-of-Sight OR recent heard noise (<= 5.0s) — NEVER camp blindly through walls!
+				// Helper: verify unobstructed ECC_Visibility LOS OR short walkable NavMesh path (<= 1100 cm)
+				// so the raptor NEVER detects or rushes a player through a solid tunnel wall!
+				auto HasUnobstructedOrShortNavPath = [this, Raptor, Player]() -> bool
+				{
+					if (bCurrentlySeesPlayer)
+					{
+						return true;
+					}
+					if (!Raptor || !Player)
+					{
+						return false;
+					}
+					UWorld* World = GetWorld();
+					if (!World)
+					{
+						return false;
+					}
+					const FVector StartEye = Raptor->GetActorLocation() + FVector(0.f, 0.f, 90.f);
+					const FVector EndEye = Player->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+					FHitResult LosHit;
+					FCollisionQueryParams LosParams(SCENE_QUERY_STAT(RaptorBehindHearLOS), false, Raptor);
+					LosParams.AddIgnoredActor(Player);
+					if (!World->LineTraceSingleByChannel(LosHit, StartEye, EndEye, ECC_Visibility, LosParams))
+					{
+						return true;
+					}
+					double PathLen = 0.0;
+					if (UNavigationSystemV1::GetPathLength(World, Raptor->GetActorLocation(), Player->GetActorLocation(), PathLen) == ENavigationQueryResult::Success &&
+					    PathLen <= 1100.0)
+					{
+						return true;
+					}
+					return false;
+				};
+
+				// Nearby Hiding Ambush: REQUIRE actual Line-of-Sight OR recent heard noise (<= 5.0s) AND no solid wall between them!
 				FString RecentHeardTag;
 				float RecentHeardAge = 999.f;
 				const bool bHeardRecentlyForAmbush = HeardPlayerRecently(RecentHeardTag, RecentHeardAge) && (RecentHeardAge <= 5.0f);
@@ -1915,23 +1969,26 @@ void APSRaptorAIController::Tick(float DeltaTime)
 				    Dist <= NearbyHidingAmbushRange &&
 				    (Snapshot.bIsCrouched || Snapshot.bIsHidden) &&
 				    !IsPlayerLookingAtRaptor(Player, 65.f) &&
-				    (CurrentState == EPSRaptorState::Patrol || CurrentState == EPSRaptorState::Investigate))
+				    (CurrentState == EPSRaptorState::Patrol || CurrentState == EPSRaptorState::Investigate) &&
+				    HasUnobstructedOrShortNavPath())
 				{
 					NearbyHidingAmbushCooldown = 65.f;
 					PatrolCornerCampCooldown = FMath::Max(PatrolCornerCampCooldown, 60.f);
-					LastKnownPlayerLocation = Player->GetActorLocation();
-					LastKnownPlayerVelocity = Player->GetVelocity();
+					LastKnownPlayerLocation = bCurrentlySeesPlayer ? Player->GetActorLocation() : LastNoiseLocation;
+					LastKnownPlayerVelocity = bCurrentlySeesPlayer ? Player->GetVelocity() : FVector::ZeroVector;
 					bPendingNearbyHidingCamp = true;
 					TransitionToState(EPSRaptorState::StalkAmbush);
 				}
 
 				// Sensitive directional hearing fallback (Tier 2 = 10 m): standing movement within 1000 cm
-				// even directly behind the raptor alerts it; crouched movement (Tier 3 = 0 m) is completely silent!
+				// ONLY when unobstructed LOS OR walkable NavMesh path <= 1100 cm (NEVER through solid walls!);
+				// crouched movement (Tier 3 = 0 m) is completely silent!
 				BehindMovementCheckTimer -= DeltaTime;
 				if (BehindMovementCheckTimer <= 0.f)
 				{
 					BehindMovementCheckTimer = 0.25f;
-					if (!Snapshot.bIsHidden && !Snapshot.bIsCrouched && Snapshot.MoveSpeed > StillnessMaxMoveSpeed && Dist <= SensitiveBehindHearingRange)
+					if (!Snapshot.bIsHidden && !Snapshot.bIsCrouched && Snapshot.MoveSpeed > StillnessMaxMoveSpeed &&
+					    Dist <= SensitiveBehindHearingRange && HasUnobstructedOrShortNavPath())
 					{
 						bZone1GraceBroken = true;
 						LastNoiseLocation = Player->GetActorLocation();
@@ -1941,7 +1998,7 @@ void APSRaptorAIController::Tick(float DeltaTime)
 							LastPlayerHeardTime = World->GetTimeSeconds();
 							LastPlayerHeardTag = TEXT("Footstep");
 						}
-						if (CurrentState == EPSRaptorState::SuspiciousLockOn)
+						if (CurrentState == EPSRaptorState::SuspiciousLockOn && bCurrentlySeesPlayer)
 						{
 							bSkipNextChaseTelegraph = true;
 							TransitionToState(EPSRaptorState::Chase);

@@ -7,12 +7,12 @@
 class UInstancedStaticMeshComponent;
 
 /**
- * Procedural builder for L_DinoGym_Showcase — a bright, clean, well-lit 40m x 40m
- * Interactive Dinosaur Showcase Gym with:
- * - 1m metric floor grid (M_PS_WetConcrete + M_PS_DarkLabWall, zero checkerboard)
- * - 1m / 2m / 3m / 4m Scale Reference Wall right behind the showcase zone
+ * Procedural builder for DinoGym — a bright, clean, well-lit 50m x 50m x 16m
+ * Interactive Dinosaur Showcase Gym (expanded for Map 2's larger dinosaur) with:
+ * - 1m / 5m metric floor grid (M_PS_WetConcrete + M_PS_DarkLabWall, zero checkerboard)
+ * - 1m..10m Scale Reference Wall behind the showcase zone
  * - Glass-Door Barrier Test Corner (framed APSSlidingGlassDoor + observation glass + flanking corridor)
- * - Bright neutral studio lighting (locked AutoExposureBias = 1.6f, Min == Max == 0.35f)
+ * - Bright neutral 360-degree studio lighting (locked AutoExposureBias = +3.6f, Min == Max == 0.35f)
  * - ANavMeshBoundsVolume sizing, APlayerStart, and 1 real APSRaptorCharacter
  */
 UCLASS()
@@ -26,7 +26,7 @@ public:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
-	/** Constructs the complete 40m x 40m Dinosaur Showcase Gym in Editor or at runtime. */
+	/** Constructs the complete 50m x 50m x 16m Dinosaur Showcase Gym in Editor or at runtime. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "PrimalSilence|DinoGym")
 	void BuildDinoGym();
 

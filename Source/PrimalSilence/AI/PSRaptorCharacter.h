@@ -76,6 +76,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
 	void TriggerAmbientRoar();
 
+	/** Opens the raptor's mouth wide (using balanced 45% upper / 55% lower jaw split) synced to a vocalization (Call/Hiss/Scream/Screech). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
+	void TriggerVocalMouthOpen(float TargetDeg = 46.f, float DurationSec = 1.25f);
+
 	/** Overrides current Patrol movement speed (e.g., for AI random trot bursts up to 320 cm/s). */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Movement")
 	void SetCurrentPatrolSpeed(float NewSpeed);
@@ -140,9 +144,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewStridePose(float GaitPhase = 0.35f, bool bOpenJaw = true);
 
-	/** Applies an immediate in-memory Chase Run pose (head up, eyes locked forward, wide-open balanced 45/55 jaw, 50% reduced lean, shining yellow eyes). */
+	/** Applies an immediate in-memory Chase Run pose (head up, eyes locked forward, mostly closed/slightly parted mouth ~3 deg, subtle 1.4 deg lean, shining slit-pupil yellow eyes). */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewChaseRunPose(float GaitPhase = 0.25f);
+
+	/** Applies an immediate in-memory fierce vocal wide-open mouth pose (balanced 45/55 jaw split, shining slit-pupil yellow eyes, grounded feet) for verification inspection. */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void ApplyPreviewVocalOpenPose(float JawDeg = 48.0f);
 
 	/** Applies an immediate in-memory 4-legged bent-down stalker pose with upward-looking head for verification inspection. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
@@ -476,10 +484,16 @@ protected:
 	float SearchStandScanTimer = 4.0f;
 	bool bSearchStandingScan = false;
 
-	// Subtle organic occasional mouth open/close breathing/clicking during Patrol & Search
-	float OrganicJawClickTimer = 3.2f;
+	// Subtle organic brief 2-3s mouth-open snarl/breath (~18-26 deg) every 9-16s
+	float OrganicJawClickTimer = 11.0f;
 	float OrganicJawClickElapsed = 0.f;
 	float OrganicJawClickDuration = 0.f;
+	float OrganicJawClickPeakDeg = 22.f;
+
+	// Sound-synced wide-open mouth envelope (Call / Hiss / Scream / Screech)
+	float VocalMouthTimer = 0.f;
+	float VocalMouthDuration = 1.25f;
+	float VocalMouthTargetDeg = 46.f;
 
 	// Fast crisp 2-shake horizontal disappointed head shake (~0.8s)
 	float DisappointedShakeTimer = 0.f;

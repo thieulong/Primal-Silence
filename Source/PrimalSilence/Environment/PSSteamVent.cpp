@@ -19,6 +19,12 @@ APSSteamVent::APSSteamVent()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
+	// Milestone 23: Industrial white-grey, +50% thicker pressurized hot-steam cloud (same 8-18s cadence)
+	SteamColor = FLinearColor(0.66f, 0.70f, 0.74f, 1.0f);
+	PeakOpacity = 0.94f;
+	JetLengthCm = 340.0f;
+	JetSpreadCm = 185.0f;
+
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	RootComponent = SceneRoot;
 
@@ -68,7 +74,8 @@ void APSSteamVent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void APSSteamVent::EnsurePuffsInitialized()
 {
-	if (bPuffsInitialized && SteamPuffMeshes.Num() == NumSteamPuffs)
+	static constexpr int32 TargetSteamPuffs = 22;
+	if (bPuffsInitialized && SteamPuffMeshes.Num() == TargetSteamPuffs)
 	{
 		return;
 	}
@@ -95,18 +102,18 @@ void APSSteamVent::EnsurePuffsInitialized()
 	PuffSpinAngles.Reset();
 	PuffSpinRates.Reset();
 
-	SteamPuffMeshes.Reserve(NumSteamPuffs);
-	SteamPuffMaterials.Reserve(NumSteamPuffs);
-	PuffPhases.Reserve(NumSteamPuffs);
-	PuffRates.Reserve(NumSteamPuffs);
-	PuffLateralDirs.Reserve(NumSteamPuffs);
-	PuffSizeScales.Reserve(NumSteamPuffs);
-	PuffSpinAngles.Reserve(NumSteamPuffs);
-	PuffSpinRates.Reserve(NumSteamPuffs);
+	SteamPuffMeshes.Reserve(TargetSteamPuffs);
+	SteamPuffMaterials.Reserve(TargetSteamPuffs);
+	PuffPhases.Reserve(TargetSteamPuffs);
+	PuffRates.Reserve(TargetSteamPuffs);
+	PuffLateralDirs.Reserve(TargetSteamPuffs);
+	PuffSizeScales.Reserve(TargetSteamPuffs);
+	PuffSpinAngles.Reserve(TargetSteamPuffs);
+	PuffSpinRates.Reserve(TargetSteamPuffs);
 
 	static const float RateTable[7] = { 0.82f, 0.96f, 1.08f, 1.22f, 0.88f, 1.14f, 1.02f };
 
-	for (int32 i = 0; i < NumSteamPuffs; ++i)
+	for (int32 i = 0; i < TargetSteamPuffs; ++i)
 	{
 		const FName CompName = *FString::Printf(TEXT("SteamPuff_%02d"), i);
 		UStaticMeshComponent* PuffComp = NewObject<UStaticMeshComponent>(this, CompName);
@@ -140,16 +147,18 @@ void APSSteamVent::EnsurePuffsInitialized()
 			}
 		}
 
-		const float Angle = (static_cast<float>(i) / static_cast<float>(NumSteamPuffs)) * UE_TWO_PI
+		// First 6 puffs form a dense obscuring pressurized core; remaining 16 billow outward
+		const bool bIsCorePuff = (i < 6);
+		const float Angle = (static_cast<float>(i) / static_cast<float>(TargetSteamPuffs)) * UE_TWO_PI
 			+ VentRng.FRandRange(-0.22f, 0.22f);
-		const float Radial = VentRng.FRandRange(0.28f, 1.0f);
+		const float Radial = bIsCorePuff ? VentRng.FRandRange(0.08f, 0.42f) : VentRng.FRandRange(0.32f, 1.0f);
 
 		SteamPuffMeshes.Add(PuffComp);
 		SteamPuffMaterials.Add(MID);
-		PuffPhases.Add(static_cast<float>(i) / static_cast<float>(NumSteamPuffs));
+		PuffPhases.Add(static_cast<float>(i) / static_cast<float>(TargetSteamPuffs));
 		PuffRates.Add(RateTable[i % 7] * VentRng.FRandRange(0.92f, 1.08f));
 		PuffLateralDirs.Add(FVector2D(FMath::Cos(Angle) * Radial, FMath::Sin(Angle) * Radial));
-		PuffSizeScales.Add(VentRng.FRandRange(0.85f, 1.32f));
+		PuffSizeScales.Add(bIsCorePuff ? VentRng.FRandRange(1.18f, 1.55f) : VentRng.FRandRange(0.95f, 1.42f));
 		PuffSpinAngles.Add(VentRng.FRandRange(0.0f, UE_TWO_PI));
 		PuffSpinRates.Add((i % 2 == 0 ? 1.0f : -1.0f) * VentRng.FRandRange(0.45f, 1.15f));
 	}
@@ -334,14 +343,14 @@ void APSSteamVent::UpdateSteamPuffs(float DeltaTime, bool bPreviewMode)
 		}
 
 		const float SizeJitter = PuffSizeScales.IsValidIndex(i) ? PuffSizeScales[i] : 1.0f;
-		const float ScaleVal = FMath::Lerp(0.95f, 3.45f, FMath::Pow(T, 0.58f)) * SizeJitter;
+		const float ScaleVal = FMath::Lerp(1.25f, 4.35f, FMath::Pow(T, 0.56f)) * SizeJitter;
 		Puff->SetWorldScale3D(FVector(ScaleVal));
 		Puff->MarkRenderStateDirty();
 
 		if (SteamPuffMaterials.IsValidIndex(i) && SteamPuffMaterials[i])
 		{
-			const float LifeAlpha = (T < 0.16f) ? (T / 0.16f) : FMath::Pow(1.0f - (T - 0.16f) / 0.84f, 1.15f);
-			SteamPuffMaterials[i]->SetScalarParameterValue(TEXT("SmokeOpacity"), PeakOpacity * LifeAlpha * BurstEnv);
+			const float LifeAlpha = (T < 0.14f) ? (T / 0.14f) : FMath::Pow(1.0f - (T - 0.14f) / 0.86f, 0.92f);
+			SteamPuffMaterials[i]->SetScalarParameterValue(TEXT("SmokeOpacity"), FMath::Clamp(PeakOpacity * LifeAlpha * BurstEnv, 0.0f, 1.0f));
 			SteamPuffMaterials[i]->SetVectorParameterValue(TEXT("SmokeColor"), SteamColor);
 		}
 	}

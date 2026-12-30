@@ -607,20 +607,48 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
 
         b_orig_f, b_ext_f = a.get_actor_bounds(False)
 
-        # Milestone 22: Remove exact leaning black slab `Win_Post_A` (`SM_Win_Post_A`) outside S1 NorthHall West windows
-        # (loc=(1720, -3070, 0), slanted mesh geometry with pitch/roll=0)
+        # Milestone 23: Remove ALL leaning black slabs / outer window struts (`Win_Post*`, `SM_Win_Post*`,
+        # or ANY S1 exterior prop strictly outside the West window glass X < 1952 in Y in [-4400..-2400])!
         a_loc_wp = a.get_actor_location()
-        if (
-            (label == "Win_Post_A" or sm_name == "SM_Win_Post_A")
-            and a_loc_wp.x < 2100.0
-            and -3600.0 <= a_loc_wp.y <= -2900.0
-        ):
+        is_s1_north_west_exterior = (
+            not label.startswith(("PS_", "Bridge_", "S1_NavFloor_", "S2_"))
+            and -4400.0 <= b_orig_f.y <= -2400.0
+            and -150.0 <= b_orig_f.z <= 600.0
+            and (
+                (
+                    ("win_post" in lbl_l or "win_post" in sm_lower_check or "post_a" in sm_lower_check)
+                    and 1300.0 <= a_loc_wp.x <= 2180.0
+                )
+                or (1300.0 <= b_orig_f.x < 1952.0 and not any(k in sm_lower_check for k in ("floor", "ceiling", "glass")))
+            )
+        )
+        if is_s1_north_west_exterior:
             unreal.log(
-                f"[BuildSciFi] Removing leaning black window slab {label} ({sm_name}) at {a_loc_wp}"
+                f"[BuildSciFi] Removing S1 NorthHall West exterior leaning slab/post: "
+                f"{label} ({sm_name}) loc={a_loc_wp} orig=({b_orig_f.x:.1f},{b_orig_f.y:.1f},{b_orig_f.z:.1f})"
             )
             actor_sub.destroy_actor(a)
             removed_glitched_decals_planes += 1
             continue
+
+        # Milestone 23: Fix floor bump in S1_NorthHall (08) <-> Connecting Tunnel seam (X=[2050..2750], Y=[-4000..-2650])
+        # Force NoCollision + NoNav on decorative floor strips, sills, cables, buffers, thresholds, & thin floor lips
+        if (
+            not label.startswith(("PS_", "Bridge_Floor_", "S1_NavFloor_", "S2_"))
+            and 2050.0 <= b_orig_f.x <= 2750.0
+            and -4000.0 <= b_orig_f.y <= -2650.0
+            and b_ext_f.z <= 28.0
+            and 4.0 <= (b_orig_f.z + b_ext_f.z) <= 45.0
+            and (
+                any(k in sm_lower_check or k in lbl_l for k in (
+                    "trim", "sill", "cable", "wire", "buffer", "threshold", "strip", "lip",
+                    "seam", "mat", "frame", "rail", "pipe", "grate", "cover", "panel", "step",
+                ))
+                or ("floor" not in sm_lower_check and b_ext_f.z <= 14.0)
+            )
+        ):
+            force_actor_no_collision_no_nav(a)
+            nav_cleared_props += 1
 
         # Milestone 22: Remove stray leaning black rectangular slab / exterior strut outside S1 NorthHall West windows
         # (seen in M21 Shot 76 / M22 Shot 83 right outside the West window sill at X in [1400..2135], Y in [-3750..-3050])
@@ -1059,7 +1087,10 @@ def seal_windows_gaps_and_underfloor(world):
                 (f"{prefix}_Sill",   unreal.Vector(cx, cy, sill_z),                           unreal.Vector(jamb_d, span_len, 0.16), False),
             ]
         for plbl, ploc, pscale, pnav in parts:
-            spawn_visible_bulkhead_collar(cube_mesh, dark_wall_mat, plbl, ploc, unreal.Rotator(0, 0, 0), pscale, affect_nav=pnav)
+            bh_act = spawn_visible_bulkhead_collar(cube_mesh, dark_wall_mat, plbl, ploc, unreal.Rotator(0, 0, 0), pscale, affect_nav=pnav)
+            # Milestone 23: Floor sill trims must be strictly NoCollision so running across tunnel doorways never snags!
+            if bh_act and plbl.endswith("_Sill"):
+                force_actor_no_collision_no_nav(bh_act)
             bulkhead_collars.append(plbl)
             structural_seals.append(plbl)
 
@@ -1149,8 +1180,9 @@ def add_walkable_navmesh_floor_bridges():
     slabs = [
         # S1 South Corridor flush bridge (covers grate/trim seams between Y=-10800 and Y=-8600)
         ("S1_NavFloor_SouthHall",    unreal.Vector(2390.0, -9700.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(3.8, 22.0, 0.1)),
-        # S1 NorthHall (08) flattened flush floor slab (covers removed SM_Win_FloorBuffer_A lips so players sprint smoothly)
-        ("S1_NavFloor_NorthHall",    unreal.Vector(2390.0, -3650.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(4.4, 15.4, 0.1)),
+        # S1 NorthHall (08) <-> Connecting Tunnel continuous glass-smooth walkable bridge (Y=[-4460..-2500], top Z=10.15)
+        # Milestone 23: Eliminates any floor bump/snag when running out of the connecting tunnel into S1_NorthHall (08)!
+        ("S1_NavFloor_NorthHall",    unreal.Vector(2390.0, -3480.0, 5.15),  unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(4.6, 19.6, 0.1)),
         # S1 West Lab doorway & interior flush bridge (X in [-450, 1600], Y=-6080, top Z=10.0)
         ("S1_NavFloor_WestLab",      unreal.Vector(575.0,  -6080.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(20.5, 4.4, 0.1)),
         # S1 East Lab doorway & interior flush bridge (X in [3300, 4850], Y=-6480, top Z=10.0)
@@ -2134,11 +2166,11 @@ def ensure_dark_tunnel_ground_materials():
 
         s_col = mel.create_material_expression(steam_mat, unreal.MaterialExpressionVectorParameter, -420, -180)
         s_col.set_editor_property("parameter_name", "SmokeColor")
-        s_col.set_editor_property("default_value", unreal.LinearColor(0.78, 0.85, 0.90, 1.0))
+        s_col.set_editor_property("default_value", unreal.LinearColor(0.66, 0.70, 0.74, 1.0))
 
         s_op = mel.create_material_expression(steam_mat, unreal.MaterialExpressionScalarParameter, -420, 180)
         s_op.set_editor_property("parameter_name", "SmokeOpacity")
-        s_op.set_editor_property("default_value", 0.78)
+        s_op.set_editor_property("default_value", 0.94)
 
         puff_tex = eal.load_asset("/Game/Assets/Tools/Flare/T_PS_SmokePuff_Alpha")
         if puff_tex is not None:
@@ -2659,6 +2691,16 @@ def build_sunset_forest_exterior(world):
     #     Every rock is verified against interior AABBs via add_inst(..., enforce_interior_bbox=True).
     horizon_blocking_rocks = [
         # Shot 83 far-left & West window horizon wall (closed solid MountainRock + LargeBoulder formations!)
+        # Milestone 23: Dense staggered ridge covering the exact Shot 83 far-left sightline ray
+        # (X in [-4500..-1800], Y in [-6000..-3200]) so ZERO empty horizon strip remains!
+        ("MountainRock", -1950.0, -4950.0,   50.0,  34.0, 5.4),
+        ("MountainRock", -2350.0, -5450.0,   65.0,  96.0, 6.2),
+        ("MountainRock", -2950.0, -5150.0,   80.0, 160.0, 6.5),
+        ("MountainRock", -3600.0, -4850.0,   85.0,  18.0, 6.8),
+        ("MountainRock", -4200.0, -5350.0,   90.0, 125.0, 6.8),
+        ("MountainRock", -4300.0, -4300.0,   80.0,  62.0, 6.4),
+        ("LargeBoulder", -1850.0, -4350.0,   15.0,  48.0, 3.6),
+        ("LargeBoulder", -2200.0, -4750.0,   20.0, 138.0, 3.9),
         ("MountainRock", -2400.0, -3550.0,   40.0,  22.0, 5.2),
         ("MountainRock", -2750.0, -3950.0,   60.0,  78.0, 5.8),
         ("MountainRock", -3100.0, -4300.0,   75.0, 145.0, 6.2),

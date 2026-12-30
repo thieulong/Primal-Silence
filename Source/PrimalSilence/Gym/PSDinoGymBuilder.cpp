@@ -17,9 +17,9 @@
 
 namespace DinoGymConsts
 {
-	constexpr float ArenaHalfExtent = 2000.0f; // 40m x 40m showcase arena ([-2000..+2000])
-	constexpr float ArenaCeilingZ = 600.0f;    // Tall 6m studio bay
-	constexpr float WallThickness = 40.0f;
+	constexpr float ArenaHalfExtent = 2500.0f; // 50m x 50m showcase arena ([-2500..+2500]) ready for Map 2 giant dino!
+	constexpr float ArenaCeilingZ = 1600.0f;   // Tall 16m studio bay
+	constexpr float WallThickness = 50.0f;
 	constexpr float FloorThickness = 50.0f;
 }
 
@@ -208,7 +208,7 @@ void APSDinoGymBuilder::BuildDinoGym()
 		}
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("PSDinoGymBuilder: Built 40m x 40m Interactive Dinosaur Showcase Gym (%d spawned actors)."), SpawnedActors.Num());
+	UE_LOG(LogTemp, Log, TEXT("PSDinoGymBuilder: Built 50m x 50m x 16m Interactive Dinosaur Showcase Gym (%d spawned actors)."), SpawnedActors.Num());
 }
 
 void APSDinoGymBuilder::AddBoxInstance(UInstancedStaticMeshComponent* TargetISM, const FVector& MinCorner, const FVector& MaxCorner)
@@ -290,7 +290,7 @@ void APSDinoGymBuilder::BuildArenaGeometry()
 {
 	using namespace DinoGymConsts;
 
-	// Master 40m x 40m floor slab + tall 6m studio ceiling (CeilingMesh tagged for top-down visibility toggle)
+	// Master 50m x 50m floor slab + tall 16m studio ceiling (CeilingMesh tagged for top-down visibility toggle)
 	AddBoxInstance(FloorInstances,
 		FVector(-ArenaHalfExtent - WallThickness, -ArenaHalfExtent - WallThickness, -FloorThickness),
 		FVector(ArenaHalfExtent + WallThickness, ArenaHalfExtent + WallThickness, 0.0f));
@@ -298,13 +298,13 @@ void APSDinoGymBuilder::BuildArenaGeometry()
 		FVector(-ArenaHalfExtent - WallThickness, -ArenaHalfExtent - WallThickness, ArenaCeilingZ),
 		FVector(ArenaHalfExtent + WallThickness, ArenaHalfExtent + WallThickness, ArenaCeilingZ + FloorThickness));
 
-	// Clean 1m (100 cm) metric grid lines across the full 40m x 40m floor (accentuated every 5m, zero checkerboard!)
-	for (int32 Meter = -20; Meter <= 20; ++Meter)
+	// Clean 1m (100 cm) metric grid lines across the full 50m x 50m floor (accentuated every 5m, zero checkerboard!)
+	for (int32 Meter = -25; Meter <= 25; ++Meter)
 	{
 		const float Coord = static_cast<float>(Meter) * 100.0f;
 		const bool bMajor = (Meter % 5 == 0);
 		UInstancedStaticMeshComponent* TargetGrid = bMajor ? GridMajorInstances.Get() : GridMinorInstances.Get();
-		const float HalfLineW = bMajor ? 2.4f : 1.2f;
+		const float HalfLineW = bMajor ? 2.8f : 1.3f;
 		const float LineTopZ = bMajor ? 1.2f : 0.8f;
 
 		// X-parallel grid line
@@ -317,13 +317,13 @@ void APSDinoGymBuilder::BuildArenaGeometry()
 			FVector(Coord + HalfLineW, ArenaHalfExtent, LineTopZ));
 	}
 
-	// Subtle showcase center zone ring border (4m x 4m square around Indoraptor origin)
-	AddBoxInstance(BeaconCyanInstances, FVector(-200.0f, -203.0f, 0.4f), FVector(200.0f, -197.0f, 1.8f));
-	AddBoxInstance(BeaconCyanInstances, FVector(-200.0f,  197.0f, 0.4f), FVector(200.0f,  203.0f, 1.8f));
-	AddBoxInstance(BeaconCyanInstances, FVector(-203.0f, -200.0f, 0.4f), FVector(-197.0f, 200.0f, 1.8f));
-	AddBoxInstance(BeaconCyanInstances, FVector( 197.0f, -200.0f, 0.4f), FVector( 203.0f, 200.0f, 1.8f));
+	// Spacious showcase center zone ring border (8m x 8m square around dinosaur showcase origin)
+	AddBoxInstance(BeaconCyanInstances, FVector(-400.0f, -404.0f, 0.4f), FVector(400.0f, -396.0f, 1.8f));
+	AddBoxInstance(BeaconCyanInstances, FVector(-400.0f,  396.0f, 0.4f), FVector(400.0f,  404.0f, 1.8f));
+	AddBoxInstance(BeaconCyanInstances, FVector(-404.0f, -400.0f, 0.4f), FVector(-396.0f, 400.0f, 1.8f));
+	AddBoxInstance(BeaconCyanInstances, FVector( 396.0f, -400.0f, 0.4f), FVector( 404.0f, 400.0f, 1.8f));
 
-	// Clean 40m x 40m perimeter studio walls (snapped at corners, zero z-fighting)
+	// Clean 50m x 50m x 16m perimeter studio walls (snapped at corners, zero z-fighting)
 	AddBoxInstance(WallInstances, FVector(-ArenaHalfExtent - WallThickness, -ArenaHalfExtent, 0.0f), FVector(-ArenaHalfExtent, ArenaHalfExtent, ArenaCeilingZ));
 	AddBoxInstance(WallInstances, FVector(ArenaHalfExtent, -ArenaHalfExtent, 0.0f), FVector(ArenaHalfExtent + WallThickness, ArenaHalfExtent, ArenaCeilingZ));
 	AddBoxInstance(WallInstances, FVector(-ArenaHalfExtent - WallThickness, -ArenaHalfExtent - WallThickness, 0.0f), FVector(ArenaHalfExtent + WallThickness, -ArenaHalfExtent, ArenaCeilingZ));
@@ -332,22 +332,22 @@ void APSDinoGymBuilder::BuildArenaGeometry()
 
 void APSDinoGymBuilder::BuildScaleReferenceWall()
 {
-	// Sleek 10m-wide, 4.8m-tall calibration wall directly behind the Indoraptor showcase zone (X = +320 cm, facing -X)
-	// Allows immediate visual measurement of the +30% Indoraptor (~3.55-3.60m standing height) against 1m, 2m, 3m, 4m bars!
-	constexpr float WallFaceX = 305.0f;
-	constexpr float WallBackX = 335.0f;
-	constexpr float MinY = -500.0f;
-	constexpr float MaxY = 500.0f;
-	constexpr float WallTopZ = 480.0f;
+	// Sleek 14m-wide, 10.5m-tall calibration wall behind the showcase zone (X = +480 cm, facing -X)
+	// Scales cleanly from Indoraptor (~3.4m) up to Map 2's much larger dinosaur (up to 10m tall)!
+	constexpr float WallFaceX = 480.0f;
+	constexpr float WallBackX = 515.0f;
+	constexpr float MinY = -700.0f;
+	constexpr float MaxY = 700.0f;
+	constexpr float WallTopZ = 1050.0f;
 
 	// Main studio calibration backdrop wall + heavy steel framing columns
 	AddBoxInstance(WallInstances, FVector(WallFaceX, MinY, 0.0f), FVector(WallBackX, MaxY, WallTopZ));
-	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MinY - 16.0f, 0.0f), FVector(WallBackX + 8.0f, MinY, WallTopZ + 14.0f));
-	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MaxY, 0.0f), FVector(WallBackX + 8.0f, MaxY + 16.0f, WallTopZ + 14.0f));
-	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MinY - 16.0f, WallTopZ), FVector(WallBackX + 8.0f, MaxY + 16.0f, WallTopZ + 16.0f));
+	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MinY - 18.0f, 0.0f), FVector(WallBackX + 8.0f, MinY, WallTopZ + 16.0f));
+	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MaxY, 0.0f), FVector(WallBackX + 8.0f, MaxY + 18.0f, WallTopZ + 16.0f));
+	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MinY - 18.0f, WallTopZ), FVector(WallBackX + 8.0f, MaxY + 18.0f, WallTopZ + 18.0f));
 
 	// Vertical 1m calibration ruler ticks along the front face (X = WallFaceX - 3)
-	for (int32 MeterY = -5; MeterY <= 5; ++MeterY)
+	for (int32 MeterY = -7; MeterY <= 7; ++MeterY)
 	{
 		const float Y = static_cast<float>(MeterY) * 100.0f;
 		AddBoxInstance(TrimFrameInstances,
@@ -355,33 +355,30 @@ void APSDinoGymBuilder::BuildScaleReferenceWall()
 			FVector(WallFaceX, Y + 1.5f, WallTopZ));
 	}
 
-	// Half-meter subtle hairline reference bars (0.5m, 1.5m, 2.5m, 3.5m, 4.5m) so 3.55-3.60m is readable to ~5cm precision!
-	const float HalfMeterHeights[] = { 50.0f, 150.0f, 250.0f, 350.0f, 450.0f };
-	for (float Z : HalfMeterHeights)
+	// Half-meter subtle hairline reference bars (0.5m..9.5m)
+	for (int32 HalfM = 0; HalfM < 10; ++HalfM)
 	{
+		const float Z = static_cast<float>(HalfM) * 100.0f + 50.0f;
 		AddBoxInstance(TrimFrameInstances,
 			FVector(WallFaceX - 3.0f, MinY + 12.0f, Z - 1.5f),
 			FVector(WallFaceX, MaxY - 12.0f, Z + 1.5f));
 	}
 
-	// Crisp primary horizontal meter bars at 1m (100cm), 2m (200cm), 3m (300cm), and 4m (400cm)
-	// Using M_PS_HazardStripe + M_PS_EmissiveBeacon strips + left-side meter pip stacks (1 pip = 1m, 2 pips = 2m, etc.)
-	for (int32 Meter = 1; Meter <= 4; ++Meter)
+	// Crisp primary horizontal meter bars at 1m..10m
+	for (int32 Meter = 1; Meter <= 10; ++Meter)
 	{
 		const float Z = static_cast<float>(Meter) * 100.0f;
-		// Primary hazard stripe bar spanning the full wall
 		AddBoxInstance(HazardBarInstances,
 			FVector(WallFaceX - 5.0f, MinY + 6.0f, Z - 3.5f),
 			FVector(WallFaceX, MaxY - 6.0f, Z + 3.5f));
 
-		// Crisp emissive accent hairline centered on exact Z = Meter * 100cm (cyan for 1m/3m, amber for 2m/4m)
 		UInstancedStaticMeshComponent* AccentComp = (Meter % 2 == 1) ? BeaconCyanInstances.Get() : BeaconAmberInstances.Get();
 		AddBoxInstance(AccentComp,
 			FVector(WallFaceX - 6.5f, MinY + 6.0f, Z - 1.2f),
 			FVector(WallFaceX - 4.5f, MaxY - 6.0f, Z + 1.2f));
 
-		// Left-edge emissive meter pips (1..4 glowing ticks on left & right ends so height is instantly countable!)
-		for (int32 Pip = 0; Pip < Meter; ++Pip)
+		const int32 PipCount = FMath::Min(Meter, 5);
+		for (int32 Pip = 0; Pip < PipCount; ++Pip)
 		{
 			const float PipYLeft = MinY + 26.0f + Pip * 22.0f;
 			AddBoxInstance(AccentComp,
@@ -398,31 +395,21 @@ void APSDinoGymBuilder::BuildScaleReferenceWall()
 
 void APSDinoGymBuilder::BuildGlassBarrierTestCorner()
 {
-	// Glass-Door Barrier Test Corner at Y = +700 cm:
-	// - Central framed APSSlidingGlassDoor (280cm wide x 385cm tall) at (150, 700, 0), Yaw = 90 (spans X = [10..290])
-	// - Flanked by Observation Glass partitions on West (X = [-250..10]) and East (X = [290..550])
-	// - Solid East return wall at X = 550, Y = [700..1150]
-	// - Open 400cm+ flanking corridor around the West end (X < -250) and behind (Y = 1150) so pressing '='
-	//   demonstrates the Indoraptor testing/striking the closed glass door and smartly rerouting around!
-	constexpr float GlassWallY = 700.0f;
+	// Glass-Door Barrier Test Corner moved to Y = +1050 cm so center showcase arena stays wide open
+	constexpr float GlassWallY = 1050.0f;
 	constexpr float WallTopZ = 420.0f;
 
-	// West & East observation glass wings flanking the 280cm Sliding Glass Door opening at X = [10..290]
 	AddObservationGlassPartitionX(GlassWallY, -250.0f, 10.0f, WallTopZ);
 	AddObservationGlassPartitionX(GlassWallY, 290.0f, 550.0f, WallTopZ);
-	// Header above the 385cm Sliding Glass Door (Z = [385..WallTopZ])
 	AddBoxInstance(WallInstances, FVector(10.0f, GlassWallY - 13.0f, 385.0f), FVector(290.0f, GlassWallY + 13.0f, WallTopZ));
 
-	// Clean structural end posts & East return wall forming the test bay with an open West flanking corridor
 	AddBoxInstance(TrimFrameInstances, FVector(-268.0f, GlassWallY - 18.0f, 0.0f), FVector(-250.0f, GlassWallY + 18.0f, WallTopZ));
 	AddBoxInstance(TrimFrameInstances, FVector(550.0f, GlassWallY - 18.0f, 0.0f), FVector(568.0f, GlassWallY + 18.0f, WallTopZ));
-	AddBoxInstance(WallInstances, FVector(540.0f, GlassWallY + 18.0f, 0.0f), FVector(570.0f, 1150.0f, WallTopZ));
+	AddBoxInstance(WallInstances, FVector(540.0f, GlassWallY + 18.0f, 0.0f), FVector(570.0f, 1500.0f, WallTopZ));
 
-	// Floor hazard guide marking the glass barrier & flanking reroute lane
 	AddBoxInstance(HazardBarInstances, FVector(-250.0f, GlassWallY - 38.0f, 0.5f), FVector(550.0f, GlassWallY - 22.0f, 1.8f));
-	AddBoxInstance(BeaconAmberInstances, FVector(-390.0f, GlassWallY - 120.0f, 0.5f), FVector(-376.0f, 1020.0f, 1.8f));
+	AddBoxInstance(BeaconAmberInstances, FVector(-390.0f, GlassWallY - 120.0f, 0.5f), FVector(-376.0f, 1370.0f, 1.8f));
 
-	// Spawn the real 385cm APSSlidingGlassDoor (closed by default for barrier test)
 	if (APSSlidingGlassDoor* GlassDoor = SpawnGymActor<APSSlidingGlassDoor>(FVector(150.0f, GlassWallY, 0.0f), FRotator(0.0f, 90.0f, 0.0f), TEXT("PS_DinoGym_SlidingGlassDoor")))
 	{
 		GlassDoor->SetDoorOpen(false, true);
@@ -458,17 +445,17 @@ void APSDinoGymBuilder::BuildStudioLighting()
 		PP.ColorSaturation = FVector4(1.0f, 1.0f, 1.0f, 1.0f);
 	}
 
-	// 2. Physical Overhead Studio Softbox Light Rigs (anchored cleanly to ArenaCeilingZ = 600 cm)
+	// 2. Physical Overhead Studio Softbox Light Rigs (anchored cleanly to ArenaCeilingZ = 1600 cm for spacious 50m x 50m x 16m arena)
 	struct FStudioRigSpec { FVector Pos; float Intensity; float Radius; bool bCastShadows; const TCHAR* Name; };
 	const FStudioRigSpec StudioRigs[] = {
-		{ FVector(-350.0f,    0.0f, 520.0f), 9500.0f, 2400.0f, true,  TEXT("PS_DinoGym_KeyLight_Front") },
-		{ FVector( 120.0f, -380.0f, 520.0f), 7800.0f, 2200.0f, false, TEXT("PS_DinoGym_FillLight_Left") },
-		{ FVector( 120.0f,  380.0f, 520.0f), 7800.0f, 2200.0f, false, TEXT("PS_DinoGym_FillLight_Right") },
-		{ FVector(-750.0f, -550.0f, 520.0f), 6200.0f, 2200.0f, false, TEXT("PS_DinoGym_StudioGrid_SW") },
-		{ FVector(-750.0f,  550.0f, 520.0f), 6200.0f, 2200.0f, false, TEXT("PS_DinoGym_StudioGrid_NW") },
-		{ FVector( 150.0f,  860.0f, 520.0f), 7200.0f, 2000.0f, false, TEXT("PS_DinoGym_GlassCornerLight") },
-		{ FVector( 950.0f,    0.0f, 520.0f), 6000.0f, 2200.0f, false, TEXT("PS_DinoGym_EastArenaFill") },
-		{ FVector(-1150.0f,   0.0f, 520.0f), 6000.0f, 2200.0f, false, TEXT("PS_DinoGym_WestArenaFill") }
+		{ FVector(-500.0f,     0.0f, 1320.0f), 14500.0f, 3800.0f, true,  TEXT("PS_DinoGym_KeyLight_Front") },
+		{ FVector( 180.0f,  -620.0f, 1320.0f), 11800.0f, 3600.0f, false, TEXT("PS_DinoGym_FillLight_Left") },
+		{ FVector( 180.0f,   620.0f, 1320.0f), 11800.0f, 3600.0f, false, TEXT("PS_DinoGym_FillLight_Right") },
+		{ FVector(-1150.0f, -900.0f, 1320.0f), 10200.0f, 3600.0f, false, TEXT("PS_DinoGym_StudioGrid_SW") },
+		{ FVector(-1150.0f,  900.0f, 1320.0f), 10200.0f, 3600.0f, false, TEXT("PS_DinoGym_StudioGrid_NW") },
+		{ FVector( 150.0f,  1250.0f, 1320.0f), 11000.0f, 3400.0f, false, TEXT("PS_DinoGym_GlassCornerLight") },
+		{ FVector( 1350.0f,    0.0f, 1320.0f), 10200.0f, 3600.0f, false, TEXT("PS_DinoGym_EastArenaFill") },
+		{ FVector(-1550.0f,    0.0f, 1320.0f), 10200.0f, 3600.0f, false, TEXT("PS_DinoGym_WestArenaFill") }
 	};
 
 	const FLinearColor NeutralStudioWhite(0.97f, 0.985f, 1.0f, 1.0f);
@@ -477,41 +464,40 @@ void APSDinoGymBuilder::BuildStudioLighting()
 	{
 		// Suspended aluminum softbox frame + vertical ceiling struts + glowing diffuser panel
 		AddBoxInstance(TrimFrameInstances,
-			FVector(Rig.Pos.X - 90.0f, Rig.Pos.Y - 45.0f, Rig.Pos.Z + 12.0f),
-			FVector(Rig.Pos.X + 90.0f, Rig.Pos.Y + 45.0f, Rig.Pos.Z + 24.0f));
+			FVector(Rig.Pos.X - 110.0f, Rig.Pos.Y - 55.0f, Rig.Pos.Z + 12.0f),
+			FVector(Rig.Pos.X + 110.0f, Rig.Pos.Y + 55.0f, Rig.Pos.Z + 26.0f));
 		AddBoxInstance(TrimFrameInstances,
-			FVector(Rig.Pos.X - 72.0f, Rig.Pos.Y - 4.0f, Rig.Pos.Z + 24.0f),
-			FVector(Rig.Pos.X - 64.0f, Rig.Pos.Y + 4.0f, ArenaCeilingZ));
+			FVector(Rig.Pos.X - 88.0f, Rig.Pos.Y - 5.0f, Rig.Pos.Z + 26.0f),
+			FVector(Rig.Pos.X - 78.0f, Rig.Pos.Y + 5.0f, ArenaCeilingZ));
 		AddBoxInstance(TrimFrameInstances,
-			FVector(Rig.Pos.X + 64.0f, Rig.Pos.Y - 4.0f, Rig.Pos.Z + 24.0f),
-			FVector(Rig.Pos.X + 72.0f, Rig.Pos.Y + 4.0f, ArenaCeilingZ));
+			FVector(Rig.Pos.X + 78.0f, Rig.Pos.Y - 5.0f, Rig.Pos.Z + 26.0f),
+			FVector(Rig.Pos.X + 88.0f, Rig.Pos.Y + 5.0f, ArenaCeilingZ));
 		AddBoxInstance(StudioLightPanelInstances,
-			FVector(Rig.Pos.X - 80.0f, Rig.Pos.Y - 36.0f, Rig.Pos.Z + 6.0f),
-			FVector(Rig.Pos.X + 80.0f, Rig.Pos.Y + 36.0f, Rig.Pos.Z + 12.0f));
+			FVector(Rig.Pos.X - 96.0f, Rig.Pos.Y - 44.0f, Rig.Pos.Z + 6.0f),
+			FVector(Rig.Pos.X + 96.0f, Rig.Pos.Y + 44.0f, Rig.Pos.Z + 12.0f));
 
-		if (APointLight* Light = SpawnGymActor<APointLight>(Rig.Pos - FVector(0.0f, 0.0f, 6.0f), FRotator::ZeroRotator, Rig.Name))
+		if (APointLight* Light = SpawnGymActor<APointLight>(Rig.Pos - FVector(0.0f, 0.0f, 8.0f), FRotator::ZeroRotator, Rig.Name))
 		{
 			if (UPointLightComponent* PLC = Cast<UPointLightComponent>(Light->GetLightComponent()))
 			{
 				PLC->SetMobility(EComponentMobility::Movable);
 				PLC->SetLightColor(NeutralStudioWhite);
-				// Balanced studio intensity calibrated for +3.6 EV exposure lock (bright 360-deg clarity, zero blown-out white clipping)
-				PLC->SetIntensity(Rig.Intensity * 0.28f);
-				PLC->SetAttenuationRadius(Rig.Radius * 1.4f);
-				PLC->SetSourceRadius(36.0f);
+				// Balanced studio intensity calibrated for +3.6 EV exposure lock across 50m x 50m x 16m bay
+				PLC->SetIntensity(Rig.Intensity * 0.34f);
+				PLC->SetAttenuationRadius(Rig.Radius * 1.45f);
+				PLC->SetSourceRadius(48.0f);
 				PLC->SetCastShadows(Rig.bCastShadows);
 			}
 		}
 	}
 
-	// 3. Four Shadowless 360-degree Neutral-White Soft Fill Lights at Z = 180 cm around the center showcase pad
-	//    Evenly illuminates the Indoraptor's legs, underside, hands, and skin detail from every angle with zero dark silhouettes.
+	// 3. Four Shadowless 360-degree Neutral-White Soft Fill Lights at Z = 360 cm around the center showcase pad
 	struct FSoftFillSpec { FVector Pos; const TCHAR* Name; };
 	const FSoftFillSpec SoftFills[] = {
-		{ FVector( 240.0f,  420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_NE") },
-		{ FVector(-420.0f,  420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_NW") },
-		{ FVector( 240.0f, -420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_SE") },
-		{ FVector(-420.0f, -420.0f, 180.0f), TEXT("PS_DinoGym_SoftFill_SW") }
+		{ FVector( 420.0f,  680.0f, 360.0f), TEXT("PS_DinoGym_SoftFill_NE") },
+		{ FVector(-680.0f,  680.0f, 360.0f), TEXT("PS_DinoGym_SoftFill_NW") },
+		{ FVector( 420.0f, -680.0f, 360.0f), TEXT("PS_DinoGym_SoftFill_SE") },
+		{ FVector(-680.0f, -680.0f, 360.0f), TEXT("PS_DinoGym_SoftFill_SW") }
 	};
 	const FLinearColor SoftFillWhite(0.96f, 0.98f, 1.0f, 1.0f);
 	for (const FSoftFillSpec& Fill : SoftFills)
@@ -522,9 +508,9 @@ void APSDinoGymBuilder::BuildStudioLighting()
 			{
 				PLC->SetMobility(EComponentMobility::Movable);
 				PLC->SetLightColor(SoftFillWhite);
-				PLC->SetIntensity(950.0f);
-				PLC->SetAttenuationRadius(2400.0f);
-				PLC->SetSourceRadius(40.0f);
+				PLC->SetIntensity(1400.0f);
+				PLC->SetAttenuationRadius(3400.0f);
+				PLC->SetSourceRadius(52.0f);
 				PLC->SetCastShadows(false);
 			}
 		}
@@ -533,11 +519,10 @@ void APSDinoGymBuilder::BuildStudioLighting()
 
 void APSDinoGymBuilder::BuildShowcaseActors()
 {
-	// 1. Player Start facing the Indoraptor & Scale Reference Wall
-	SpawnGymActor<APlayerStart>(FVector(-720.0f, -120.0f, 100.0f), FRotator(0.0f, 10.0f, 0.0f), TEXT("PS_DinoGym_PlayerStart"));
+	// 1. Player Start facing the showcase pad & 10m Scale Reference Wall with clear spacious framing
+	SpawnGymActor<APlayerStart>(FVector(-860.0f, -140.0f, 100.0f), FRotator(0.0f, 10.0f, 0.0f), TEXT("PS_DinoGym_PlayerStart"));
 
-	// 2. Single Real APSRaptorCharacter (+30% Indoraptor, CapsuleHalfHeight = 148cm -> Spawn Z = 152cm)
-	// Positioned at origin facing -X toward the player, with the 1m/2m/3m/4m Scale Reference Wall directly behind at X = +305cm!
+	// 2. Single Real APSRaptorCharacter positioned at origin facing -X toward the player
 	SpawnGymActor<APSRaptorCharacter>(FVector(0.0f, 0.0f, 152.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_DinoGym_Indoraptor"));
 }
 
@@ -550,8 +535,8 @@ void APSDinoGymBuilder::UpdateNavMeshBounds()
 	}
 
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const FVector TargetOrigin(0.0f, 0.0f, 250.0f);
-	const FVector TargetExtent(2100.0f, 2100.0f, 350.0f);
+	const FVector TargetOrigin(0.0f, 0.0f, 750.0f);
+	const FVector TargetExtent(2600.0f, 2600.0f, 850.0f);
 
 	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
 	{

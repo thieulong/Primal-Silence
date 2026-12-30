@@ -130,10 +130,10 @@ void APSDynamicLightActor::BeginPlay()
 	ElapsedTime = FlickerPhaseOffset;
 	PatternStage = 0;
 	StageElapsed = 0.0f;
-	// Stagger initial steady/dim window so corridor lights begin flickering asynchronously right away
+	// Stagger initial long ON/OFF window asynchronously across corridors for moody horror pacing
 	StageDuration = (ResolvedPattern == EPSFlickerPattern::DyingTubeStruggle)
-		? FlickerRng.FRandRange(0.75f, 1.85f)
-		: FlickerRng.FRandRange(0.85f, 2.90f);
+		? FlickerRng.FRandRange(2.5f, 5.5f)
+		: FlickerRng.FRandRange(3.5f, 8.0f);
 
 	ApplyModeConfiguration();
 }
@@ -249,8 +249,8 @@ void APSDynamicLightActor::Tick(float DeltaTime)
 
 float APSDynamicLightActor::EvaluateFailingBallastStutter(float DeltaTime)
 {
-	// Pattern A (Failing Ballast Stutter):
-	// steady 100% -> rapid triple-stutter (10% / 95% / 15% / 90% / 5%) -> brief dark pause (0.25s) -> snap back 100%
+	// Pattern A (Moody Failing Ballast):
+	// Long steady ON (4.5-9.0s) -> slow heavy electrical sputter (0.18-0.42s) -> long dark OFF blackout (2.5-6.0s) -> slow re-ignition
 	StageElapsed += DeltaTime;
 	if (StageElapsed >= StageDuration)
 	{
@@ -258,49 +258,50 @@ float APSDynamicLightActor::EvaluateFailingBallastStutter(float DeltaTime)
 		PatternStage = (PatternStage + 1) % 7;
 		switch (PatternStage)
 		{
-		case 0: // Steady 100%
-			StageDuration = FlickerRng.FRandRange(2.1f, 4.6f);
+		case 0: // Long steady ON (100%)
+			StageDuration = FlickerRng.FRandRange(4.5f, 9.0f);
 			break;
-		case 1: // Drop 1: 10%
-			StageDuration = FlickerRng.FRandRange(0.050f, 0.075f);
+		case 1: // Slow sputter dip (18%)
+			StageDuration = FlickerRng.FRandRange(0.18f, 0.34f);
 			break;
-		case 2: // Flash 1: 95%
-			StageDuration = FlickerRng.FRandRange(0.040f, 0.060f);
+		case 2: // Heavy rebound pulse (82%)
+			StageDuration = FlickerRng.FRandRange(0.20f, 0.36f);
 			break;
-		case 3: // Drop 2: 15%
-			StageDuration = FlickerRng.FRandRange(0.050f, 0.075f);
+		case 3: // Long dark OFF / blackout hold
+			StageDuration = FlickerRng.FRandRange(2.5f, 6.0f);
 			break;
-		case 4: // Flash 2: 90%
-			StageDuration = FlickerRng.FRandRange(0.040f, 0.060f);
+		case 4: // Slow electrical struggle pulse (42%)
+			StageDuration = FlickerRng.FRandRange(0.22f, 0.40f);
 			break;
-		case 5: // Drop 3: 5%
-			StageDuration = FlickerRng.FRandRange(0.060f, 0.085f);
+		case 5: // Brief dip before ignition (10%)
+			StageDuration = FlickerRng.FRandRange(0.18f, 0.30f);
 			break;
-		case 6: // Brief dark pause (0.25s) before snapping back to 100%
+		case 6: // Slow heavy re-ignition transition back to ON
 		default:
-			StageDuration = 0.25f;
+			StageDuration = FlickerRng.FRandRange(0.24f, 0.42f);
 			break;
 		}
 	}
 
-	const float Buzz = FMath::Sin(ElapsedTime * 48.0f) * 0.022f + FMath::Sin(ElapsedTime * 19.3f) * 0.015f;
+	const float Alpha = (StageDuration > KINDA_SMALL_NUMBER) ? FMath::Clamp(StageElapsed / StageDuration, 0.0f, 1.0f) : 1.0f;
+	const float SubtleHum = FMath::Sin(ElapsedTime * 14.0f) * 0.014f + FMath::Sin(ElapsedTime * 7.3f) * 0.010f;
 	switch (PatternStage)
 	{
-	case 0:  return 1.00f + Buzz;
-	case 1:  return 0.10f + FMath::Sin(ElapsedTime * 95.0f) * 0.015f;
-	case 2:  return 0.95f + Buzz * 0.5f;
-	case 3:  return 0.15f + FMath::Sin(ElapsedTime * 105.0f) * 0.018f;
-	case 4:  return 0.90f + Buzz * 0.5f;
-	case 5:  return 0.05f;
+	case 0:  return 1.00f + SubtleHum;
+	case 1:  return FMath::Lerp(0.42f, 0.14f, Alpha) + SubtleHum * 0.5f;
+	case 2:  return 0.82f + SubtleHum;
+	case 3:  return 0.03f;
+	case 4:  return FMath::Lerp(0.15f, 0.48f, Alpha) + SubtleHum;
+	case 5:  return 0.08f;
 	case 6:
-	default: return 0.04f;
+	default: return FMath::Lerp(0.30f, 1.00f, Alpha) + SubtleHum * 0.6f;
 	}
 }
 
 float APSDynamicLightActor::EvaluateBrownoutSputter(float DeltaTime)
 {
-	// Pattern B (Brownout Sputter):
-	// 100% -> uneven sag (45% -> 20% -> 65% -> 12%) -> crackle recovery
+	// Pattern B (Slow Brownout Blackout):
+	// Long steady ON (4.5-9.0s) -> heavy voltage sag (0.20-0.42s) -> long dark OFF blackout (2.5-6.0s) -> slow recovery
 	StageElapsed += DeltaTime;
 	if (StageElapsed >= StageDuration)
 	{
@@ -308,60 +309,58 @@ float APSDynamicLightActor::EvaluateBrownoutSputter(float DeltaTime)
 		PatternStage = (PatternStage + 1) % 6;
 		switch (PatternStage)
 		{
-		case 0: // Steady 100%
-			StageDuration = FlickerRng.FRandRange(1.9f, 4.3f);
+		case 0: // Long steady ON (100%)
+			StageDuration = FlickerRng.FRandRange(4.5f, 9.0f);
 			break;
-		case 1: // Sag 1: 45%
-			StageDuration = FlickerRng.FRandRange(0.11f, 0.18f);
+		case 1: // Slow sag 1 (48%)
+			StageDuration = FlickerRng.FRandRange(0.22f, 0.38f);
 			break;
-		case 2: // Sag 2: 20%
-			StageDuration = FlickerRng.FRandRange(0.13f, 0.21f);
+		case 2: // Deep sag 2 (16%)
+			StageDuration = FlickerRng.FRandRange(0.24f, 0.42f);
 			break;
-		case 3: // Partial rebound: 65%
-			StageDuration = FlickerRng.FRandRange(0.09f, 0.15f);
+		case 3: // Long dark OFF / blackout hold
+			StageDuration = FlickerRng.FRandRange(2.5f, 6.0f);
 			break;
-		case 4: // Deep sag: 12%
-			StageDuration = FlickerRng.FRandRange(0.14f, 0.24f);
+		case 4: // Heavy partial rebound (56%)
+			StageDuration = FlickerRng.FRandRange(0.20f, 0.36f);
 			break;
-		case 5: // Crackle recovery
+		case 5: // Slow heavy electrical recovery back to 100%
 		default:
-			StageDuration = FlickerRng.FRandRange(0.24f, 0.36f);
+			StageDuration = FlickerRng.FRandRange(0.26f, 0.42f);
 			break;
 		}
 	}
 
 	const float T = ElapsedTime;
 	const float Alpha = (StageDuration > KINDA_SMALL_NUMBER) ? FMath::Clamp(StageElapsed / StageDuration, 0.0f, 1.0f) : 1.0f;
-	const float Hum = FMath::Sin(T * 31.4f) * 0.025f + FMath::Sin(T * 73.1f) * 0.018f;
+	const float Hum = FMath::Sin(T * 12.0f) * 0.015f + FMath::Sin(T * 23.0f) * 0.010f;
 
 	switch (PatternStage)
 	{
 	case 0:
 		return 1.00f + Hum;
 	case 1:
-		return FMath::Lerp(0.55f, 0.45f, Alpha) + FMath::Sin(T * 88.0f) * 0.035f;
+		return FMath::Lerp(0.75f, 0.42f, Alpha) + Hum;
 	case 2:
-		return FMath::Lerp(0.28f, 0.20f, Alpha) + FMath::Sin(T * 112.0f) * 0.030f;
+		return FMath::Lerp(0.35f, 0.12f, Alpha) + Hum * 0.5f;
 	case 3:
-		return 0.65f + FMath::Sin(T * 96.0f) * 0.045f;
+		return 0.03f;
 	case 4:
-		return 0.12f + ((FMath::Sin(T * 130.0f) > 0.6f) ? 0.06f : 0.0f);
+		return 0.56f + FMath::Sin(T * 28.0f) * 0.03f;
 	case 5:
 	default:
 	{
-		// Crackle recovery: erratic stepping pulses ramping back up to 100%
-		const float Ramp = FMath::Lerp(0.32f, 1.00f, Alpha);
-		const float CrackleWave = FMath::Sin(T * 145.0f) * FMath::Cos(T * 61.0f);
-		const float CrackleDrop = (CrackleWave < -0.25f) ? -0.34f * (1.0f - Alpha * 0.65f) : 0.05f * (1.0f - Alpha);
-		return FMath::Clamp(Ramp + CrackleDrop, 0.14f, 1.02f);
+		const float Ramp = FMath::Lerp(0.28f, 1.00f, Alpha);
+		const float HeavyDip = (FMath::Sin(T * 24.0f) < -0.55f) ? -0.18f * (1.0f - Alpha * 0.7f) : 0.0f;
+		return FMath::Clamp(Ramp + HeavyDip, 0.12f, 1.02f);
 	}
 	}
 }
 
 float APSDynamicLightActor::EvaluateDyingTubeStruggle(float DeltaTime)
 {
-	// Pattern C (Dying Tube Struggle):
-	// dim 15% -> weak 40% double-flash -> burst 100% for 2-4s -> sudden drop out
+	// Pattern C (Dying Fluorescent Tube):
+	// Long dark OFF (2.5-6.0s) -> slow heavy struggle pulses (0.18-0.40s) -> long steady ON (4.5-9.0s) -> slow fade out
 	StageElapsed += DeltaTime;
 	if (StageElapsed >= StageDuration)
 	{
@@ -369,43 +368,44 @@ float APSDynamicLightActor::EvaluateDyingTubeStruggle(float DeltaTime)
 		PatternStage = (PatternStage + 1) % 7;
 		switch (PatternStage)
 		{
-		case 0: // Dim 15% struggle
-			StageDuration = FlickerRng.FRandRange(1.0f, 2.0f);
+		case 0: // Long dark OFF / blackout hold
+			StageDuration = FlickerRng.FRandRange(2.5f, 6.0f);
 			break;
-		case 1: // Weak 40% flash 1
-			StageDuration = FlickerRng.FRandRange(0.065f, 0.095f);
+		case 1: // Slow struggle pulse 1 (38%)
+			StageDuration = FlickerRng.FRandRange(0.20f, 0.36f);
 			break;
-		case 2: // Brief gap between double-flash
-			StageDuration = FlickerRng.FRandRange(0.070f, 0.110f);
+		case 2: // Heavy gap between struggles (10%)
+			StageDuration = FlickerRng.FRandRange(0.22f, 0.38f);
 			break;
-		case 3: // Weak 40% flash 2
-			StageDuration = FlickerRng.FRandRange(0.075f, 0.110f);
+		case 3: // Slow struggle pulse 2 (54%)
+			StageDuration = FlickerRng.FRandRange(0.22f, 0.40f);
 			break;
-		case 4: // Pre-ignition dip before full burst
-			StageDuration = FlickerRng.FRandRange(0.080f, 0.120f);
+		case 4: // Pre-ignition dip (14%)
+			StageDuration = FlickerRng.FRandRange(0.18f, 0.30f);
 			break;
-		case 5: // Burst 100% for 2-4s
-			StageDuration = FlickerRng.FRandRange(2.0f, 4.0f);
+		case 5: // Long steady ON (100%)
+			StageDuration = FlickerRng.FRandRange(4.5f, 9.0f);
 			break;
-		case 6: // Sudden drop out
+		case 6: // Slow electrical drop-out into darkness
 		default:
-			StageDuration = FlickerRng.FRandRange(0.14f, 0.24f);
+			StageDuration = FlickerRng.FRandRange(0.22f, 0.40f);
 			break;
 		}
 	}
 
 	const float T = ElapsedTime;
-	const float Flutter = FMath::Sin(T * 62.0f) * 0.020f + FMath::Sin(T * 27.5f) * 0.012f;
+	const float Alpha = (StageDuration > KINDA_SMALL_NUMBER) ? FMath::Clamp(StageElapsed / StageDuration, 0.0f, 1.0f) : 1.0f;
+	const float Flutter = FMath::Sin(T * 16.0f) * 0.015f + FMath::Sin(T * 9.5f) * 0.010f;
 
 	switch (PatternStage)
 	{
-	case 0:  return 0.15f + Flutter;
-	case 1:  return 0.40f + FMath::Sin(T * 90.0f) * 0.03f;
-	case 2:  return 0.14f + Flutter * 0.5f;
-	case 3:  return 0.40f + FMath::Sin(T * 98.0f) * 0.03f;
-	case 4:  return 0.12f;
-	case 5:  return 1.00f + FMath::Sin(T * 51.0f) * 0.025f;
+	case 0:  return 0.04f;
+	case 1:  return 0.38f + Flutter;
+	case 2:  return 0.10f + Flutter * 0.5f;
+	case 3:  return 0.54f + Flutter;
+	case 4:  return 0.14f;
+	case 5:  return 1.00f + Flutter;
 	case 6:
-	default: return 0.06f;
+	default: return FMath::Lerp(0.45f, 0.04f, Alpha);
 	}
 }
