@@ -217,6 +217,98 @@ def boost_raptor_footstep(samples):
     return proc, orig_rms, new_rms, new_peak
 
 
+def trim_vocal_envelope(
+    samples,
+    win_ms=20.0,
+    hop_ms=5.0,
+    onset_rel_db=-16.0,
+    sustain_ms=60.0,
+    trail_rel_db=-24.0,
+    pre_pad_ms=30.0,
+    post_pad_ms=120.0,
+    fade_in_ms=28.0,
+    fade_out_ms=100.0,
+):
+    """
+    Milestone 20: Robust sustained RMS-envelope trimmer for Raptor vocalizations.
+    Skips leading dead air and quiet mic/room noise floors, trims to (onset - pre_pad_ms),
+    applies a crisp fade-in so vocal onset fires in < 50 ms, and trims excess trailing silence.
+    Returns (trimmed_samples, raw_onset_ms, trimmed_onset_ms).
+    """
+    n = len(samples)
+    if n == 0:
+        return samples, 0.0, 0.0
+
+    win = max(1, int(SAMPLE_RATE * (win_ms / 1000.0)))
+    hop = max(1, int(SAMPLE_RATE * (hop_ms / 1000.0)))
+    env_db = []
+    for pos in range(0, max(1, n - win + 1), hop):
+        seg = samples[pos : pos + win]
+        rms = math.sqrt(sum(x * x for x in seg) / float(len(seg)))
+        env_db.append((pos, 20.0 * math.log10(max(rms, 1e-9))))
+
+    if not env_db:
+        return samples, 0.0, 0.0
+
+    max_rms_db = max(db for _, db in env_db)
+    onset_thresh_db = max_rms_db + onset_rel_db
+    trail_thresh_db = max_rms_db + trail_rel_db
+    sustain_hops = max(1, int(round(sustain_ms / hop_ms)))
+
+    onset_idx = 0
+    for i in range(len(env_db)):
+        end_check = min(len(env_db), i + sustain_hops)
+        if all(env_db[j][1] >= onset_thresh_db for j in range(i, end_check)):
+            onset_idx = env_db[i][0]
+            break
+
+    trail_idx = n
+    for i in range(len(env_db) - 1, -1, -1):
+        if env_db[i][1] >= trail_thresh_db:
+            trail_idx = min(n, env_db[i][0] + win)
+            break
+
+    pre_pad = int(SAMPLE_RATE * (pre_pad_ms / 1000.0))
+    post_pad = int(SAMPLE_RATE * (post_pad_ms / 1000.0))
+    start_idx = max(0, onset_idx - pre_pad)
+    end_idx = min(n, max(start_idx + win, trail_idx + post_pad))
+
+    trimmed = list(samples[start_idx:end_idx])
+    # Remove any DC offset
+    mean_dc = sum(trimmed) / float(max(1, len(trimmed)))
+    trimmed = [x - mean_dc for x in trimmed]
+
+    # Use a crisp fade-in (shorter if vocalization already starts at sample 0)
+    eff_fade_in = fade_in_ms if start_idx > 0 else min(fade_in_ms, 10.0)
+    trimmed = apply_fades(trimmed, fade_in_ms=eff_fade_in, fade_out_ms=fade_out_ms)
+
+    raw_onset_ms = (onset_idx / float(SAMPLE_RATE)) * 1000.0
+    trimmed_onset_ms = ((onset_idx - start_idx) / float(SAMPLE_RATE)) * 1000.0
+    return trimmed, raw_onset_ms, trimmed_onset_ms
+
+
+def match_vocal_loudness(samples, target_rms_dbfs=-16.0, target_peak_dbfs=-0.5):
+    """Normalize peak to target_peak_dbfs and gently lift RMS if quieter than target_rms_dbfs."""
+    proc = normalize_peak(samples, target_dbfs=target_peak_dbfs)
+    cur_rms = calc_rms_dbfs(proc)
+    if cur_rms < target_rms_dbfs - 0.8:
+        # Gentle soft-knee compression to bring RMS up to match Scream/Screech without harsh clipping
+        deficit = target_rms_dbfs - cur_rms
+        thresh = max(-28.0, -14.0 - deficit * 1.4)
+        ratio = min(4.5, 2.0 + deficit * 0.45)
+        proc = soft_knee_compress(
+            proc,
+            thresh_db=thresh,
+            ratio=ratio,
+            knee_db=8.0,
+            attack_ms=3.0,
+            release_ms=80.0,
+            drive=1.15,
+        )
+        proc = normalize_peak(proc, target_dbfs=target_peak_dbfs)
+    return proc
+
+
 def make_seamless_loop(samples, crossfade_ms=120.0):
     """Crossfade end into start so looping audio has zero click."""
     cf = int(SAMPLE_RATE * (crossfade_ms / 1000.0))
@@ -429,6 +521,63 @@ def main():
             wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
             write_wav(wav_out, samples)
             if import_wav_to_unreal(wav_out, "/Game/Audio/SFX/Lab", asset_name, looping=False, attenuation_obj=attenuation):
+                imported += 1
+            else:
+                failed += 1
+
+        # 5. Milestone 20: Raptor Vocalizations (Raptor_Call, Raptor_Scream, Raptor_Screech)
+        # Process Scream & Screech first to establish reference loudness, then match Call to them (-0.5 dBFS peak).
+        vocal_specs = [
+            # (rel_src, asset_name, onset_rel_db, sustain_ms, trail_rel_db, pre_pad_ms, fade_in_ms, fade_out_ms)
+            ("Sounds/Raptor/scream.mp3",  "Raptor_Scream",  -16.0, 40.0, -24.0, 30.0, 25.0, 90.0),
+            ("Sounds/Raptor/screech.mp3", "Raptor_Screech", -16.0, 50.0, -24.0, 30.0, 28.0, 110.0),
+            ("Sounds/Raptor/call.mp3",    "Raptor_Call",    -16.0, 60.0, -24.0, 30.0, 28.0, 120.0),
+        ]
+
+        vocal_trimmed = {}
+        for rel_src, asset_name, onset_rel_db, sustain_ms, trail_rel_db, pre_pad_ms, fi_ms, fo_ms in vocal_specs:
+            src_path = os.path.join(REPO_ROOT, rel_src)
+            raw_samples = decode_mp3_to_pcm(src_path)
+            raw_dur = len(raw_samples) / float(SAMPLE_RATE)
+            trimmed, raw_onset_ms, trimmed_onset_ms = trim_vocal_envelope(
+                raw_samples,
+                onset_rel_db=onset_rel_db,
+                sustain_ms=sustain_ms,
+                trail_rel_db=trail_rel_db,
+                pre_pad_ms=pre_pad_ms,
+                post_pad_ms=120.0,
+                fade_in_ms=fi_ms,
+                fade_out_ms=fo_ms,
+            )
+            vocal_trimmed[asset_name] = (trimmed, raw_dur, raw_onset_ms, trimmed_onset_ms)
+
+        # Target RMS = average of Scream & Screech after -0.5 dBFS peak normalization
+        ref_rms_vals = [
+            calc_rms_dbfs(normalize_peak(vocal_trimmed[k][0], target_dbfs=-0.5))
+            for k in ("Raptor_Scream", "Raptor_Screech")
+        ]
+        target_vocal_rms = sum(ref_rms_vals) / float(len(ref_rms_vals))
+        unreal.log(f"[M18A Audio] M20 Vocal target RMS={target_vocal_rms:.2f} dBFS (Peak=-0.50 dBFS)")
+
+        for _, asset_name, *_ in vocal_specs:
+            trimmed, raw_dur, raw_onset_ms, trimmed_onset_ms = vocal_trimmed[asset_name]
+            final_samples = match_vocal_loudness(
+                trimmed,
+                target_rms_dbfs=target_vocal_rms,
+                target_peak_dbfs=-0.5,
+            )
+            final_dur = len(final_samples) / float(SAMPLE_RATE)
+            final_rms = calc_rms_dbfs(final_samples)
+            final_peak = calc_peak_dbfs(final_samples)
+            unreal.log(
+                f"[M18A Audio] M20_VOCAL {asset_name}: "
+                f"raw_dur={raw_dur:.3f}s, raw_onset={raw_onset_ms:.1f}ms, "
+                f"trimmed_onset={trimmed_onset_ms:.1f}ms, dur={final_dur:.3f}s, "
+                f"RMS={final_rms:.2f} dBFS, Peak={final_peak:.2f} dBFS"
+            )
+            wav_out = os.path.join(staging_dir, f"{asset_name}.wav")
+            write_wav(wav_out, final_samples)
+            if import_wav_to_unreal(wav_out, "/Game/Audio/Raptor", asset_name, looping=False, attenuation_obj=attenuation):
                 imported += 1
             else:
                 failed += 1

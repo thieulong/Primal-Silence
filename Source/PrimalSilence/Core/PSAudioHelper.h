@@ -52,6 +52,7 @@ namespace PSAudioPaths
 	inline constexpr const TCHAR* Raptor_Groan = TEXT("/Game/Audio/Raptor/Raptor_Groan.Raptor_Groan");
 	inline constexpr const TCHAR* Raptor_Squeal = TEXT("/Game/Audio/Raptor/Raptor_Squeal.Raptor_Squeal");
 	inline constexpr const TCHAR* Raptor_Scream = TEXT("/Game/Audio/Raptor/Raptor_Scream.Raptor_Scream");
+	inline constexpr const TCHAR* Raptor_Call = TEXT("/Game/Audio/Raptor/Raptor_Call.Raptor_Call");
 	inline constexpr const TCHAR* Raptor_Screech = TEXT("/Game/Audio/Raptor/Raptor_Screech.Raptor_Screech");
 	inline constexpr const TCHAR* Raptor_Hiss = TEXT("/Game/Audio/Raptor/Raptor_Hiss.Raptor_Hiss");
 
@@ -73,8 +74,12 @@ namespace PSAudioPaths
 	};
 
 	inline constexpr const TCHAR* Raptor_ChaseVocals[] = {
-		Raptor_Scream,
 		Raptor_Screech,
+	};
+
+	inline constexpr const TCHAR* Raptor_RoarVocals[] = {
+		Raptor_Scream,
+		Raptor_Call,
 	};
 
 	inline constexpr const TCHAR* Raptor_SearchVocals[] = {
@@ -215,6 +220,18 @@ public:
 		float VolumeMultiplier = 1.55f);
 
 	static void PlayRandomRaptorChaseVocal(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.85f);
+
+	/** Plays ONLY /Game/Audio/Raptor/Raptor_Screech when spotting the player and starting Chase. */
+	static void PlayRaptorScreech(
+		UObject* WorldContext,
+		const FVector& Location,
+		float VolumeMultiplier = 1.95f);
+
+	/** Plays a 50/50 random roar between Raptor_Scream and Raptor_Call (ambient/intimidate/post-search roar). */
+	static void PlayRaptorRoarRandom(
 		UObject* WorldContext,
 		const FVector& Location,
 		float VolumeMultiplier = 1.85f);

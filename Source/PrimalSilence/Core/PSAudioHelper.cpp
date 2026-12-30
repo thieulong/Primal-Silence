@@ -271,11 +271,29 @@ void UPSAudioHelper::PlayRandomRaptorChaseVocal(
 	const FVector& Location,
 	float VolumeMultiplier)
 {
-	static int32 LastChaseIndex = INDEX_NONE;
-	const TCHAR* Path = PickNonRepeatingPath(
-		PSAudioPaths::Raptor_ChaseVocals,
-		UE_ARRAY_COUNT(PSAudioPaths::Raptor_ChaseVocals),
-		LastChaseIndex);
+	PlayRaptorScreech(WorldContext, Location, VolumeMultiplier);
+}
+
+void UPSAudioHelper::PlayRaptorScreech(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier)
+{
+	const float Pitch = FMath::FRandRange(0.97f, 1.03f);
+	PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Screech, Location, VolumeMultiplier, Pitch);
+}
+
+void UPSAudioHelper::PlayRaptorRoarRandom(
+	UObject* WorldContext,
+	const FVector& Location,
+	float VolumeMultiplier)
+{
+	const bool bPickCall = FMath::RandBool();
+	const TCHAR* Path = bPickCall ? PSAudioPaths::Raptor_Call : PSAudioPaths::Raptor_Scream;
+	if (!LoadSound(Path))
+	{
+		Path = bPickCall ? PSAudioPaths::Raptor_Scream : PSAudioPaths::Raptor_Call;
+	}
 
 	const float Pitch = FMath::FRandRange(0.96f, 1.04f);
 	PlayRaptorSpatialSound(WorldContext, Path, Location, VolumeMultiplier, Pitch);
@@ -321,7 +339,7 @@ void UPSAudioHelper::PlayRaptorAttackHiss(
 
 int32 UPSAudioHelper::GetRaptorAudioCueCount()
 {
-	return 10;
+	return 11;
 }
 
 void UPSAudioHelper::PlayRaptorAudioCueByIndex(
@@ -364,14 +382,18 @@ void UPSAudioHelper::PlayRaptorAudioCueByIndex(
 		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Squeal, Location, 1.65f, 1.0f);
 		break;
 	case 7:
-		OutCueName = TEXT("Raptor Scream (Chase)");
+		OutCueName = TEXT("Raptor Scream (Roar)");
 		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Scream, Location, 1.85f, 1.0f);
 		break;
 	case 8:
-		OutCueName = TEXT("Raptor Screech (Chase)");
-		PlayRaptorSpatialSound(WorldContext, PSAudioPaths::Raptor_Screech, Location, 1.85f, 1.0f);
+		OutCueName = TEXT("Raptor Screech (Spot / Chase Start)");
+		PlayRaptorScreech(WorldContext, Location, 1.95f);
 		break;
 	case 9:
+		OutCueName = TEXT("Raptor Call (Roar)");
+		PlayRaptorSpatialSound(WorldContext, LoadSound(PSAudioPaths::Raptor_Call) ? PSAudioPaths::Raptor_Call : PSAudioPaths::Raptor_Scream, Location, 1.85f, 1.0f);
+		break;
+	case 10:
 	default:
 		OutCueName = TEXT("Raptor Attack Hiss (Sneak Ambush)");
 		PlayRaptorAttackHiss(WorldContext, Location, 1.85f);

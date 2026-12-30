@@ -494,158 +494,120 @@ static void paint_blood_variant_b(
 }
 
 // ---------------------------------------------------------------------------
-// 2048x2048 M_PS_BloodTrail: Heavy, Dense Bloody Handprint Origin -> Thick Continuous Drag Trail
-// Milestone 19: Much thicker, heavier, denser palm + 5-finger drag streaks (alpha 0.88-0.98)
+// 2048x2048 M_PS_BloodTrail: Pure Thick Dark Dried-Crimson Blood Drag Trail
+// Milestone 20: ZERO handprints (no palm/fingers), ZERO splatter dots.
+// Heavy continuous smeared blood drag streaks with natural irregular ragged edges,
+// rich pooling striations, high opacity (0.90-0.98), dark dried-crimson (G > B),
+// designed to chain seamlessly end-to-end into 10-18 m trails.
 // ---------------------------------------------------------------------------
 static void paint_blood_trail(
     const char *dir, uint8_t *base_rgb, uint8_t *alpha_g,
     uint8_t *rough_g, float *height, uint8_t *norm_rgb)
 {
-    // 5 wide heavy finger drag lanes + thick overlapping palm/body drag streaks pulling rightward
+    // 14 overlapping thick smeared drag streaks running end-to-end (u in [0.06..0.94])
+    // with varied widths, gentle sinusoidal meander, and staggered endpoints for seamless chaining.
     typedef struct { float u0, u1, v0, v1, w0, w1, wob, freq, weight; } DragLane;
     const DragLane lanes[] = {
-        { 0.19f, 0.92f, 0.48f, 0.49f, 0.046f, 0.024f,  0.013f, 5.2f, 1.00f },
-        { 0.19f, 0.93f, 0.54f, 0.55f, 0.042f, 0.021f, -0.011f, 6.1f, 0.99f },
-        { 0.18f, 0.90f, 0.42f, 0.43f, 0.038f, 0.019f,  0.010f, 5.8f, 0.98f },
-        { 0.20f, 0.94f, 0.50f, 0.48f, 0.034f, 0.017f, -0.009f, 7.0f, 0.97f },
-        { 0.18f, 0.88f, 0.36f, 0.38f, 0.026f, 0.014f,  0.010f, 6.4f, 0.94f },
-        { 0.19f, 0.92f, 0.60f, 0.62f, 0.028f, 0.014f, -0.011f, 5.5f, 0.95f },
-        { 0.21f, 0.94f, 0.65f, 0.63f, 0.020f, 0.011f,  0.008f, 7.8f, 0.92f },
-        { 0.20f, 0.85f, 0.32f, 0.34f, 0.019f, 0.010f, -0.007f, 8.2f, 0.90f },
-        { 0.19f, 0.91f, 0.45f, 0.46f, 0.020f, 0.011f,  0.006f, 9.5f, 0.96f },
-        { 0.19f, 0.92f, 0.51f, 0.52f, 0.022f, 0.012f, -0.006f, 8.8f, 0.97f },
-        { 0.22f, 0.93f, 0.57f, 0.58f, 0.018f, 0.010f,  0.005f,10.2f, 0.93f },
-        { 0.22f, 0.91f, 0.40f, 0.41f, 0.018f, 0.010f, -0.005f, 9.1f, 0.92f },
+        { 0.06f, 0.94f, 0.49f, 0.50f, 0.056f, 0.048f,  0.015f, 4.6f, 1.00f },
+        { 0.06f, 0.94f, 0.55f, 0.54f, 0.050f, 0.042f, -0.014f, 5.3f, 0.99f },
+        { 0.06f, 0.94f, 0.43f, 0.44f, 0.048f, 0.040f,  0.013f, 5.1f, 0.99f },
+        { 0.07f, 0.93f, 0.51f, 0.48f, 0.042f, 0.036f, -0.011f, 6.2f, 0.98f },
+        { 0.07f, 0.93f, 0.37f, 0.39f, 0.034f, 0.028f,  0.012f, 5.9f, 0.96f },
+        { 0.07f, 0.93f, 0.61f, 0.60f, 0.036f, 0.028f, -0.012f, 5.4f, 0.96f },
+        { 0.08f, 0.92f, 0.66f, 0.64f, 0.026f, 0.020f,  0.010f, 7.1f, 0.94f },
+        { 0.08f, 0.92f, 0.33f, 0.35f, 0.025f, 0.019f, -0.009f, 7.5f, 0.93f },
+        { 0.06f, 0.94f, 0.46f, 0.47f, 0.028f, 0.024f,  0.008f, 8.4f, 0.98f },
+        { 0.06f, 0.94f, 0.52f, 0.53f, 0.030f, 0.025f, -0.008f, 8.1f, 0.98f },
+        { 0.08f, 0.92f, 0.58f, 0.57f, 0.024f, 0.020f,  0.007f, 9.2f, 0.95f },
+        { 0.08f, 0.92f, 0.40f, 0.41f, 0.024f, 0.020f, -0.007f, 8.8f, 0.95f },
+        { 0.10f, 0.90f, 0.29f, 0.31f, 0.017f, 0.013f,  0.008f, 9.8f, 0.91f },
+        { 0.10f, 0.90f, 0.70f, 0.68f, 0.017f, 0.013f, -0.008f, 9.4f, 0.91f },
     };
     const int nlanes = (int)(sizeof(lanes) / sizeof(lanes[0]));
-
-    // Distinct, bold bloody handprint at origin (u in [0.08..0.25], v in [0.30..0.70]):
-    // Palm heel + metacarpal pad + 5 splayed anatomical fingers reaching backward (-U) as victim is dragged (+U)
-    typedef struct { float ax, ay, bx, by, r0, r1; } FingerSeg;
-    const FingerSeg fingers[] = {
-        { 0.168f, 0.400f, 0.098f, 0.348f, 0.0150f, 0.0125f }, // Pinky
-        { 0.175f, 0.443f, 0.086f, 0.418f, 0.0168f, 0.0138f }, // Ring
-        { 0.178f, 0.492f, 0.078f, 0.488f, 0.0180f, 0.0145f }, // Middle (longest)
-        { 0.175f, 0.544f, 0.088f, 0.560f, 0.0172f, 0.0138f }, // Index
-        { 0.202f, 0.588f, 0.142f, 0.665f, 0.0195f, 0.0150f }, // Thumb splayed wide
-    };
-    const int nfingers = (int)(sizeof(fingers) / sizeof(fingers[0]));
 
     for (int y = 0; y < SZ; ++y) {
         float v = (y + 0.5f) / (float)SZ;
         for (int x = 0; x < SZ; ++x) {
             float u = (x + 0.5f) / (float)SZ;
 
-            float wv_off = (fbm(u * 5.0f + 7.3f, v * 14.0f + 2.1f, 4, 3203) - 0.5f) * 0.020f;
-            float micro_v = (fbm(u * 16.0f, v * 64.0f, 3, 3307) - 0.5f) * 0.008f;
+            // Multi-scale organic warp for natural irregular ragged edges along the drag trail
+            float wv_coarse = (fbm(u * 4.5f + 7.3f, v * 12.0f + 2.1f, 4, 3203) - 0.5f) * 0.030f;
+            float wv_med    = (fbm(u * 14.0f + 3.1f, v * 36.0f + 8.4f, 3, 3307) - 0.5f) * 0.014f;
+            float edge_jag  = (fbm(u * 38.0f, v * 92.0f, 3, 3361) - 0.5f) * 0.010f;
 
-            float streak_n = fbm(u * 8.0f, v * 125.0f, 4, 3413);
-            float fine_stria = fbm(u * 22.0f, v * 360.0f, 3, 3517);
-            float dry_skip = fbm(u * 24.0f, v * 44.0f, 4, 3623);
-            float coag_ridge = ridged_fbm(u * 16.0f, v * 34.0f, 4, 3727);
-            float clot_n = fbm(u * 28.0f, v * 42.0f, 4, 3833);
-            float micro_n = fbm(u * 160.0f, v * 210.0f, 3, 3943);
+            // Anisotropic lengthwise brush striations & pooling coagulated ridges
+            float streak_n   = fbm(u * 7.5f, v * 120.0f, 4, 3413);
+            float fine_stria = fbm(u * 20.0f, v * 340.0f, 3, 3517);
+            float dry_skip   = fbm(u * 22.0f, v * 46.0f, 4, 3623);
+            float coag_ridge = ridged_fbm(u * 14.0f, v * 32.0f, 4, 3727);
+            float pool_var   = fbm(u * 9.0f + 4.7f, v * 18.0f + 1.9f, 4, 3793);
+            float clot_n     = fbm(u * 28.0f, v * 42.0f, 4, 3833);
+            float micro_n    = fbm(u * 160.0f, v * 210.0f, 3, 3943);
 
-            // Evaluate bold bloody handprint (palm heel + upper palm + 5 splayed fingers)
-            float hand_field = 0.0f;
-            float hu = u + (micro_n - 0.5f) * 0.005f;
-            float hv = v + (micro_n - 0.5f) * 0.005f;
-            // Upper palm pad
-            {
-                float dx = (hu - 0.198f) / 0.052f;
-                float dy = (hv - 0.486f) / 0.098f;
-                float d = sqrtf(dx * dx + dy * dy);
-                if (d < 1.35f) hand_field = fmaxf(hand_field, smoothstep(1.12f, 0.70f, d));
-            }
-            // Palm heel pad
-            {
-                float dx = (hu - 0.234f) / 0.044f;
-                float dy = (hv - 0.508f) / 0.082f;
-                float d = sqrtf(dx * dx + dy * dy);
-                if (d < 1.35f) hand_field = fmaxf(hand_field, smoothstep(1.10f, 0.66f, d) * 0.96f);
-            }
-            // 5 splayed fingers + fingertips
-            for (int f = 0; f < nfingers; ++f) {
-                float ft = 0.0f;
-                float fd = dist_seg(hu, hv, fingers[f].ax, fingers[f].ay, fingers[f].bx, fingers[f].by, &ft);
-                float fr = lerpf(fingers[f].r0, fingers[f].r1, ft);
-                // Slight knuckle taper in middle of finger, fuller fingertip pad
-                fr *= (1.0f - 0.14f * sinf(ft * 3.14159f) + 0.18f * smoothstep(0.78f, 0.98f, ft));
-                if (fd < fr * 1.45f) {
-                    float s = smoothstep(fr * 1.12f, fr * 0.60f, fd);
-                    hand_field = fmaxf(hand_field, s);
-                }
-            }
-            // Heavy saturated blood print (dense 0.92-0.98 alpha across palm & fingers)
-            float pool_field = hand_field * (0.86f + 0.14f * smoothstep(0.22f, 0.72f, clot_n * 0.6f + micro_n * 0.4f));
-
-            // Continuous smeared palm/body drag base band underneath the 5-finger drag streaks
-            float palm_smear = 0.0f;
-            float palm_wet = 0.0f;
-            if (u >= 0.16f && u <= 0.92f) {
-                float pt = clampf((u - 0.18f) / 0.72f, 0.0f, 1.0f);
-                float pcv = 0.495f + sinf(pt * 4.2f) * 0.012f + wv_off * 0.45f + micro_v * 0.50f;
-                float pw = lerpf(0.118f, 0.056f, powf(pt, 0.80f));
+            // Continuous heavy smeared body-drag core band running cleanly end-to-end
+            float core_smear = 0.0f;
+            float core_wet   = 0.0f;
+            if (u >= 0.055f && u <= 0.945f) {
+                float pt = clampf((u - 0.06f) / 0.88f, 0.0f, 1.0f);
+                float pcv = 0.495f + sinf(pt * 4.4f) * 0.016f + wv_coarse * 0.65f + wv_med * 0.55f + edge_jag;
+                // Natural width undulation along the drag path (wider in pooling sections, slightly narrower in stretches)
+                float pw = (0.142f + 0.030f * (pool_var - 0.5f)) * (0.94f + 0.12f * sinf(pt * 9.2f + 0.8f));
                 float pd = fabsf(v - pcv);
-                if (pd < pw * 1.35f) {
-                    float p_start = smoothstep(0.0f, 0.05f, pt);
-                    float p_end = 1.0f - smoothstep(0.76f, 1.0f, pt);
-                    float p_prof = smoothstep(pw * 1.24f, pw * 0.48f, pd);
-                    float p_stria = streak_n * 0.52f + fine_stria * 0.34f + dry_skip * 0.14f;
-                    float p_cov = lerpf(0.76f, 0.96f, smoothstep(0.16f, 0.54f, p_stria));
-                    palm_smear = p_prof * p_start * p_end * p_cov * 0.92f;
-                    palm_wet = p_prof * (1.0f - 0.42f * pt) * smoothstep(0.24f, 0.60f, streak_n) * 0.86f;
+                if (pd < pw * 1.45f) {
+                    // Symmetric soft end tapers so multiple decals chain seamlessly end-to-end
+                    float p_start = smoothstep(0.0f, 0.10f, pt);
+                    float p_end   = 1.0f - smoothstep(0.90f, 1.0f, pt);
+                    float p_prof  = smoothstep(pw * 1.18f, pw * 0.46f, pd);
+                    float p_stria = streak_n * 0.48f + fine_stria * 0.34f + dry_skip * 0.18f;
+                    float p_cov   = lerpf(0.84f, 0.98f, smoothstep(0.14f, 0.52f, p_stria));
+                    core_smear    = p_prof * p_start * p_end * p_cov * 0.96f;
+                    core_wet      = p_prof * p_start * p_end * smoothstep(0.22f, 0.58f, streak_n * 0.6f + pool_var * 0.4f) * 0.90f;
                 }
             }
 
+            // Layered smeared drag lanes with rich pooling striations & irregular ragged margins
             float lane_alpha = 0.0f;
-            float lane_wet = 0.0f;
+            float lane_wet   = 0.0f;
             for (int i = 0; i < nlanes; ++i) {
-                if (u < lanes[i].u0 - 0.02f || u > lanes[i].u1 + 0.02f) continue;
+                if (u < lanes[i].u0 - 0.015f || u > lanes[i].u1 + 0.015f) continue;
                 float t = clampf((u - lanes[i].u0) / fmaxf(0.01f, lanes[i].u1 - lanes[i].u0), 0.0f, 1.0f);
                 float cv = lerpf(lanes[i].v0, lanes[i].v1, t)
-                         + sinf(t * lanes[i].freq + (float)i * 1.7f) * lanes[i].wob * (0.3f + 0.7f * t)
-                         + wv_off * 0.42f + micro_v * 0.55f;
-                float w = lerpf(lanes[i].w0, lanes[i].w1, powf(t, 0.72f));
+                         + sinf(t * lanes[i].freq + (float)i * 1.7f) * lanes[i].wob
+                         + wv_coarse * 0.55f + wv_med * 0.65f + edge_jag;
+                float w = lerpf(lanes[i].w0, lanes[i].w1, t) * (0.85f + 0.30f * pool_var);
                 float d = fabsf(v - cv);
                 if (d < w * 1.65f) {
-                    float start_fade = smoothstep(0.0f, 0.05f, t);
-                    float end_fade = 1.0f - smoothstep(0.78f, 1.0f, t);
-                    float profile = smoothstep(w * 1.24f, w * 0.42f, d);
-                    float stria_mix = streak_n * 0.50f + fine_stria * 0.36f + dry_skip * 0.14f;
-                    float thresh_lo = lerpf(0.08f, 0.22f, t);
-                    float thresh_hi = lerpf(0.26f, 0.46f, t);
-                    // High continuous coverage floor (0.82..0.98) so streaks read thick & ominous
-                    float breakup = lerpf(0.80f, 1.00f, smoothstep(thresh_lo, thresh_hi, stria_mix));
+                    float start_fade = smoothstep(0.0f, 0.09f, t);
+                    float end_fade   = 1.0f - smoothstep(0.91f, 1.0f, t);
+                    float profile    = smoothstep(w * 1.20f, w * 0.40f, d);
+                    float stria_mix  = streak_n * 0.48f + fine_stria * 0.36f + dry_skip * 0.16f;
+                    // High opacity floor (0.86..1.00) for thick dark dried-crimson drag coverage
+                    float breakup = lerpf(0.86f, 1.00f, smoothstep(0.10f, 0.36f, stria_mix));
                     float s = profile * start_fade * end_fade * breakup * lanes[i].weight;
                     if (s > lane_alpha) lane_alpha = s;
-                    float core_w = profile * (1.0f - 0.45f * t) * lanes[i].weight * smoothstep(0.24f, 0.58f, streak_n);
+                    float core_w = profile * start_fade * end_fade * lanes[i].weight
+                                 * smoothstep(0.22f, 0.56f, streak_n * 0.65f + coag_ridge * 0.35f);
                     if (core_w > lane_wet) lane_wet = core_w;
                 }
             }
 
-            // ZERO paint-like scatter droplets around drag trail
-            float drop_field = 0.0f;
-
-            float pool_alpha = smoothstep(0.32f, 0.42f, pool_field) * 0.98f;
-            float drag_alpha = fmaxf(lane_alpha * 0.98f, palm_smear);
-            float raw_alpha = fmaxf(fmaxf(pool_alpha, drag_alpha), drop_field * 0.96f);
+            // ZERO handprints, ZERO splatter dots — pure thick continuous blood drag trail
+            float raw_alpha = fmaxf(lane_alpha * 0.98f, core_smear);
             float alpha = clampf(raw_alpha * trail_border_mask(u, v), 0.0f, 0.98f);
 
-            float thick_pool = fmaxf(smoothstep(0.36f, 0.78f, pool_field), fmaxf(lane_wet * 0.92f, palm_wet * 0.84f));
-            float wet_factor = clampf(
-                fmaxf(thick_pool, fmaxf(lane_wet * 0.94f, palm_wet * 0.85f)),
+            float thick_pool = clampf(
+                fmaxf(lane_wet * 0.92f, core_wet * 0.88f) * (0.80f + 0.25f * coag_ridge),
                 0.0f, 1.0f
             );
-            float dry_mix = clampf((1.0f - wet_factor) * 0.74f, 0.0f, 1.0f);
+            float wet_factor = clampf(fmaxf(thick_pool, fmaxf(lane_wet * 0.94f, core_wet * 0.88f)), 0.0f, 1.0f);
+            float dry_mix = clampf((1.0f - wet_factor) * 0.78f, 0.0f, 1.0f);
 
             float r_lin, g_lin, b_lin, rough;
             eval_dark_blood_pbr(thick_pool, wet_factor, dry_mix, coag_ridge, clot_n, micro_n, alpha,
                                 &r_lin, &g_lin, &b_lin, &rough);
 
-            float h = pool_alpha * 0.48f + thick_pool * 0.26f + drag_alpha * 0.30f
-                    + lane_wet * 0.22f + drop_field * 0.25f;
-            h *= (0.88f + 0.12f * fine_stria);
+            float h = raw_alpha * 0.36f + thick_pool * 0.30f + lane_wet * 0.22f;
+            h *= (0.86f + 0.14f * (fine_stria * 0.6f + coag_ridge * 0.4f));
 
             size_t idx = (size_t)y * SZ + x;
             base_rgb[idx * 3 + 0] = lin_to_srgb_u8(r_lin);
@@ -657,7 +619,7 @@ static void paint_blood_trail(
         }
     }
 
-    bake_normal_from_height(height, norm_rgb, 5.5f);
+    bake_normal_from_height(height, norm_rgb, 6.0f);
     write_raw(dir, "T_PS_BloodTrail_BaseColor.rgb", base_rgb, (size_t)SZ * SZ * 3);
     write_raw(dir, "T_PS_BloodTrail_Alpha.g8",      alpha_g,  (size_t)SZ * SZ);
     write_raw(dir, "T_PS_BloodTrail_Roughness.g8",  rough_g,  (size_t)SZ * SZ);

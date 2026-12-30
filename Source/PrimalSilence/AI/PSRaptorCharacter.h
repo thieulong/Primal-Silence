@@ -52,6 +52,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
 	void PlaySpotVocal(float Distance);
 
+	/** Plays ONLY Raptor_Screech when spotting the player and erupting into Chase (respects ChaseShriekCooldown). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
+	void PlayChaseStartScreech();
+
 	/** Triggers SneakAttack ambush hiss + jaw burst when bursting out of stealth. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Audio")
 	void TriggerSneakAmbushHiss();

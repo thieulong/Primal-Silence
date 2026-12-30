@@ -2,6 +2,7 @@
 #include "AI/PSRaptorCharacter.h"
 #include "Core/PSAudioHelper.h"
 #include "Core/PSGameMode.h"
+#include "Core/PSMaterialHelper.h"
 #include "Interactables/PSBreakerTerminal.h"
 #include "Interactables/PSEscapeDoor.h"
 #include "Interactables/PSExtractionBulkhead.h"
@@ -50,6 +51,7 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 
 	UStaticMesh* TabletMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Assets/Tools/SciFiTablet/SM_PS_SciFiTablet.SM_PS_SciFiTablet"));
 	UStaticMesh* FallbackCube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* CylinderMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 
 	// SM_PS_SciFiTablet measured bounds: Size=(3.70, 0.40, 2.00), screen face on local -Y.
 	// Hardware bezel labels (DATA TRANSFER, CONFIRM, CANCEL) read along local +X with UP along local -Z.
@@ -74,6 +76,23 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 	}
 	BodyMesh->RegisterComponent();
 
+	// Weathered dark gunmetal / anodized titanium material for chassis, recessed bezel, grip rails & corner bolts
+	UMaterialInstanceDynamic* GunmetalMat = UPSMaterialHelper::CreateDynamicMaterial(
+		this, PSMaterialPaths::DarkLabWall, FLinearColor(0.055f, 0.062f, 0.072f), 0.0f);
+	if (GunmetalMat)
+	{
+		GunmetalMat->SetScalarParameterValue(TEXT("Metallic"), 0.72f);
+		GunmetalMat->SetScalarParameterValue(TEXT("Roughness"), 0.38f);
+	}
+
+	UMaterialInstanceDynamic* BezelMetalMat = UPSMaterialHelper::CreateDynamicMaterial(
+		this, PSMaterialPaths::DarkLabWall, FLinearColor(0.028f, 0.032f, 0.038f), 0.0f);
+	if (BezelMetalMat)
+	{
+		BezelMetalMat->SetScalarParameterValue(TEXT("Metallic"), 0.76f);
+		BezelMetalMat->SetScalarParameterValue(TEXT("Roughness"), 0.34f);
+	}
+
 	// Create 512x512 CanvasRenderTarget2D for live tactical radar display
 	if (UWorld* World = GetWorld())
 	{
@@ -85,18 +104,32 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 
 		if (RadarRenderTarget)
 		{
-			RadarRenderTarget->ClearColor = FLinearColor(0.008f, 0.032f, 0.014f, 1.0f);
+			RadarRenderTarget->ClearColor = FLinearColor(0.005f, 0.024f, 0.020f, 1.0f);
 			RadarRenderTarget->OnCanvasRenderTargetUpdate.AddDynamic(this, &UPSSignalTrackerComponent::DrawRadarCanvas);
 
-			// Bind ScreenTexture parameter on the 'screen' slot of SM_PS_SciFiTablet
+			// Bind ScreenTexture parameter on the 'screen' slot and tune non-screen chassis/bezel slots to dark gunmetal titanium
 			int32 ScreenSlotIndex = 1;
 			const TArray<FName> SlotNames = BodyMesh->GetMaterialSlotNames();
 			for (int32 i = 0; i < SlotNames.Num(); ++i)
 			{
-				if (SlotNames[i].ToString().Contains(TEXT("screen"), ESearchCase::IgnoreCase))
+				const FString SlotStr = SlotNames[i].ToString();
+				if (SlotStr.Contains(TEXT("screen"), ESearchCase::IgnoreCase))
 				{
 					ScreenSlotIndex = i;
-					break;
+				}
+				else if (i < BodyMesh->GetNumMaterials())
+				{
+					if (UMaterialInstanceDynamic* ChassisSlotMID = BodyMesh->CreateAndSetMaterialInstanceDynamic(i))
+					{
+						const bool bIsBezel = SlotStr.Contains(TEXT("bezel"), ESearchCase::IgnoreCase) || SlotStr.Contains(TEXT("frame"), ESearchCase::IgnoreCase);
+						const FLinearColor Tint = bIsBezel
+							? FLinearColor(0.032f, 0.036f, 0.044f)
+							: FLinearColor(0.060f, 0.068f, 0.080f);
+						ChassisSlotMID->SetVectorParameterValue(TEXT("BaseTint"), Tint);
+						ChassisSlotMID->SetVectorParameterValue(TEXT("BaseColor"), Tint);
+						ChassisSlotMID->SetScalarParameterValue(TEXT("Metallic"), 0.72f);
+						ChassisSlotMID->SetScalarParameterValue(TEXT("Roughness"), 0.38f);
+					}
 				}
 			}
 
@@ -106,7 +139,7 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 				if (ScreenMaterial)
 				{
 					ScreenMaterial->SetTextureParameterValue(TEXT("ScreenTexture"), RadarRenderTarget);
-					ScreenMaterial->SetScalarParameterValue(TEXT("EmissiveBoost"), 1.45f);
+					ScreenMaterial->SetScalarParameterValue(TEXT("EmissiveBoost"), 1.55f);
 				}
 			}
 
@@ -114,12 +147,70 @@ void UPSSignalTrackerComponent::SetupVisualComponents()
 		}
 	}
 
+	// Procedural dark titanium side grip rails, 4 recessed corner bolts, and pulsing red/amber power LED
+	// Attached cleanly outside the screen face on SM_PS_SciFiTablet (local bounds X=[-1.85..+1.85], Y=[-0.20..+0.20], Z=[-1.00..+1.00])
+	if (TabletMesh && FallbackCube)
+	{
+		auto CreateChassisPart = [&](const TCHAR* PartName, UStaticMesh* PartMesh, const FVector& RelLoc, const FRotator& RelRot, const FVector& RelScale, UMaterialInterface* Mat) -> UStaticMeshComponent*
+		{
+			UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(OwnerActor, PartName);
+			Comp->SetupAttachment(BodyMesh);
+			Comp->SetStaticMesh(PartMesh);
+			Comp->SetRelativeLocation(RelLoc);
+			Comp->SetRelativeRotation(RelRot);
+			Comp->SetRelativeScale3D(RelScale);
+			Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Comp->SetCastShadow(false);
+			if (Mat)
+			{
+				Comp->SetMaterial(0, Mat);
+			}
+			Comp->RegisterComponent();
+			return Comp;
+		};
+
+		// Side anodized titanium grip rails (left & right edges)
+		LeftGripRailMesh = CreateChassisPart(
+			TEXT("TrackerLeftGripRail"), FallbackCube,
+			FVector(-1.89f, 0.0f, 0.0f), FRotator::ZeroRotator, FVector(0.0014f, 0.0046f, 0.0175f), GunmetalMat);
+		RightGripRailMesh = CreateChassisPart(
+			TEXT("TrackerRightGripRail"), FallbackCube,
+			FVector(1.89f, 0.0f, 0.0f), FRotator::ZeroRotator, FVector(0.0014f, 0.0046f, 0.0175f), GunmetalMat);
+
+		// 4 subtle corner hex bolts on front bezel perimeter (well clear of screen & top-right header)
+		UStaticMesh* BoltMesh = CylinderMesh ? CylinderMesh : FallbackCube;
+		const FVector BoltOffsets[4] = {
+			FVector(-1.76f, -0.205f, -0.90f),
+			FVector( 1.76f, -0.205f, -0.90f),
+			FVector(-1.76f, -0.205f,  0.90f),
+			FVector( 1.76f, -0.205f,  0.90f)
+		};
+		const TCHAR* BoltNames[4] = {
+			TEXT("TrackerBoltTL"), TEXT("TrackerBoltTR"), TEXT("TrackerBoltBL"), TEXT("TrackerBoltBR")
+		};
+		CornerBoltMeshes.Reset();
+		for (int32 b = 0; b < 4; ++b)
+		{
+			UStaticMeshComponent* Bolt = CreateChassisPart(
+				BoltNames[b], BoltMesh,
+				BoltOffsets[b], FRotator(0.0f, 0.0f, 90.0f), FVector(0.00055f, 0.00055f, 0.00035f), BezelMetalMat);
+			CornerBoltMeshes.Add(Bolt);
+		}
+
+		// Subtle pulsing red/amber power LED on lower-right front bezel (Z=+0.89 is bottom edge since -Z is up)
+		PowerLEDMaterial = UPSMaterialHelper::CreateDynamicMaterial(
+			this, PSMaterialPaths::EmissiveBeacon, FLinearColor(1.0f, 0.26f, 0.06f), 5.5f);
+		PowerLEDMesh = CreateChassisPart(
+			TEXT("TrackerPowerLED"), FallbackCube,
+			FVector(1.56f, -0.212f, 0.89f), FRotator::ZeroRotator, FVector(0.0012f, 0.00035f, 0.00045f), PowerLEDMaterial);
+	}
+
 	// Subtle bezel spill light in front of tablet glass (-Y in tablet local space), reduced 70% for zero glare
 	ScreenGlowLight = NewObject<UPointLightComponent>(OwnerActor, TEXT("TrackerScreenGlow"));
 	ScreenGlowLight->SetupAttachment(BodyMesh);
 	ScreenGlowLight->SetRelativeLocation(FVector(0.0f, -1.6f, 0.0f));
-	ScreenGlowLight->SetLightColor(FLinearColor(0.14f, 0.96f, 0.36f));
-	ScreenGlowLight->SetIntensity(6.6f);
+	ScreenGlowLight->SetLightColor(FLinearColor(0.14f, 0.96f, 0.56f));
+	ScreenGlowLight->SetIntensity(6.2f);
 	ScreenGlowLight->SetAttenuationRadius(42.0f);
 	ScreenGlowLight->SetCastShadows(false);
 	ScreenGlowLight->RegisterComponent();
@@ -254,8 +345,8 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	const float W = static_cast<float>(Width);
 	const float H = static_cast<float>(Height);
 
-	// Classic tactical phosphor green theme across ALL mission stages
-	FLinearColor PrimaryColor = FLinearColor(0.16f, 0.98f, 0.38f, 1.0f);
+	// Crisp dark sci-fi CRT phosphor green-cyan tactical theme across ALL mission stages
+	FLinearColor PrimaryColor = FLinearColor(0.14f, 0.96f, 0.56f, 1.0f);
 	FString StageHeader = TEXT("Navigate to Exit Gate");
 	if (bUsingMissionStageTarget)
 	{
@@ -296,17 +387,17 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	const FLinearColor DimColor = PrimaryColor * FLinearColor(0.35f, 0.35f, 0.35f, 0.55f);
 	const FLinearColor GridColor = PrimaryColor * FLinearColor(0.22f, 0.22f, 0.22f, 0.38f);
 
-	// 1. Dark phosphor-green CRT tactical background
+	// 1. Crisp dark CRT phosphor-green-cyan tactical background
 	{
-		FCanvasTileItem BgTile(FVector2D(0.0f, 0.0f), FVector2D(W, H), FLinearColor(0.008f, 0.032f, 0.014f, 1.0f));
+		FCanvasTileItem BgTile(FVector2D(0.0f, 0.0f), FVector2D(W, H), FLinearColor(0.005f, 0.024f, 0.020f, 1.0f));
 		BgTile.BlendMode = SE_BLEND_Opaque;
 		Canvas->DrawItem(BgTile);
 	}
 
 	// Subtle horizontal CRT scanlines
-	for (float Y = 0.0f; Y < H; Y += 8.0f)
+	for (float Y = 0.0f; Y < H; Y += 6.0f)
 	{
-		Canvas->K2_DrawLine(FVector2D(0.0f, Y), FVector2D(W, Y), 1.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.28f));
+		Canvas->K2_DrawLine(FVector2D(0.0f, Y), FVector2D(W, Y), 1.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.30f));
 	}
 
 	UFont* LargeFont = GEngine ? GEngine->GetLargeFont() : nullptr;
@@ -385,15 +476,15 @@ void UPSSignalTrackerComponent::DrawRadarCanvas(UCanvas* Canvas, int32 Width, in
 	Canvas->K2_DrawLine(FVector2D(Center.X - MaxRadius, Center.Y), FVector2D(Center.X + MaxRadius, Center.Y), 1.2f, GridColor);
 	Canvas->K2_DrawLine(FVector2D(Center.X, Center.Y - MaxRadius), FVector2D(Center.X, Center.Y + MaxRadius), 1.2f, GridColor);
 
-	// 3. Rotating sweeping radar beam + fading trail lines
-	for (int32 t = 0; t < 6; ++t)
+	// 3. Rotating sweeping radar beam + smooth fading phosphor trail lines
+	for (int32 t = 0; t < 10; ++t)
 	{
-		const float TrailAngle = RadarSweepAngle - static_cast<float>(t) * 0.085f;
-		const float TrailAlpha = FMath::Lerp(0.70f, 0.06f, static_cast<float>(t) / 5.0f);
+		const float TrailAngle = RadarSweepAngle - static_cast<float>(t) * 0.055f;
+		const float TrailAlpha = FMath::Lerp(0.78f, 0.05f, static_cast<float>(t) / 9.0f);
 		const FVector2D EndPt(
 			Center.X + FMath::Sin(TrailAngle) * MaxRadius,
 			Center.Y - FMath::Cos(TrailAngle) * MaxRadius);
-		Canvas->K2_DrawLine(Center, EndPt, (t == 0) ? 2.4f : 1.3f, FLinearColor(PrimaryColor.R, PrimaryColor.G, PrimaryColor.B, TrailAlpha));
+		Canvas->K2_DrawLine(Center, EndPt, (t == 0) ? 2.6f : 1.3f, FLinearColor(PrimaryColor.R, PrimaryColor.G, PrimaryColor.B, TrailAlpha));
 	}
 
 	// Center player dot
@@ -570,9 +661,24 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		RefreshTarget();
 	}
 
-	// Rotate radar sweep smoothly & advance Escape Door 2.5 Hz red proximity blink
+	// Rotate radar sweep smoothly, pulse power LED, & advance Escape Door 2.5 Hz red proximity blink
 	RadarSweepAngle = FMath::Fmod(RadarSweepAngle + DeltaTime * 2.4f, UE_TWO_PI);
 	EscapeDoorBlinkPhase = FMath::Fmod(EscapeDoorBlinkPhase + DeltaTime * 2.5f * UE_TWO_PI, UE_TWO_PI);
+	PowerLEDPulsePhase = FMath::Fmod(PowerLEDPulsePhase + DeltaTime * 2.8f, UE_TWO_PI);
+
+	if (PowerLEDMaterial)
+	{
+		const float LedWave = 0.5f + 0.5f * FMath::Sin(PowerLEDPulsePhase);
+		const FLinearColor LedColor = bRaptorInterferenceActive
+			? FLinearColor(1.0f, 0.08f, 0.04f)
+			: FLinearColor::LerpUsingHSV(FLinearColor(0.95f, 0.18f, 0.04f), FLinearColor(1.0f, 0.42f, 0.08f), LedWave);
+		const float LedStrength = bRaptorInterferenceActive
+			? FMath::Lerp(4.0f, 12.0f, LedWave)
+			: FMath::Lerp(2.4f, 6.8f, LedWave);
+		PowerLEDMaterial->SetVectorParameterValue(TEXT("BaseTint"), LedColor);
+		PowerLEDMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), LedColor);
+		PowerLEDMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), LedStrength);
+	}
 
 	// Check Escape Door proximity (<= 1200 cm / 12m directly to APSEscapeDoor)
 	bEscapeDoorProximityActive = false;
@@ -635,12 +741,12 @@ void UPSSignalTrackerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		{
 			const float PulseBrightness = 0.55f + 0.45f * (0.5f + 0.5f * FMath::Sin(PulsePhase));
 			const bool bRedBlinkOn = bEscapeDoorProximityActive && (FMath::Sin(EscapeDoorBlinkPhase) >= 0.0f);
-			const FLinearColor TacticalGreen(0.14f, 0.96f, 0.36f);
+			const FLinearColor TacticalPhosphor(0.14f, 0.96f, 0.56f);
 			const FLinearColor GlowCol = (bRaptorInterferenceActive || bRedBlinkOn)
 				? FLinearColor(0.98f, 0.16f, 0.12f)
-				: TacticalGreen;
+				: TacticalPhosphor;
 			ScreenGlowLight->SetLightColor(GlowCol);
-			ScreenGlowLight->SetIntensity(4.8f + 3.6f * PulseBrightness);
+			ScreenGlowLight->SetIntensity(4.6f + 3.4f * PulseBrightness);
 		}
 	}
 

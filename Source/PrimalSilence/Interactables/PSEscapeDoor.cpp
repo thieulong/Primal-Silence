@@ -107,9 +107,9 @@ APSEscapeDoor::APSEscapeDoor()
 	ReaderIndicatorLight->SetupAttachment(SceneRoot);
 	ReaderIndicatorLight->SetRelativeLocation(FVector(36.0f, 148.0f, 152.0f));
 	ReaderIndicatorLight->SetIntensityUnits(ELightUnits::Candelas);
-	ReaderIndicatorLight->SetIntensity(1.8f);
-	ReaderIndicatorLight->SetLightColor(FLinearColor(1.0f, 0.08f, 0.04f));
-	ReaderIndicatorLight->SetAttenuationRadius(180.0f);
+	ReaderIndicatorLight->SetIntensity(1.6f);
+	ReaderIndicatorLight->SetLightColor(FLinearColor(1.0f, 0.06f, 0.04f));
+	ReaderIndicatorLight->SetAttenuationRadius(160.0f);
 	ReaderIndicatorLight->SetCastShadows(false);
 	ReaderIndicatorLight->SetCanEverAffectNavigation(false);
 
@@ -160,6 +160,7 @@ APSEscapeDoor::APSEscapeDoor()
 void APSEscapeDoor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	ResolveCardReaderMeshes();
 	ApplyDoorMaterials();
 	UpdateStatusVisuals(false);
 }
@@ -167,8 +168,59 @@ void APSEscapeDoor::OnConstruction(const FTransform& Transform)
 void APSEscapeDoor::BeginPlay()
 {
 	Super::BeginPlay();
+	ResolveCardReaderMeshes();
 	ApplyDoorMaterials();
 	UpdateStatusVisuals(false);
+}
+
+void APSEscapeDoor::ResolveCardReaderMeshes()
+{
+	if (!KeycardReaderMesh || !CardReaderRoot)
+	{
+		return;
+	}
+
+	auto TryLoadMesh = [](const TCHAR* AssetPath) -> UStaticMesh*
+	{
+		return Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), nullptr, AssetPath, nullptr, LOAD_Quiet | LOAD_NoWarn));
+	};
+
+	// Prefer unified imported OMNYcard reader static mesh if present in /Game/Props/CardReader/
+	UStaticMesh* UnifiedReaderMesh = TryLoadMesh(TEXT("/Game/Props/CardReader/SM_OMNYCardReader.SM_OMNYCardReader"));
+	if (!UnifiedReaderMesh)
+	{
+		UnifiedReaderMesh = TryLoadMesh(TEXT("/Game/Props/CardReader/OMNYcard_reader.OMNYcard_reader"));
+	}
+
+	if (UnifiedReaderMesh)
+	{
+		KeycardReaderMesh->SetStaticMesh(UnifiedReaderMesh);
+		KeycardReaderMesh->SetRelativeLocation(FVector::ZeroVector);
+		KeycardReaderMesh->SetRelativeRotation(FRotator::ZeroRotator);
+		KeycardReaderMesh->SetRelativeScale3D(FVector::OneVector);
+
+		if (OMNYUpperHousingMesh) { OMNYUpperHousingMesh->SetVisibility(false); }
+		if (OMNYBezelMesh) { OMNYBezelMesh->SetVisibility(false); }
+		if (OMNYScreenMesh) { OMNYScreenMesh->SetVisibility(false); }
+
+		// Auto-scale cleanly to a realistic ~38 cm tall wall-mounted card reader based on imported bounds
+		const FBoxSphereBounds LocalBounds = UnifiedReaderMesh->GetBounds();
+		const float MeshHeight = FMath::Max(1.0f, LocalBounds.BoxExtent.Z * 2.0f);
+		const float UniformScale = FMath::Clamp(38.0f / MeshHeight, 0.05f, 2.5f);
+		CardReaderRoot->SetRelativeLocation(FVector(24.0f, 148.0f, 122.0f));
+		CardReaderRoot->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
+		CardReaderRoot->SetRelativeScale3D(FVector(UniformScale));
+
+		if (OMNYIndicatorBarMesh)
+		{
+			const float TopZ = LocalBounds.Origin.Z + LocalBounds.BoxExtent.Z * 0.88f;
+			const float FrontY = LocalBounds.Origin.Y + LocalBounds.BoxExtent.Y * 0.92f;
+			const float WidthScale = FMath::Clamp((LocalBounds.BoxExtent.X * 1.1f) / 100.0f, 0.08f, 0.80f);
+			const float ThinScale = FMath::Clamp(2.0f / (100.0f * UniformScale), 0.02f, 0.25f);
+			OMNYIndicatorBarMesh->SetRelativeLocation(FVector(0.0f, FrontY, TopZ));
+			OMNYIndicatorBarMesh->SetRelativeScale3D(FVector(WidthScale, ThinScale, ThinScale));
+		}
+	}
 }
 
 void APSEscapeDoor::ApplyDoorMaterials()
@@ -219,12 +271,13 @@ void APSEscapeDoor::ApplyDoorMaterials()
 
 void APSEscapeDoor::UpdateStatusVisuals(bool bLockedFlash)
 {
-	const bool bShowGreen = bIsUnlocked || bLastPlayerHeldAccessCard;
+	// Solid RED by default while locked/idle; switches to glowing GREEN ONLY when unlocked via Access Card swipe!
+	const bool bShowGreen = bIsUnlocked;
 	const FLinearColor Color = bShowGreen
-		? FLinearColor(0.06f, 1.0f, 0.34f)        // Glowing emerald green (Access Card held or unlocked)
+		? FLinearColor(0.06f, 1.0f, 0.34f)        // Glowing emerald green (Unlocked via Access Card swipe)
 		: (bLockedFlash
 			? FLinearColor(1.0f, 0.02f, 0.02f)    // Bright crimson flash on denied access
-			: FLinearColor(1.0f, 0.08f, 0.04f));  // Glowing red (Access Required)
+			: FLinearColor(1.0f, 0.06f, 0.04f));  // Solid crisp red (Locked / Idle)
 
 	const float Emissive = bShowGreen ? 11.0f : (bLockedFlash ? 18.0f : 8.5f);
 
@@ -243,7 +296,8 @@ void APSEscapeDoor::UpdateStatusVisuals(bool bLockedFlash)
 	if (ReaderIndicatorLight)
 	{
 		ReaderIndicatorLight->SetLightColor(Color);
-		ReaderIndicatorLight->SetIntensity(bShowGreen ? 2.4f : (bLockedFlash ? 3.5f : 1.8f));
+		ReaderIndicatorLight->SetIntensity(bShowGreen ? 2.4f : (bLockedFlash ? 3.2f : 1.6f));
+		ReaderIndicatorLight->SetAttenuationRadius(160.0f);
 	}
 	if (StatusLight)
 	{
@@ -255,20 +309,6 @@ void APSEscapeDoor::UpdateStatusVisuals(bool bLockedFlash)
 void APSEscapeDoor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-
-	// Dynamically update OMNY Card Reader top light to Green when player holds the Access Card, Red otherwise
-	if (!bIsUnlocked)
-	{
-		if (const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
-		{
-			const bool bNowHasCard = PlayerChar->HasAccessCard();
-			if (bNowHasCard != bLastPlayerHeldAccessCard)
-			{
-				bLastPlayerHeldAccessCard = bNowHasCard;
-				UpdateStatusVisuals(false);
-			}
-		}
-	}
 
 	if (LockedFlashTimer > 0.0f)
 	{
@@ -345,7 +385,7 @@ void APSEscapeDoor::OnInteract(AActor* Interactor)
 
 	if (PlayerChar && PlayerChar->HasAccessCard())
 	{
-		UnlockDoor(PlayerChar);
+		UnlockAndOpen(PlayerChar);
 		return;
 	}
 
@@ -359,6 +399,11 @@ void APSEscapeDoor::OnInteract(AActor* Interactor)
 	{
 		GM->OnEscapeDoorInteractedLocked(this, PlayerChar ? static_cast<AActor*>(PlayerChar) : Interactor);
 	}
+}
+
+void APSEscapeDoor::UnlockAndOpen(AActor* Escaper)
+{
+	UnlockDoor(Escaper);
 }
 
 void APSEscapeDoor::UnlockDoor(AActor* Escaper)

@@ -473,12 +473,17 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
     removed_doors = 0
     removed_portable_lights = 0
     removed_ice_snow_sky = 0
+    dimmed_tunnel_native_lights = 0
+    exit_floor_overrides = 0
     nav_cleared_props = 0
     light_fixtures_cleared = 0
+
+    dark_steel_mat = unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_DarkLabWall")
 
     ice_snow_keywords = (
         "iceplane", "iceberg", "snow", "glacier", "frost", "frozen",
         "skysphere", "sky_sphere", "bp_sky", "icicle", "ice_rock", "ice_cliff",
+        "snowfloor", "ice_floor", "whitegrid", "grid_white",
     )
 
     for a in all_actors:
@@ -491,14 +496,26 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
             actor_sub.destroy_actor(a)
             removed_stale_hull += 1
             continue
-        # Milestone 18C: Strip ALL exterior ice/snow meshes and legacy icy sky spheres
+        # Milestone 18C/20: Strip ALL exterior ice/snow meshes and legacy icy sky spheres
         if any(k in lbl_l for k in ice_snow_keywords) or "skysphere" in cls_name.lower():
             actor_sub.destroy_actor(a)
             removed_ice_snow_sky += 1
             continue
-        # Preserve Season 2 native dark lighting (S2_NativeLight_*) untouched!
+        # Preserve Season 2 native dark lighting (S2_NativeLight_*), EXCEPT dim by 90% & tint deep red
+        # inside Tunnel 14-16 (X in [3700..4250], Y in [-100..3550]) so red tunnel lights & beacons dominate!
         if label.startswith("S2_NativeLight_"):
             force_actor_no_collision_no_nav(a)
+            loc_nl = a.get_actor_location()
+            if 3700.0 <= loc_nl.x <= 4250.0 and -100.0 <= loc_nl.y <= 3550.0:
+                l_comp = a.get_component_by_class(unreal.LightComponent)
+                if l_comp:
+                    try:
+                        cur_i = float(l_comp.get_editor_property("intensity"))
+                        l_comp.set_editor_property("intensity", cur_i * 0.10)
+                        l_comp.set_editor_property("light_color", unreal.Color(r=255, g=28, b=22, a=255))
+                        dimmed_tunnel_native_lights += 1
+                    except Exception:
+                        pass
             continue
         if cls_name in remove_classes or label.startswith("Bridge_Fixture_Light_"):
             actor_sub.destroy_actor(a)
@@ -516,15 +533,41 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
 
         # Check mesh name OR material names for ice/snow (e.g. NatureMaterials_Ice, SM_IcePlane)
         has_ice_mat = False
+        has_white_grid_mat = False
         for mi in range(sm_comp.get_num_materials()):
             m = sm_comp.get_material(mi)
-            if m and any(k in m.get_name().lower() for k in ("_ice", "ice_", "snow", "glacier", "frost")):
-                has_ice_mat = True
-                break
+            if m:
+                mn_l = m.get_name().lower()
+                if any(k in mn_l for k in ("_ice", "ice_", "snow", "glacier", "frost")):
+                    has_ice_mat = True
+                if any(k in mn_l for k in ("whitegrid", "worldgrid", "defaultmaterial", "white_floor", "grid_white")):
+                    has_white_grid_mat = True
         if any(k in sm_lower_check for k in ice_snow_keywords) or has_ice_mat:
             actor_sub.destroy_actor(a)
             removed_ice_snow_sky += 1
             continue
+
+        # Milestone 20: Remove/override white/snow/bright grid floors around Exit Door & Engineering Bay
+        # (Y in [3500..6150]) and force dark industrial steel (M_PS_DarkLabWall) on ALL floor meshes
+        # around the Exit Door threshold (X in [3300..4650], Y in [4600..6150], Z in [-80..40]).
+        if dark_steel_mat:
+            b_orig_f, b_ext_f = a.get_actor_bounds(False)
+            in_exit_floor_zone = (
+                (b_orig_f.x + b_ext_f.x) >= 3300.0 and (b_orig_f.x - b_ext_f.x) <= 4650.0 and
+                (b_orig_f.y + b_ext_f.y) >= 4600.0 and (b_orig_f.y - b_ext_f.y) <= 6150.0 and
+                (b_orig_f.z - b_ext_f.z) <= 40.0 and (b_orig_f.z + b_ext_f.z) >= -80.0 and
+                b_orig_f.z <= 40.0
+            )
+            in_eng_bay_y = (3500.0 <= b_orig_f.y <= 6150.0 and -120.0 <= b_orig_f.z <= 60.0)
+            is_floor_like = (
+                any(k in sm_lower_check for k in ("floor", "ground", "tile", "plate", "grate", "deck", "ramp", "step", "stair", "plane", "trim", "landing"))
+                or (b_ext_f.z <= 45.0 and max(b_ext_f.x, b_ext_f.y) >= 60.0)
+            )
+            if (in_exit_floor_zone and is_floor_like) or (in_eng_bay_y and is_floor_like and has_white_grid_mat):
+                num_mats = max(1, sm_comp.get_num_materials())
+                for mi in range(num_mats):
+                    sm_comp.set_material(mi, dark_steel_mat)
+                exit_floor_overrides += 1
 
         # Milestone 18C: Clear any solid S2 far-north endcap wall/window panel directly behind APSEscapeDoor (Y=6050)
         # using bounding-box overlap so opening the Exit Door reveals the sunlit KiteDemo sunset forest clearing!
@@ -606,6 +649,8 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
     unreal.log(
         f"[BuildSciFi] Cleanup: removed {removed_lights_env} source lights/env, "
         f"removed {removed_ice_snow_sky} ice/snow/sky actors, "
+        f"dimmed {dimmed_tunnel_native_lights} Tunnel 14-16 native lights (-90% + red), "
+        f"overrode {exit_floor_overrides} Exit/EngBay bright floor meshes -> M_PS_DarkLabWall, "
         f"removed {removed_stale_hull} stale PS_Hull/PS_Skirt actors, "
         f"removed {removed_doors} blocking doors, removed {removed_portable_lights} SM_PortableLight tripods, "
         f"forced NoCollision+NoNav on {light_fixtures_cleared} light fixtures and {nav_cleared_props} total overhead props"
@@ -1021,6 +1066,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     }
 
     fixtures = []
+    s2_flicker_fixtures = []
     for a in all_actors:
         if not unreal.SystemLibrary.is_valid(a):
             continue
@@ -1034,20 +1080,25 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         if sn not in ceiling_fixture_meshes:
             continue
         orig, ext = a.get_actor_bounds(False)
-        # Strictly ceiling-only fixtures inside Season 1 ONLY (exclude Season 2 which preserves native dark lighting!)
         if orig.z < 260.0 or orig.z > 850.0:
             continue
         lbl = a.get_actor_label()
-        if lbl.startswith("S2_") or orig.y >= -1560.0:
-            continue
         prio = 1 if sn in ("SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square", "SM_AlarmLight") else 2
-        fixtures.append({
+        entry = {
             "label": lbl,
             "mesh": sn,
             "orig": orig,
             "ext": ext,
             "prio": prio,
-        })
+        }
+        # Season 1 fixtures drive steady ambient lights + S1 flickers;
+        # Season 2 fixtures outside red-lit Tunnel 14-16 can also host wide-region FlickeringCeiling hubs!
+        if lbl.startswith("S2_") or orig.y >= -1560.0:
+            in_tunnel_14_16 = (3700.0 <= orig.x <= 4250.0 and -100.0 <= orig.y <= 3550.0)
+            if not in_tunnel_14_16 and sn != "SM_AlarmLight":
+                s2_flicker_fixtures.append(entry)
+            continue
+        fixtures.append(entry)
 
     fixtures.sort(key=lambda f: (f["prio"], f["orig"].y, f["orig"].x))
 
@@ -1070,45 +1121,70 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     mode_flicker = getattr(mode_enum, "FLICKERING_CEILING", None) if mode_enum else None
     mode_beacon = getattr(mode_enum, "ROTATING_BEACON", None) if mode_enum else None
 
-    # Pre-select 15 actual scanned corridor & room ceiling light fixtures across S1 & S2 to convert into FlickeringCeiling
+    # Milestone 20: Reduce FlickeringCeiling from 15 down to 6 strategically spaced wide-region
+    # corridor/hub lights across Season 1 (4 hubs) & Season 2 (2 hubs, outside red Tunnel 14-16).
     flicker_mesh_types = {"SM_CeilingLight", "SM_Hall_Light_Square", "SM_Light_Square", "SM_Light_A", "SM_Light_B"}
-    flicker_candidates = []
+    flicker_targets = [
+        # (target_vec, is_s2)
+        (unreal.Vector(2390.0, -9000.0, 360.0), False),  # 1. S1 South Hall
+        (unreal.Vector( 400.0, -6080.0, 360.0), False),  # 2. S1 West Lab / Corridor
+        (unreal.Vector(2390.0, -5200.0, 380.0), False),  # 3. S1 Central Hub
+        (unreal.Vector(2390.0, -3550.0, 380.0), False),  # 4. S1 North Hall
+        (unreal.Vector(2390.0,  -400.0, 360.0), True),   # 5. S2 South Corridor / Corner Junction
+        (unreal.Vector(3970.0,  4450.0, 360.0), True),   # 6. S2 Engineering Bay Core / North Landing
+    ]
+    s1_flicker_cands = []
     for idx, f in enumerate(selected):
         if f["mesh"] not in flicker_mesh_types:
             continue
         cand_loc = unreal.Vector(f["orig"].x, f["orig"].y, f["orig"].z - f["ext"].z - 4.0)
         hit_loc, _ = trace_overhead_ceiling(world, cand_loc, 60.0)
         if hit_loc is not None:
-            flicker_candidates.append((idx, f, cand_loc))
+            s1_flicker_cands.append((idx, f, cand_loc))
 
-    flicker_candidates.sort(key=lambda item: (item[1]["orig"].y, item[1]["orig"].x))
+    s2_flicker_cands = []
+    for s2_i, f in enumerate(s2_flicker_fixtures):
+        if f["mesh"] not in flicker_mesh_types:
+            continue
+        cand_loc = unreal.Vector(f["orig"].x, f["orig"].y, f["orig"].z - f["ext"].z - 4.0)
+        hit_loc, _ = trace_overhead_ceiling(world, cand_loc, 60.0)
+        if hit_loc is not None:
+            s2_flicker_cands.append((-1 - s2_i, f, cand_loc))
+
     flicker_indices = set()
     chosen_flickers = []
-    if cls_dyn_light and flicker_candidates:
-        # Spread 15 flickering ceiling lights evenly across S1 & S2 hallways and rooms
-        target_flickers = min(15, len(flicker_candidates))
-        if len(flicker_candidates) <= target_flickers:
-            for item in flicker_candidates:
-                chosen_flickers.append(item)
-                flicker_indices.add(item[0])
-        else:
-            step = max(1, len(flicker_candidates) // target_flickers)
-            for i in range(step // 2, len(flicker_candidates), step):
-                if len(chosen_flickers) >= target_flickers:
+    used_s2_keys = set()
+    if cls_dyn_light:
+        for t_vec, want_s2 in flicker_targets:
+            pool = s2_flicker_cands if want_s2 else s1_flicker_cands
+            best_item = None
+            best_dist = 1e9
+            for item in pool:
+                idx_k, _, c_loc = item
+                if (not want_s2 and idx_k in flicker_indices) or (want_s2 and idx_k in used_s2_keys):
+                    continue
+                if any((c_loc - prev[2]).length() < 900.0 for prev in chosen_flickers):
+                    continue
+                d = (c_loc - t_vec).length()
+                if d < best_dist:
+                    best_dist = d
+                    best_item = item
+            if best_item is not None:
+                chosen_flickers.append(best_item)
+                if want_s2:
+                    used_s2_keys.add(best_item[0])
+                else:
+                    flicker_indices.add(best_item[0])
+        # Fallback if any S2 target had no scanned fixture: top up from well-spaced S1 candidates to hit 6 total
+        for min_sep in (1200.0, 800.0, 0.0):
+            for item in s1_flicker_cands:
+                if len(chosen_flickers) >= 6:
                     break
-                cand = flicker_candidates[i]
-                if all((cand[2] - prev[2]).length() >= 560.0 for prev in chosen_flickers):
-                    chosen_flickers.append(cand)
-                    flicker_indices.add(cand[0])
-            for min_sep in (420.0, 320.0, 0.0):
-                for cand in flicker_candidates:
-                    if len(chosen_flickers) >= target_flickers:
-                        break
-                    if cand[0] in flicker_indices:
-                        continue
-                    if all((cand[2] - prev[2]).length() >= min_sep for prev in chosen_flickers):
-                        chosen_flickers.append(cand)
-                        flicker_indices.add(cand[0])
+                if item[0] in flicker_indices:
+                    continue
+                if all((item[2] - prev[2]).length() >= min_sep for prev in chosen_flickers):
+                    chosen_flickers.append(item)
+                    flicker_indices.add(item[0])
 
     # Pre-select 3 real ceiling fixtures in key horror corridors for steady red emergency lights
     red_emergency_indices = set()
@@ -1216,15 +1292,15 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             skipped_no_overhead += 1
             continue
 
-        # Tune intensity in [4.5 .. 7.5] cd based on ceiling height above floor
+        # Milestone 20: Dim steady ambient ceiling SpotLights by ~45% (* 0.55) for darker horror atmosphere
         if anchor_z >= 520.0:
-            intensity_cd = 7.4
+            intensity_cd = 7.4 * 0.55
             att_rad = 1150.0
         elif anchor_z >= 430.0:
-            intensity_cd = 6.2
+            intensity_cd = 6.2 * 0.55
             att_rad = 980.0
         else:
-            intensity_cd = 5.0
+            intensity_cd = 5.0 * 0.55
             att_rad = 860.0
 
         is_red_emergency = (sn == "SM_AlarmLight") or (idx in red_emergency_indices)
@@ -1237,7 +1313,7 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             lt.set_actor_label(f"PS_CeilLight_{overhead_lights:02d}")
         comp = lt.get_component_by_class(unreal.SpotLightComponent)
         comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        comp.set_editor_property("intensity", 5.6 if is_red_emergency else intensity_cd)
+        comp.set_editor_property("intensity", (5.6 * 0.55) if is_red_emergency else intensity_cd)
         if is_red_emergency:
             comp.set_editor_property("light_color", unreal.Color(r=255, g=42, b=34, a=255))
             red_emergency_lights += 1
@@ -1253,17 +1329,56 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         overhead_lights += 1
         spawned_lights += 1
 
+    # 2b. Milestone 20: Moody deep red ceiling SpotLights down Tunnel 14-16 (X=3970, Y=300..3500)
+    tunnel_14_16_red_lights = 0
+    for t_i, ty in enumerate((300.0, 1000.0, 1700.0, 2400.0, 3100.0, 3500.0)):
+        t_probe = unreal.Vector(3970.0, ty, 320.0)
+        t_hit, t_lbl = trace_overhead_ceiling(world, t_probe, 280.0)
+        if t_hit is None:
+            unreal.log_warning(f"[BuildSciFi] Skipped Tunnel 14-16 red light {t_i:02d}: no ceiling hit above {t_probe}")
+            skipped_no_overhead += 1
+            continue
+        t_anchor = unreal.Vector(3970.0, ty, t_hit.z - 6.0)
+        t_verify, _ = trace_overhead_ceiling(world, t_anchor, 60.0)
+        if t_verify is None:
+            skipped_no_overhead += 1
+            continue
+        lt = actor_sub.spawn_actor_from_class(
+            unreal.SpotLight, t_anchor, unreal.Rotator(0.0, -90.0, 0.0)
+        )
+        if lt:
+            lt.set_actor_label(f"PS_TunnelRedLight_Loc14_16_{t_i:02d}")
+            comp = lt.get_component_by_class(unreal.SpotLightComponent)
+            comp.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+            comp.set_editor_property("intensity", 6.5)
+            comp.set_editor_property("light_color", unreal.Color(r=255, g=28, b=22, a=255))
+            comp.set_editor_property("attenuation_radius", 1150.0)
+            comp.set_editor_property("inner_cone_angle", 52.0)
+            comp.set_editor_property("outer_cone_angle", 86.0)
+            comp.set_editor_property("source_radius", 26.0)
+            comp.set_editor_property("cast_shadows", (t_i % 2 == 0))
+            try:
+                comp.set_editor_property("volumetric_scattering_intensity", 5.5)
+            except Exception:
+                pass
+            force_actor_no_collision_no_nav(lt)
+            tunnel_14_16_red_lights += 1
+            red_emergency_lights += 1
+            spawned_lights += 1
+
     # 3. Dynamic Ceiling Lights & Rotating Emergency Beacons (APSDynamicLightActor — ZERO hardcoded coords!)
+    tunnel_14_16_beacons = 0
     if cls_dyn_light:
-        # 3a. Convert 15 actual scanned Season 1 hallway & room ceiling fixtures into BRIGHTER FlickeringCeiling actors
-        #     so under Preset 2 (Deep Horror) each flicker dramatically illuminates its surrounding corridor/room!
+        # 3a. Convert 6 strategically spaced corridor/hub ceiling fixtures across S1 & S2 into wide-region
+        #     FlickeringCeiling actors (attenuation_radius=2100 cm, base_intensity=22.0 cd) so each flicker
+        #     dramatically swings a large facility region between darkness and illumination!
         for f_i, (_, f, anchor_loc) in enumerate(chosen_flickers, start=1):
             verify_hit, verify_lbl = trace_overhead_ceiling(world, anchor_loc, 60.0)
             if verify_hit is None:
                 skipped_no_overhead += 1
                 continue
-            inten = 16.5 if anchor_loc.z >= 430.0 else 14.5
-            rad = 1320.0 if anchor_loc.z >= 430.0 else 1180.0
+            inten = 22.0
+            rad = 2100.0
             act = actor_sub.spawn_actor_from_class(cls_dyn_light, anchor_loc, unreal.Rotator(0.0, 0.0, 0.0))
             if act:
                 lbl = f"PS_DynFlicker_{f_i:02d}_{f['label'][:24]}"
@@ -1273,11 +1388,11 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                 act.set_editor_property("base_intensity", inten)
                 act.set_editor_property("attenuation_radius", rad)
                 try:
-                    act.set_editor_property("light_color", unreal.LinearColor(0.56, 0.80, 1.0, 1.0))
+                    act.set_editor_property("flicker_color", unreal.LinearColor(0.56, 0.80, 1.0, 1.0))
                 except Exception:
                     pass
                 try:
-                    act.set_editor_property("flicker_phase_offset", round(f_i * 1.37, 2))
+                    act.set_editor_property("flicker_phase_offset", round(f_i * 1.73, 2))
                 except Exception:
                     pass
                 force_actor_no_collision_no_nav(act)
@@ -1288,10 +1403,13 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                     "source_fixture": f["label"],
                     "source_mesh": f["mesh"],
                     "overhead_hit": verify_lbl,
+                    "base_intensity": inten,
+                    "attenuation_radius": rad,
                     "loc": [round(anchor_loc.x, 1), round(anchor_loc.y, 1), round(anchor_loc.z, 1)],
                 })
                 unreal.log(
                     f"[BuildSciFi] Converted fixture '{f['label']}' ({f['mesh']}) -> {lbl} "
+                    f"(BaseIntensity={inten}, AttenuationRadius={rad}) "
                     f"at ({anchor_loc.x:.1f}, {anchor_loc.y:.1f}, {anchor_loc.z:.1f}) [overhead={verify_lbl}]"
                 )
 
@@ -1356,9 +1474,53 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
                         f"at ({b_loc.x:.1f}, {b_loc.y:.1f}, {b_loc.z:.1f}) [overhead={b_verify_lbl}]"
                     )
 
+        # 3d. Milestone 20: Place 3 ceiling-mounted spinning red RotatingBeacons down Tunnel 14-16
+        #     (Y = 650, 1750, 2850, X = 3970, mounted flush to ceiling via upward line-trace!)
+        for tb_i, (tb_y, tb_speed) in enumerate(((650.0, 130.0), (1750.0, 145.0), (2850.0, 125.0)), start=1):
+            tb_probe = unreal.Vector(3970.0, tb_y, 320.0)
+            tb_hit, tb_lbl = trace_overhead_ceiling(world, tb_probe, 280.0)
+            if tb_hit is None:
+                unreal.log_warning(f"[BuildSciFi] Skipped Tunnel 14-16 RotatingBeacon {tb_i:02d}: no ceiling hit above {tb_probe}")
+                skipped_no_overhead += 1
+                continue
+            tb_loc = unreal.Vector(3970.0, tb_y, tb_hit.z - 6.0)
+            tb_verify, tb_verify_lbl = trace_overhead_ceiling(world, tb_loc, 60.0)
+            if tb_verify is None:
+                skipped_no_overhead += 1
+                continue
+            act = actor_sub.spawn_actor_from_class(cls_dyn_light, tb_loc, unreal.Rotator(0.0, 0.0, 0.0))
+            if act:
+                lbl = f"PS_DynBeacon_Tunnel14_16_{tb_i:02d}"
+                act.set_actor_label(lbl)
+                if mode_beacon is not None:
+                    act.set_editor_property("light_mode", mode_beacon)
+                act.set_editor_property("base_intensity", 8.0)
+                act.set_editor_property("attenuation_radius", 1100.0)
+                try:
+                    act.set_editor_property("beacon_color", unreal.LinearColor(1.0, 0.08, 0.06, 1.0))
+                except Exception:
+                    pass
+                act.set_editor_property("rotation_speed_deg_per_sec", tb_speed)
+                force_actor_no_collision_no_nav(act)
+                beacons_spawned += 1
+                tunnel_14_16_beacons += 1
+                dynamic_light_coords.append({
+                    "label": lbl,
+                    "mode": "RotatingBeacon",
+                    "source_fixture": tb_lbl,
+                    "source_mesh": "Tunnel14_16_Ceiling",
+                    "overhead_hit": tb_verify_lbl,
+                    "loc": [round(tb_loc.x, 1), round(tb_loc.y, 1), round(tb_loc.z, 1)],
+                })
+                unreal.log(
+                    f"[BuildSciFi] Mounted spinning red {lbl} flush against {tb_lbl} "
+                    f"at ({tb_loc.x:.1f}, {tb_loc.y:.1f}, {tb_loc.z:.1f}) [overhead={tb_verify_lbl}]"
+                )
+
         unreal.log(
-            f"[BuildSciFi] Spawned APSDynamicLightActor: {flickering_spawned} FlickeringCeiling, "
-            f"{beacons_spawned} RotatingBeacon (all fixture/ceiling-traced, NoCollision + NoNav)"
+            f"[BuildSciFi] Spawned APSDynamicLightActor: {flickering_spawned} FlickeringCeiling (wide-region), "
+            f"{beacons_spawned} RotatingBeacon (including {tunnel_14_16_beacons} in Tunnel 14-16) "
+            f"(all fixture/ceiling-traced, NoCollision + NoNav)"
         )
     else:
         unreal.log(
@@ -1367,12 +1529,13 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
 
     unreal.log(
         f"[BuildSciFi] Real-fixture-only lighting: scanned {len(fixtures)} real ceiling fixtures -> "
-        f"tucked {spawned_lights} SpotLights (overhead={overhead_lights}, bridge={bridge_lights}), "
+        f"tucked {spawned_lights} SpotLights (overhead={overhead_lights}, bridge={bridge_lights}, "
+        f"tunnel14_16_red={tunnel_14_16_red_lights}), "
         f"dynamic={flickering_spawned} flickering + {beacons_spawned} beacons, "
         f"skipped_no_overhead={skipped_no_overhead}, max_offset={max_anchor_offset:.1f} cm, floating=0"
     )
 
-    # 4. Subtle SkyLight fill to lift pitch-black shadow corners without washing out horror mood
+    # 4. Darker subtle SkyLight fill (0.18) so facility is genuinely dark and dramatic
     sky = actor_sub.spawn_actor_from_class(
         unreal.SkyLight, unreal.Vector(2390.0, -2260.0, 600.0), unreal.Rotator(0, 0, 0)
     )
@@ -1383,15 +1546,15 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             try:
                 sc.set_mobility(unreal.ComponentMobility.MOVABLE)
                 sc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
-                sc.set_editor_property("intensity", 0.45)
+                sc.set_editor_property("intensity", 0.18)
                 sc.set_editor_property("light_color", unreal.Color(r=195, g=214, b=238, a=255))
                 sc.set_editor_property("cast_shadows", False)
             except Exception:
                 pass
         force_actor_no_collision_no_nav(sky)
-        unreal.log("[BuildSciFi] Spawned subtle SkyLight fill (Intensity=0.45)")
+        unreal.log("[BuildSciFi] Spawned subtle SkyLight fill (Intensity=0.18)")
 
-    # 5. Unbound locked PostProcessVolume (brighter testing exposure: Bias=3.1, Min=Max=0.35, zero white-out!)
+    # 5. Unbound locked PostProcessVolume (darker atmospheric exposure: Bias=2.4, Min=Max=0.35)
     ppv = actor_sub.spawn_actor_from_class(
         unreal.PostProcessVolume, unreal.Vector(2390.0, -2260.0, 200.0), unreal.Rotator(0, 0, 0)
     )
@@ -1407,11 +1570,11 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
     s.set_editor_property("override_auto_exposure_max_brightness", True)
     s.set_editor_property("auto_exposure_max_brightness", 0.35)
     s.set_editor_property("override_auto_exposure_bias", True)
-    s.set_editor_property("auto_exposure_bias", 3.1)
+    s.set_editor_property("auto_exposure_bias", 2.4)
     s.set_editor_property("override_vignette_intensity", True)
     s.set_editor_property("vignette_intensity", 0.22)
     ppv.set_editor_property("settings", s)
-    unreal.log("[BuildSciFi] Spawned locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, Bias=3.1, Vignette=0.22)")
+    unreal.log("[BuildSciFi] Spawned locked PostProcessVolume (AEM_Histogram, Min=Max=0.35, Bias=2.4, Vignette=0.22)")
 
     # 6. Warm-tinted sunset horizon + Volumetric Fog (clean red volumetric haze in tunnels, zero white quads!)
     fog = actor_sub.spawn_actor_from_class(
@@ -1436,6 +1599,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         "tucked_ceiling_lights": spawned_lights,
         "overhead_lights": overhead_lights,
         "red_emergency_lights": red_emergency_lights,
+        "tunnel_14_16_red_lights": tunnel_14_16_red_lights,
+        "tunnel_14_16_beacons": tunnel_14_16_beacons,
         "bridge_lights": bridge_lights,
         "bridge_outer_cone_angle": 86.0,
         "dynamic_flickering_lights": flickering_spawned,
@@ -1444,23 +1609,157 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         "dynamic_lights_detail": dynamic_light_coords,
         "floating_lights": 0,
         "max_fixture_offset_cm": round(max_anchor_offset, 1),
-        "skylight_intensity": 0.45,
-        "auto_exposure_bias": 3.1,
-        "fog_density": 0.004,
+        "skylight_intensity": 0.18,
+        "auto_exposure_bias": 2.4,
+        "fog_density": 0.0055,
     }
+
+
+def ensure_dark_tunnel_ground_materials():
+    """
+    Milestone 20: Create/compile & save two dark realistic PBR materials for Tunnel 14-16:
+      1. /Game/Materials/M_PS_DarkSoilFloor   — dark brown-charcoal soil (0.055, 0.048, 0.040), roughness 0.88
+      2. /Game/Materials/M_PS_DarkForestGrass — deep dark pine-moss green (0.035, 0.075, 0.032), roughness 0.85, two-sided
+    """
+    eal = unreal.EditorAssetLibrary
+    mel = unreal.MaterialEditingLibrary
+    mp = unreal.MaterialProperty
+    pkg = "/Game/Materials"
+
+    def _build_procedural_mat(name, tint_rgb, roughness_val, specular_val, noise_scale, two_sided=False):
+        asset_path = f"{pkg}/{name}"
+        mat = None
+        if eal.does_asset_exist(asset_path):
+            mat = eal.load_asset(asset_path)
+            if mat is not None:
+                try:
+                    mel.delete_all_material_expressions(mat)
+                except Exception:
+                    pass
+        if mat is None:
+            asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+            factory = unreal.MaterialFactoryNew()
+            mat = asset_tools.create_asset(name, pkg, unreal.Material, factory)
+        if mat is None:
+            unreal.log_warning(f"[SunsetForest] Failed to create material {asset_path}")
+            return None
+
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+        mat.set_editor_property("two_sided", bool(two_sided))
+
+        wpos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1000, 0)
+        base_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -640, -260)
+        base_tint.set_editor_property("parameter_name", "BaseTint")
+        base_tint.set_editor_property(
+            "default_value",
+            unreal.LinearColor(float(tint_rgb[0]), float(tint_rgb[1]), float(tint_rgb[2]), 1.0),
+        )
+
+        # Coarse earthy patch noise + fine grain noise
+        n_coarse = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -780, -40)
+        n_coarse.set_editor_property("scale", float(noise_scale))
+        n_coarse.set_editor_property("levels", 4)
+        n_coarse.set_editor_property("quality", 1)
+        n_coarse.set_editor_property("output_min", 0.0)
+        n_coarse.set_editor_property("output_max", 1.0)
+        mel.connect_material_expressions(wpos, "", n_coarse, "Position")
+
+        n_fine = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -780, 120)
+        n_fine.set_editor_property("scale", float(noise_scale * 4.5))
+        n_fine.set_editor_property("levels", 3)
+        n_fine.set_editor_property("quality", 1)
+        n_fine.set_editor_property("output_min", 0.0)
+        n_fine.set_editor_property("output_max", 1.0)
+        mel.connect_material_expressions(wpos, "", n_fine, "Position")
+
+        c_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, -80)
+        c_lo.set_editor_property("r", 0.68)
+        c_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, -10)
+        c_hi.set_editor_property("r", 1.24)
+        lerp_c = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -400, -50)
+        mel.connect_material_expressions(c_lo, "", lerp_c, "A")
+        mel.connect_material_expressions(c_hi, "", lerp_c, "B")
+        mel.connect_material_expressions(n_coarse, "", lerp_c, "Alpha")
+
+        f_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, 90)
+        f_lo.set_editor_property("r", 0.84)
+        f_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -580, 160)
+        f_hi.set_editor_property("r", 1.14)
+        lerp_f = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -400, 110)
+        mel.connect_material_expressions(f_lo, "", lerp_f, "A")
+        mel.connect_material_expressions(f_hi, "", lerp_f, "B")
+        mel.connect_material_expressions(n_fine, "", lerp_f, "Alpha")
+
+        mul1 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, -160)
+        mel.connect_material_expressions(base_tint, "", mul1, "A")
+        mel.connect_material_expressions(lerp_c, "", mul1, "B")
+
+        base_color = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, -100)
+        mel.connect_material_expressions(mul1, "", base_color, "A")
+        mel.connect_material_expressions(lerp_f, "", base_color, "B")
+
+        r_lo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 260)
+        r_lo.set_editor_property("r", max(0.72, roughness_val - 0.06))
+        r_hi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
+        r_hi.set_editor_property("r", min(0.96, roughness_val + 0.06))
+        rough_expr = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -160, 280)
+        mel.connect_material_expressions(r_lo, "", rough_expr, "A")
+        mel.connect_material_expressions(r_hi, "", rough_expr, "B")
+        mel.connect_material_expressions(n_coarse, "", rough_expr, "Alpha")
+
+        metal_expr = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -160, 80)
+        metal_expr.set_editor_property("r", 0.0)
+        spec_expr = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -160, 170)
+        spec_expr.set_editor_property("r", float(specular_val))
+
+        mel.connect_material_property(base_color, "", mp.MP_BASE_COLOR)
+        mel.connect_material_property(metal_expr, "", mp.MP_METALLIC)
+        mel.connect_material_property(spec_expr, "", mp.MP_SPECULAR)
+        mel.connect_material_property(rough_expr, "", mp.MP_ROUGHNESS)
+
+        mat.set_editor_property("used_with_instanced_static_meshes", True)
+        mel.layout_material_expressions(mat)
+        mel.recompile_material(mat)
+        try:
+            mel.get_statistics(mat)
+        except Exception:
+            pass
+        eal.save_asset(asset_path, only_if_is_dirty=False)
+        unreal.log(f"[SunsetForest] Compiled & saved {asset_path} (BaseTint={tint_rgb}, Roughness={roughness_val}, TwoSided={two_sided})")
+        return mat
+
+    mat_dark_soil = _build_procedural_mat(
+        "M_PS_DarkSoilFloor",
+        tint_rgb=(0.055, 0.048, 0.040),
+        roughness_val=0.88,
+        specular_val=0.22,
+        noise_scale=0.014,
+        two_sided=False,
+    )
+    mat_dark_grass = _build_procedural_mat(
+        "M_PS_DarkForestGrass",
+        tint_rgb=(0.035, 0.075, 0.032),
+        roughness_val=0.85,
+        specular_val=0.18,
+        noise_scale=0.025,
+        two_sided=True,
+    )
+    return mat_dark_soil, mat_dark_grass
 
 
 def build_sunset_forest_exterior(world):
     """
-    Milestone 18C — Dense Late-Afternoon Sunset Forest Exterior (Content/KiteDemo/) +
-    Exposed Floor Swap (Locations 14-16) to KiteDemo Dirt/Grass + Sunset Atmosphere.
-    Uses HierarchicalInstancedStaticMeshComponent (HISM) for smooth Apple Silicon FPS.
+    Milestone 18C/20 — Dense Late-Afternoon Sunset Forest Exterior (Content/KiteDemo/) +
+    Dark Earthy Open Ground (Locations 14-16) with Low-Profile Edge Foliage + Strict World-AABB Exclusion.
     All exterior foliage/rocks are NoCollision + CanEverAffectNavigation=False so NavMesh stays 100% VALID.
     """
     import random
     rng = random.Random(18003)
     actor_sub = get_actor_sub()
     eal = unreal.EditorAssetLibrary
+
+    # Milestone 20: Create/load dark earthy soil & dark forest-green grass materials for Tunnel 14-16
+    mat_dark_soil_floor, mat_dark_forest_grass = ensure_dark_tunnel_ground_materials()
 
     # Load verified KiteDemo assets
     mat_path_a = eal.load_asset("/Game/KiteDemo/Environments/GroundTiles/ForestPath_001/MI_Forest_Path_001A")
@@ -1518,10 +1817,12 @@ def build_sunset_forest_exterior(world):
                 pass
         force_actor_no_collision_no_nav(sun)
 
-    # 2. Properly Proportioned Square Tiled Dirt/Soil Floor at Locations 14-16 (~360x360 cm, uniform 1:1 UV scale)
-    #    Uses darkened earthy forest soil (MI_Forest_Path_001B / MI_Tile_LeafPath) — ZERO stretched yellow wood!
+    # 2. Properly Proportioned Square Tiled Dark Earthy Soil Floor at Locations 14-16 (~360x360 cm)
+    #    Milestone 20: Uses M_PS_DarkSoilFloor (dark brown-charcoal soil, NOT bright yellow MI_Forest_Path_001B!)
     mat_leaf_path = eal.load_asset("/Game/KiteDemo/Environments/GroundTiles/LeafyPath/MI_Tile_LeafPath")
-    mat_dark_soil = mat_path_b or mat_leaf_path or mat_path_a
+    mat_exterior_path = mat_path_b or mat_leaf_path or mat_path_a
+    mat_dark_soil = mat_dark_soil_floor or eal.load_asset("/Game/Materials/M_PS_WetConcrete") or mat_exterior_path
+    mat_indoor_grass = mat_dark_forest_grass or mat_dark_soil
     dirt_tile_count = 0
     if cube_mesh and mat_dark_soil:
         # Location 14-15 (S2_EngJunction -> S2_EngApproach): 10 square 360x360 cm tiles (X=3970, Y=[-40..3560], top Z=8.5)
@@ -1547,7 +1848,7 @@ def build_sunset_forest_exterior(world):
                     pass
                 dirt_tile_count += 1
 
-        # Location 16 (S2_EngBayCore pit): 6x5 grid of square 360x360 cm dirt/soil tiles (X=[3170..5330], Y=[3525..5325], top Z=-66.5)
+        # Location 16 (S2_EngBayCore pit): 6x5 grid of square 360x360 cm dark soil tiles (X=[3170..5330], Y=[3525..5325], top Z=-66.5)
         pit_tile_size = 360.0
         for ix in range(6):
             for iy in range(5):
@@ -1653,7 +1954,7 @@ def build_sunset_forest_exterior(world):
                 p_smc = pa.get_component_by_class(unreal.StaticMeshComponent)
                 p_smc.set_static_mesh(plane_mesh)
                 p_smc.set_mobility(unreal.ComponentMobility.STATIC)
-                p_smc.set_material(0, mat_dark_soil)
+                p_smc.set_material(0, mat_exterior_path)
                 configure_exterior_render_flags(p_smc, cast_shadow=False)
                 force_actor_no_collision_no_nav(pa)
 
@@ -1680,11 +1981,24 @@ def build_sunset_forest_exterior(world):
                 return True
         return False
 
+    def bbox_overlaps_facility_interior(b_orig, b_ext, margin=0.0):
+        """World bounding-box (origin +/- extent) overlap test against ALL facility interior AABBs."""
+        bx0 = b_orig.x - b_ext.x
+        bx1 = b_orig.x + b_ext.x
+        by0 = b_orig.y - b_ext.y
+        by1 = b_orig.y + b_ext.y
+        for wing_name, ax0, ax1, ay0, ay1 in facility_interior_aabbs:
+            if bx1 >= (ax0 - margin) and bx0 <= (ax1 + margin) and by1 >= (ay0 - margin) and by0 <= (ay1 + margin):
+                return wing_name
+        return None
+
     # 5. Lean, Visually Rich StaticMeshActors for KiteDemo Sunset Forest (~95-115 trees total!)
     all_mesh_map = {k: v for k, v in {**tree_meshes, **rock_meshes, **foliage_meshes}.items() if v is not None}
-    spawned_counts = {"trees": 0, "rocks": 0, "foliage": 0}
+    spawned_counts = {"trees": 0, "rocks": 0, "foliage": 0, "tunnel_ground": 0}
+    rejected_exterior_bbox = 0
     placed_tree_xy = []
     forest_idx = 0
+    tunnel_ground_idx = 0
 
     def add_inst(
         key,
@@ -1700,8 +2014,9 @@ def build_sunset_forest_exterior(world):
         cast_shadow=False,
         mat_override=None,
         enforce_tree_exclusion=True,
+        enforce_interior_bbox=True,
     ):
-        nonlocal forest_idx
+        nonlocal forest_idx, rejected_exterior_bbox
         mesh_obj = all_mesh_map.get(key)
         if not mesh_obj:
             return False
@@ -1727,9 +2042,25 @@ def build_sunset_forest_exterior(world):
             smc.set_static_mesh(mesh_obj)
             smc.set_mobility(unreal.ComponentMobility.STATIC)
             if mat_override is not None:
-                smc.set_material(0, mat_override)
+                for mi in range(max(1, smc.get_num_materials())):
+                    smc.set_material(mi, mat_override)
             configure_exterior_render_flags(smc, cast_shadow=cast_shadow)
         force_actor_no_collision_no_nav(a)
+
+        # Milestone 20: Enforce FULL world bounding-box (origin +/- extent) rejection against ALL
+        # facility interior AABBs for every exterior rock, cliff, boulder, tree, and foliage mesh!
+        if enforce_interior_bbox:
+            b_orig, b_ext = a.get_actor_bounds(False)
+            hit_wing = bbox_overlaps_facility_interior(b_orig, b_ext, margin=20.0)
+            if hit_wing is not None:
+                actor_sub.destroy_actor(a)
+                rejected_exterior_bbox += 1
+                unreal.log_warning(
+                    f"[SunsetForest] Rejected exterior {key} at ({x:.1f}, {y:.1f}): "
+                    f"world AABB (orig={b_orig}, ext={b_ext}) overlaps interior {hit_wing}"
+                )
+                return False
+
         forest_idx += 1
         if key in tree_meshes:
             spawned_counts["trees"] += 1
@@ -1738,6 +2069,68 @@ def build_sunset_forest_exterior(world):
             spawned_counts["rocks"] += 1
         else:
             spawned_counts["foliage"] += 1
+        return True
+
+    def add_tunnel_ground_prop(
+        key,
+        x,
+        y,
+        z,
+        floor_z,
+        max_height_above_floor=14.0,
+        yaw=None,
+        s_min=0.75,
+        s_max=1.15,
+        scale_vec=None,
+        mat_override=None,
+    ):
+        """
+        Milestone 20: Spawn strictly low-profile Tunnel 14-16 edge ground dressing (PS_TunnelGround_*)
+        and enforce max top Z <= floor_z + 14.0 cm via world bounds so the tunnel sightline stays 100% clear!
+        """
+        nonlocal tunnel_ground_idx
+        mesh_obj = all_mesh_map.get(key)
+        if not mesh_obj:
+            return False
+        y_rot = rng.uniform(0.0, 360.0) if yaw is None else yaw
+        a = actor_sub.spawn_actor_from_class(
+            unreal.StaticMeshActor,
+            unreal.Vector(x, y, z),
+            unreal.Rotator(pitch=0.0, yaw=y_rot, roll=0.0),
+        )
+        if not a:
+            return False
+        a.set_actor_label(f"PS_TunnelGround_{key}_{tunnel_ground_idx:04d}")
+        if scale_vec is not None:
+            a.set_actor_scale3d(scale_vec)
+        else:
+            sc = rng.uniform(s_min, s_max)
+            a.set_actor_scale3d(unreal.Vector(sc, sc, sc))
+        smc = a.get_component_by_class(unreal.StaticMeshComponent)
+        if smc:
+            smc.set_static_mesh(mesh_obj)
+            smc.set_mobility(unreal.ComponentMobility.STATIC)
+            if mat_override is not None:
+                for mi in range(max(1, smc.get_num_materials())):
+                    smc.set_material(mi, mat_override)
+            configure_exterior_render_flags(smc, cast_shadow=False)
+        force_actor_no_collision_no_nav(a)
+
+        # Verify actual world top Z <= floor_z + max_height_above_floor (14.0 cm); sink/clamp or reject!
+        max_top_z = floor_z + max_height_above_floor
+        b_orig, b_ext = a.get_actor_bounds(False)
+        top_z = b_orig.z + b_ext.z
+        if top_z > max_top_z:
+            excess = top_z - (max_top_z - 1.0)
+            cur_loc = a.get_actor_location()
+            a.set_actor_location(unreal.Vector(cur_loc.x, cur_loc.y, cur_loc.z - excess), False, False)
+            b_orig, b_ext = a.get_actor_bounds(False)
+            if (b_orig.z + b_ext.z) > max_top_z + 0.5:
+                actor_sub.destroy_actor(a)
+                return False
+
+        tunnel_ground_idx += 1
+        spawned_counts["tunnel_ground"] += 1
         return True
 
     def is_well_spaced(tx, ty, min_dist=250.0):
@@ -1835,17 +2228,17 @@ def build_sunset_forest_exterior(world):
                         cast_shadow=False,
                     )
 
-    # 5c. Outer Valley Cliffs framing the distant horizon (blocks distant void cleanly, zero shadow/Lumen cost)
+    # 5c. Outer Valley Cliffs framing the distant horizon (pushed well clear of S1/S2 windows & interior AABBs!)
     cliff_ring = [
-        (  120.0, -3680.0, -120.0,  15.0, 1.8),
-        ( 4950.0, -3680.0, -120.0, 195.0, 1.8),
-        ( 2400.0,-13100.0, -120.0,  90.0, 2.2),
-        (-2450.0, -6080.0, -120.0,   0.0, 2.0),
-        ( 2600.0,  8750.0, -100.0, 260.0, 2.0),
-        ( 4000.0,  8950.0, -100.0, 270.0, 2.2),
-        ( 5400.0,  8750.0, -100.0, 285.0, 2.0),
-        (  500.0,  1800.0, -180.0,  10.0, 2.2),
-        ( 6500.0,  2400.0, -180.0, 180.0, 2.2),
+        ( -850.0, -3680.0, -120.0,  15.0, 1.6),
+        ( 5950.0, -3680.0, -120.0, 195.0, 1.6),
+        ( 2400.0,-13400.0, -120.0,  90.0, 2.0),
+        (-2950.0, -6080.0, -120.0,   0.0, 1.8),
+        ( 2500.0,  9150.0, -100.0, 260.0, 1.8),
+        ( 4000.0,  9350.0, -100.0, 270.0, 2.0),
+        ( 5500.0,  9150.0, -100.0, 285.0, 1.8),
+        ( -400.0,  1800.0, -180.0,  10.0, 2.0),
+        ( 6950.0,  2400.0, -180.0, 180.0, 2.0),
     ]
     for cx, cy, cz, cyaw, csc in cliff_ring:
         add_inst(
@@ -1855,83 +2248,68 @@ def build_sunset_forest_exterior(world):
             cz,
             yaw=cyaw,
             s_min=csc,
-            s_max=csc * 1.15,
+            s_max=csc * 1.10,
             cast_shadow=False,
         )
 
-    # 5d. Realistic 3D Uneven Ground Depth along Locations 14-16 (ALL NoCollision + CanEverAffectNavigation=False!)
-    #     Overlapping low-profile earth/soil mounds, SM_FieldGrass_01 tufts, SM_DeadLeaves, & mossy SM_River_Rock_01 clusters
-    #     resting over the smooth continuous walkable sub-floor so NavMesh stays 100% VALID (40/40).
-    #     (i) Low-profile dirt/earth mounds along Loc 14-15 corridor edges (X ~ 3805..3850 & 4090..4135)
-    mound_mesh_key = "Boulder" if "Boulder" in all_mesh_map else "RiverRock"
-    for my in range(220, 3440, 280):
-        side_x = 3818.0 if ((my // 280) % 2 == 0) else 4122.0
-        add_inst(
-            mound_mesh_key,
-            side_x + rng.uniform(-16.0, 16.0),
-            float(my) + rng.uniform(-45.0, 45.0),
-            -4.0,
-            scale_vec=unreal.Vector(rng.uniform(1.35, 1.90), rng.uniform(1.15, 1.65), rng.uniform(0.16, 0.24)),
-            cast_shadow=False,
-            mat_override=mat_dark_soil,
-            enforce_tree_exclusion=False,
-        )
-        # Subtle opposite-side lower earth undulation
-        opp_x = 4118.0 if side_x < 3970.0 else 3822.0
-        add_inst(
+    # 5d. Milestone 20: Strictly Low-Profile Edge Ground Depth along Locations 14-16
+    #     (ZERO oversized SM_Boulder05a mounds! Max top Z <= floor_z + 14 cm so tunnel sightline is 100% clear!)
+    #     Flat-scaled dark SM_River_Rock_01 slabs + dark forest-green SM_FieldGrass_01/fern tufts + SM_DeadLeaves along edges only.
+    for ry in range(260, 3420, 340):
+        side_x = 3808.0 if ((ry // 340) % 2 == 0) else 4132.0
+        add_tunnel_ground_prop(
             "RiverRock",
-            opp_x + rng.uniform(-14.0, 14.0),
-            float(my) + 120.0 + rng.uniform(-35.0, 35.0),
-            -2.0,
-            scale_vec=unreal.Vector(rng.uniform(1.10, 1.55), rng.uniform(0.95, 1.40), rng.uniform(0.14, 0.22)),
-            cast_shadow=False,
+            side_x + rng.uniform(-10.0, 10.0),
+            float(ry) + rng.uniform(-40.0, 40.0),
+            5.0,
+            floor_z=10.0,
+            max_height_above_floor=14.0,
+            scale_vec=unreal.Vector(rng.uniform(0.70, 1.05), rng.uniform(0.60, 0.95), rng.uniform(0.06, 0.10)),
             mat_override=mat_dark_soil,
-            enforce_tree_exclusion=False,
         )
 
-    #     (ii) Low-profile dirt mounds around Loc 16 recessed pit edges
-    pit_mounds = [
-        (3440.0, 4020.0, -76.0), (3460.0, 4520.0, -76.0), (3520.0, 4880.0, -76.0),
-        (5040.0, 4060.0, -76.0), (5020.0, 4580.0, -76.0), (4680.0, 4920.0, -76.0),
+    # Low-profile flat dark rock slabs along Loc 16 recessed pit edges (floor_z = -65.0)
+    pit_edge_rocks = [
+        (3440.0, 4020.0), (3460.0, 4520.0), (3520.0, 4880.0),
+        (5040.0, 4060.0), (5020.0, 4580.0), (4680.0, 4920.0),
     ]
-    for mx, my, mz in pit_mounds:
-        add_inst(
-            mound_mesh_key,
+    for mx, my in pit_edge_rocks:
+        add_tunnel_ground_prop(
+            "RiverRock",
             mx,
             my,
-            mz,
-            scale_vec=unreal.Vector(rng.uniform(1.6, 2.2), rng.uniform(1.4, 2.0), rng.uniform(0.18, 0.28)),
-            cast_shadow=False,
+            -70.0,
+            floor_z=-65.0,
+            max_height_above_floor=14.0,
+            scale_vec=unreal.Vector(rng.uniform(0.85, 1.25), rng.uniform(0.75, 1.15), rng.uniform(0.07, 0.11)),
             mat_override=mat_dark_soil,
-            enforce_tree_exclusion=False,
         )
 
-    #     (iii) SM_FieldGrass_01 tufts, SM_DeadLeaves, mossy SM_River_Rock_01 & edge ferns along Loc 14-15
-    #           Use mat_dark_soil override on indoor grass/ferns so KiteDemo outdoor foliage SSS never blows out white indoors
-    for gy in range(260, 3420, 190):
-        for gx_base in (3812.0, 4128.0):
+    # Dark forest-green SM_FieldGrass_01 tufts & SM_DeadLeaves along Loc 14-15 corridor edges
+    # Uses M_PS_DarkForestGrass (deep dark pine-moss green — NEVER tan/beige, NEVER glowing white!)
+    for gy in range(260, 3420, 210):
+        for gx_base in (3808.0, 4132.0):
             if rng.random() < 0.78:
-                add_inst(
+                add_tunnel_ground_prop(
                     "FieldGrass",
-                    gx_base + rng.uniform(-18.0, 18.0),
-                    float(gy) + rng.uniform(-55.0, 55.0),
-                    9.0,
-                    s_min=0.75,
-                    s_max=1.25,
-                    cast_shadow=False,
-                    mat_override=mat_dark_soil,
-                    enforce_tree_exclusion=False,
+                    gx_base + rng.uniform(-14.0, 14.0),
+                    float(gy) + rng.uniform(-50.0, 50.0),
+                    8.5,
+                    floor_z=10.0,
+                    max_height_above_floor=14.0,
+                    scale_vec=unreal.Vector(rng.uniform(0.65, 1.00), rng.uniform(0.65, 1.00), rng.uniform(0.32, 0.48)),
+                    mat_override=mat_indoor_grass,
                 )
-        if rng.random() < 0.85:
-            add_inst(
+        if rng.random() < 0.80:
+            add_tunnel_ground_prop(
                 "DeadLeaves",
                 3970.0 + rng.uniform(-145.0, 145.0),
                 float(gy) + rng.uniform(-65.0, 65.0),
                 9.2,
-                s_min=0.85,
-                s_max=1.45,
-                cast_shadow=False,
-                enforce_tree_exclusion=False,
+                floor_z=10.0,
+                max_height_above_floor=14.0,
+                s_min=0.80,
+                s_max=1.35,
             )
 
     edge_14_16 = [
@@ -1941,39 +2319,61 @@ def build_sunset_forest_exterior(world):
         (5050.0, 4680.0, -65.0),
     ]
     for ex, ey, ez in edge_14_16:
-        add_inst("RiverRock", ex, ey, ez - 5.0, s_min=0.38, s_max=0.68, cast_shadow=False, enforce_tree_exclusion=False)
-        add_inst(
-            "FieldGrass",
-            ex + rng.uniform(-25.0, 25.0),
-            ey + rng.uniform(-25.0, 25.0),
-            ez - 0.5,
-            s_min=0.80,
-            s_max=1.30,
-            cast_shadow=False,
+        add_tunnel_ground_prop(
+            "RiverRock",
+            ex,
+            ey,
+            ez - 6.0,
+            floor_z=ez,
+            max_height_above_floor=14.0,
+            scale_vec=unreal.Vector(rng.uniform(0.55, 0.85), rng.uniform(0.50, 0.80), rng.uniform(0.06, 0.10)),
             mat_override=mat_dark_soil,
-            enforce_tree_exclusion=False,
+        )
+        add_tunnel_ground_prop(
+            "FieldGrass",
+            ex + rng.uniform(-20.0, 20.0),
+            ey + rng.uniform(-20.0, 20.0),
+            ez - 1.0,
+            floor_z=ez,
+            max_height_above_floor=14.0,
+            scale_vec=unreal.Vector(rng.uniform(0.65, 1.05), rng.uniform(0.65, 1.05), rng.uniform(0.32, 0.48)),
+            mat_override=mat_indoor_grass,
         )
         if fern_keys and rng.random() < 0.65:
-            add_inst(
+            add_tunnel_ground_prop(
                 rng.choice(fern_keys),
-                ex + rng.uniform(-30.0, 30.0),
-                ey + rng.uniform(-30.0, 30.0),
-                ez,
-                s_min=0.55,
-                s_max=0.92,
-                cast_shadow=False,
-                mat_override=mat_dark_soil,
-                enforce_tree_exclusion=False,
+                ex + rng.uniform(-24.0, 24.0),
+                ey + rng.uniform(-24.0, 24.0),
+                ez - 1.0,
+                floor_z=ez,
+                max_height_above_floor=14.0,
+                scale_vec=unreal.Vector(rng.uniform(0.42, 0.68), rng.uniform(0.42, 0.68), rng.uniform(0.24, 0.36)),
+                mat_override=mat_indoor_grass,
             )
 
-    # 6. Post-Placement Exclusion Audit — Verify ZERO PS_Forest_* trees inside any facility interior AABB + 750 cm buffer
+    # 6. Post-Placement Exclusion Audits:
+    #    (a) Verify ZERO PS_Forest_* trees inside any facility interior AABB + 750 cm buffer
+    #    (b) Milestone 20: Verify ZERO PS_Forest_* actors (trees, rocks, cliffs, boulders, foliage) have
+    #        world bounding-box (get_actor_bounds(False)) overlapping ANY facility interior AABB!
     tree_label_tokens = ("PS_Forest_HillTree_", "PS_Forest_PineTall_", "PS_Forest_PineMed_", "PS_Forest_Stump_")
     audited_trees = 0
     interior_tree_violations = 0
-    for a in actor_sub.get_all_level_actors():
+    audited_forest_actors = 0
+    interior_bbox_violations = 0
+    for a in list(actor_sub.get_all_level_actors()):
         if not unreal.SystemLibrary.is_valid(a):
             continue
         lbl = a.get_actor_label()
+        if lbl.startswith("PS_Forest_"):
+            audited_forest_actors += 1
+            b_orig, b_ext = a.get_actor_bounds(False)
+            hit_wing = bbox_overlaps_facility_interior(b_orig, b_ext, margin=0.0)
+            if hit_wing is not None:
+                interior_bbox_violations += 1
+                unreal.log_error(
+                    f"[SunsetForest] BBOX VIOLATION: {lbl} (orig={b_orig}, ext={b_ext}) "
+                    f"overlaps interior AABB '{hit_wing}'!"
+                )
         if any(lbl.startswith(tok) for tok in tree_label_tokens):
             audited_trees += 1
             loc = a.get_actor_location()
@@ -1989,6 +2389,11 @@ def build_sunset_forest_exterior(world):
         f"(audited {audited_trees} PS_Forest_* trees against {len(facility_interior_aabbs)} interior AABBs + {CANOPY_CLEARANCE_CM:.0f} cm clearance)"
     )
     unreal.log(
+        f"[SunsetForest] Post-placement AABB audit: interior_bbox_violations={interior_bbox_violations} "
+        f"(audited {audited_forest_actors} PS_Forest_* actors via get_actor_bounds(False) against {len(facility_interior_aabbs)} interior AABBs; "
+        f"rejected_at_spawn={rejected_exterior_bbox})"
+    )
+    unreal.log(
         f"[SunsetForest] GPU/VSM/Lumen optimization: hero_shadow_trees={gpu_opt_counts['hero_shadow_trees']}, "
         f"shadow_disabled={gpu_opt_counts['shadow_disabled']}, dfl_disabled={gpu_opt_counts['dfl_disabled']}, "
         f"lumen_disabled={gpu_opt_counts['lumen_disabled']}"
@@ -1996,14 +2401,17 @@ def build_sunset_forest_exterior(world):
     unreal.log(
         f"[SunsetForest] Built KiteDemo sunset forest exterior (StaticMeshActors): "
         f"trees={spawned_counts['trees']}, rocks/cliffs={spawned_counts['rocks']}, foliage={spawned_counts['foliage']}, "
-        f"total={forest_idx} + {dirt_tile_count} square 1:1 UV dirt tiles (Loc 14-16) + 3D mounds/grass/leaves"
+        f"total={forest_idx} + {dirt_tile_count} dark soil tiles (Loc 14-16) + {spawned_counts['tunnel_ground']} low-profile edge props"
     )
     return {
         "forest_trees": spawned_counts["trees"],
         "forest_rocks_cliffs": spawned_counts["rocks"],
         "forest_foliage": spawned_counts["foliage"],
         "total_forest_actors": forest_idx,
+        "tunnel_ground_low_profile_props": spawned_counts["tunnel_ground"],
+        "rejected_exterior_bbox": rejected_exterior_bbox,
         "interior_tree_violations": interior_tree_violations,
+        "interior_bbox_violations": interior_bbox_violations,
         "canopy_clearance_cm": CANOPY_CLEARANCE_CM,
         "hero_shadow_trees": gpu_opt_counts["hero_shadow_trees"],
         "shadow_disabled_meshes": gpu_opt_counts["shadow_disabled"],
@@ -2377,47 +2785,60 @@ def scatter_blood_and_claw_decals(world):
         else:
             claw_count += 1
 
-    # Milestone 19: Extended 5.0-8.5 m Handprint Blood Drag Trails (3-5 overlapping M_PS_BloodTrail segments)
-    # paired with rich dark origin blood pools and terminus claw gouges in key corridors.
+    # Milestone 20: Ultra-Long Continuous 10.0-18.0 m Pure Blood Drag Trails (6-10 overlapping M_PS_BloodTrail
+    # segments per run, ZERO handprints) paired with rich dark blood pools at origin, mid-trail, and terminus!
     # Format: (start_x, start_y, z_hint, length_cm, base_yaw_deg, curve_deg_total, add_terminus_claw)
     long_drag_trails = [
-        (2390.0, -10120.0,  10.0, 560.0,  90.0,   0.0, False),  # S1 South Entry doorway (5.6 m straight)
-        (2390.0,  -7320.0,  10.0, 680.0,  86.0,  22.0, True),   # S1 Lower Junction doorway (6.8 m curved)
-        (1650.0,  -6080.0,  10.0, 540.0, 180.0, -16.0, False),  # S1 West Corridor entrance (5.4 m curved)
-        (3320.0,  -6220.0,  10.0, 600.0,   0.0,  14.0, False),  # S1 East Corridor entrance (6.0 m curved)
-        (2390.0,  -3660.0,  10.0, 840.0,  90.0,   0.0, True),   # S1 NorthHall (08) -> Bridge doorway (8.4 m straight!)
-        (2390.0,  -2060.0,  10.0, 760.0,  90.0, -10.0, True),   # Bridge -> S2 South Entry approach (7.6 m slight curve!)
-        (2390.0,   -180.0,  10.0, 660.0,  45.0, -34.0, False),  # S2 Corner Junction (12) turn (6.6 m curved)
-        (3680.0,    140.0,  10.0, 720.0,  45.0,  36.0, True),   # S2 Eng Junction (14) turn (7.2 m curved)
-        (3970.0,   2620.0,  10.0, 740.0,  90.0,   0.0, False),  # S2 Eng Approach -> Eng Bay entrance (7.4 m straight)
-        (3970.0,   5360.0,  10.0, 620.0,  90.0,  10.0, True),   # S2 Exit Landing / EscapeDoor approach (6.2 m!)
+        (2390.0, -10450.0,  10.0, 1450.0,  90.0,   0.0, False),  # S1 South Entry -> South Hall (14.5 m)
+        (2390.0,  -8300.0,  10.0, 1550.0,  90.0,   6.0, True),   # S1 South Hall -> Lower Junction (15.5 m)
+        (1850.0,  -6080.0,  10.0, 1500.0, 180.0,  -4.0, False),  # S1 West Corridor -> West Lab (15.0 m)
+        (3050.0,  -6220.0,  10.0, 1400.0,   0.0,  -8.0, False),  # S1 East Corridor -> East Lab (14.0 m)
+        (2390.0,  -4950.0,  10.0, 1800.0,  90.0,   0.0, True),   # S1 Central Hub -> North Hall -> Bridge doorway (18.0 m!)
+        (2390.0,  -2850.0,  10.0, 1550.0,  90.0,   0.0, True),   # Connecting Bridge -> S2 South Entry (15.5 m)
+        (2390.0,  -1150.0,  10.0, 1300.0,  90.0, -12.0, False),  # S2 South Corridor -> Corner Junction (13.0 m)
+        (2480.0,    140.0,  10.0, 1480.0,   0.0,   4.0, True),   # S2 Cross Hall -> Engineering Junction (14.8 m)
+        (3970.0,    260.0,  10.0, 1650.0,  90.0,   0.0, False),  # Tunnel 14-15 South half (16.5 m continuous drag!)
+        (3970.0,   1980.0,  10.0, 1550.0,  90.0,   0.0, True),   # Tunnel 14-15 North half -> Eng Bay entrance (15.5 m!)
+        (3650.0,   4380.0, -65.0, 1150.0,   0.0,  12.0, False),  # S2 Engineering Bay Core recessed pit (11.5 m)
+        (3970.0,   4980.0, -25.0, 1020.0,  90.0,   0.0, True),   # S2 North Exit Ramp -> EscapeDoor threshold (10.2 m!)
     ]
-    for t_idx, (sx, sy0, z_hint, total_len_cm, base_yaw, curve_deg, add_terminus_claw) in enumerate(long_drag_trails):
-        # 500..850 cm trails use 3..5 chained overlapping M_PS_BloodTrail decals (~165 cm step)
-        num_segs = max(3, min(5, int(round(total_len_cm / 165.0))))
-        seg_step = total_len_cm / float(num_segs)
-        cx, cy = sx, sy0
 
-        # Paired rich dark origin blood pool at start of drag trail
-        orig_fz = trace_floor_z(world, sx, sy0, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
-        orig_pz = (orig_fz if orig_fz is not None else z_hint) + 1.0
+    def _spawn_blood_pool(px, py, z_hint_p, yaw_p, label_p, mat_p, sy_p, sz_p):
+        nonlocal total, floor_placed, blood_count
+        p_fz = trace_floor_z(world, px, py, start_z=z_hint_p + 160.0, end_z=z_hint_p - 180.0)
+        p_pz = (p_fz if p_fz is not None else z_hint_p) + 1.0
         pool_da = actor_sub.spawn_actor_from_class(
             unreal.DecalActor,
-            unreal.Vector(sx, sy0, orig_pz),
-            unreal.Rotator(0.0, -90.0, base_yaw + 25.0),
+            unreal.Vector(px, py, p_pz),
+            unreal.Rotator(0.0, -90.0, yaw_p),
         )
         if pool_da:
-            pool_da.set_actor_label(f"PS_Decal_TrailOriginPool_{t_idx:02d}")
+            pool_da.set_actor_label(label_p)
             pdc = pool_da.get_component_by_class(unreal.DecalComponent)
-            pdc.set_editor_property("decal_material", m_blood_a if (t_idx % 2 == 0) else m_blood_b)
-            pdc.set_editor_property("decal_size", unreal.Vector(34.0, 96.0, 92.0))
+            pdc.set_editor_property("decal_material", mat_p)
+            pdc.set_editor_property("decal_size", unreal.Vector(34.0, sy_p, sz_p))
             pdc.set_editor_property("sort_order", 2)
             force_actor_no_collision_no_nav(pool_da)
             total += 1
             floor_placed += 1
             blood_count += 1
 
+    for t_idx, (sx, sy0, z_hint, total_len_cm, base_yaw, curve_deg, add_terminus_claw) in enumerate(long_drag_trails):
+        # 1000..1800 cm continuous trails use 6..10 chained overlapping M_PS_BloodTrail decals (~180 cm step)
+        num_segs = max(6, min(10, int(round(total_len_cm / 180.0))))
+        seg_step = total_len_cm / float(num_segs)
+        cx, cy = sx, sy0
+
+        # 1) Rich dark origin blood pool at start of drag trail
+        _spawn_blood_pool(
+            sx, sy0, z_hint, base_yaw + 25.0,
+            f"PS_Decal_TrailOriginPool_{t_idx:02d}",
+            m_blood_a if (t_idx % 2 == 0) else m_blood_b,
+            112.0, 106.0,
+        )
+
         last_yaw = base_yaw
+        mid_idx = num_segs // 2
         for s_i in range(num_segs):
             frac = float(s_i) / float(max(1, num_segs - 1))
             seg_yaw = base_yaw + curve_deg * (frac - 0.5)
@@ -2434,20 +2855,36 @@ def scatter_blood_and_claw_decals(world):
                 unreal.Rotator(0.0, -90.0, seg_yaw),
             )
             if da:
-                da.set_actor_label(f"PS_Decal_HandprintTrail_{t_idx:02d}_Seg{s_i}")
+                da.set_actor_label(f"PS_Decal_BloodDragTrail_{t_idx:02d}_Seg{s_i:02d}")
                 dc = da.get_component_by_class(unreal.DecalComponent)
                 dc.set_editor_property("decal_material", m_blood_trail)
-                # Overlapping longitudinal half-extent (0.68 * seg_step) + gradual width taper
-                width_taper = 1.0 - 0.14 * frac
-                dc.set_editor_property("decal_size", unreal.Vector(34.0, seg_step * 0.68, 78.0 * width_taper))
+                # Overlapping longitudinal half-extent (0.72 * seg_step) + gradual width taper
+                width_taper = 1.0 - 0.16 * frac
+                dc.set_editor_property("decal_size", unreal.Vector(34.0, seg_step * 0.72, 82.0 * width_taper))
                 dc.set_editor_property("sort_order", 4 if s_i == 0 else 3)
                 force_actor_no_collision_no_nav(da)
                 total += 1
                 floor_placed += 1
                 blood_count += 1
                 blood_trail_count += 1
+            # 2) Rich dark mid-trail blood pool
+            if s_i == mid_idx:
+                _spawn_blood_pool(
+                    px, py, z_hint, seg_yaw + 48.0,
+                    f"PS_Decal_TrailMidPool_{t_idx:02d}",
+                    m_blood_b if (t_idx % 2 == 0) else m_blood_a,
+                    96.0, 92.0,
+                )
             cx += math.cos(rad) * seg_step
             cy += math.sin(rad) * seg_step
+
+        # 3) Rich dark terminus blood pool at end of drag trail
+        _spawn_blood_pool(
+            cx, cy, z_hint, last_yaw - 30.0,
+            f"PS_Decal_TrailTermPool_{t_idx:02d}",
+            m_blood_a if (t_idx % 2 == 1) else m_blood_b,
+            108.0, 104.0,
+        )
 
         if add_terminus_claw:
             term_fz = trace_floor_z(world, cx, cy, start_z=z_hint + 160.0, end_z=z_hint - 180.0)

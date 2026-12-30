@@ -48,6 +48,28 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
 	FString GetAIDebugSubStatus() const;
 
+	/** Returns a concise uppercase status/sub-state string for the [H] Dino Status HUD. */
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	FString GetDinoStatusSubState() const;
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool IsBentDownCamping() const { return bIsBentDownCamping; }
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool IsStaringDownPlayer() const { return bIsStaringDownPlayer; }
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	float GetCampOrStareRemainingTime() const;
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool HeardPlayerRecently(FString& OutTag, float& OutAgeSeconds) const;
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	bool IsChasingPlayer() const { return CurrentState == EPSRaptorState::Chase; }
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|AI")
+	FVector GetCurrentTargetOrLastKnownLocation() const;
+
 	/** Pauses/resumes the Sector B AI loop so L_DinoGym_Showcase can drive the Indoraptor directly. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|AI")
 	void SetShowcasePaused(bool bPaused);
@@ -80,6 +102,8 @@ protected:
 	void AdvancePatrolWaypoint(bool bKeepCurrentBurstSpeed = false);
 	void ApplyOrganicPatrolSpeed(bool bForceTrotBurst = false);
 	void StartPatrolLookAroundPause();
+	void StartPatrolCornerCamp(APSRaptorCharacter* Raptor);
+	void TickStareDown(float DeltaTime, APSRaptorCharacter* Raptor);
 	void RecordVisitedWaypoint(int32 WaypointIdx);
 	bool IsZone1AntiCampActive() const;
 	bool IsWaypointRestrictedByAntiCamp(const APSPatrolWaypoint* Waypoint) const;
@@ -174,6 +198,8 @@ protected:
 	FVector LastKnownPlayerVelocity = FVector::ZeroVector;
 	FVector LastNoiseLocation = FVector::ZeroVector;
 	FName LastNoiseTag = NAME_None;
+	float LastPlayerHeardTime = -100.f;
+	FString LastPlayerHeardTag;
 
 	bool bCurrentlySeesPlayer = false;
 	bool bSawPlayerEnterHide = false;
@@ -227,6 +253,18 @@ protected:
 	float AmbushCampDuration = 25.0f;
 	float AmbushCampElapsed = 0.f;
 	float AmbushLostSightTimer = 0.f;
+
+	// Patrol 60% corner/entrance bent-down camping (10s hold, 18-25s cooldown)
+	bool bPatrolCornerCamp = false;
+	float PatrolCornerCampTimer = 0.f;
+	float PatrolCornerCampCooldown = 0.f;
+	FVector PatrolCornerCampLookTarget = FVector::ZeroVector;
+
+	// 3-5s terrifying Stare-Down sub-state when spotting player while bent-down camping
+	bool bIsStaringDownPlayer = false;
+	float StareDownTimer = 0.f;
+	float StareDownDuration = 0.f;
+	float StareDownGrowlCooldown = 0.f;
 
 	// Search state tracking (20-40s slow local patrol investigation)
 	TArray<FVector> SearchSweepPoints;
@@ -421,6 +459,15 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolPauseChance = 0.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PatrolCornerCampChance = 0.60f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float PatrolCornerCampDuration = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
+	float StareDownPointBlankRange = 280.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Raptor|Tuning")
 	float PatrolMinSpeed = 165.f;

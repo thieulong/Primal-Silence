@@ -29,7 +29,12 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "PrimalSilence|Mission")
 	bool IsUnlocked() const { return bIsUnlocked; }
 
+	/** Unlocks the escape door (turns card reader LED glowing green and slides panels open). */
+	UFUNCTION(BlueprintCallable, Category = "PrimalSilence|Mission")
+	void UnlockAndOpen(AActor* Escaper = nullptr);
+
 protected:
+	void ResolveCardReaderMeshes();
 	void ApplyDoorMaterials();
 	void UpdateStatusVisuals(bool bLockedFlash = false);
 	void UnlockDoor(AActor* Escaper);

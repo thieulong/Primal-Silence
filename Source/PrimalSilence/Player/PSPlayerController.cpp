@@ -57,6 +57,9 @@ void APSPlayerController::BuildControllerInputMappings()
 	ToggleDebugHUDAction = NewObject<UInputAction>(this, TEXT("IA_PSToggleDebugHUD"));
 	ToggleDebugHUDAction->ValueType = EInputActionValueType::Boolean;
 
+	ToggleDinoStatusHUDAction = NewObject<UInputAction>(this, TEXT("IA_PSToggleDinoStatusHUD"));
+	ToggleDinoStatusHUDAction->ValueType = EInputActionValueType::Boolean;
+
 	ToggleGhostModeAction = NewObject<UInputAction>(this, TEXT("IA_PSToggleGhostMode"));
 	ToggleGhostModeAction->ValueType = EInputActionValueType::Boolean;
 
@@ -67,6 +70,7 @@ void APSPlayerController::BuildControllerInputMappings()
 	RestartRunAction->ValueType = EInputActionValueType::Boolean;
 
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::Tab);
+	ControllerMappingContext->MapKey(ToggleDinoStatusHUDAction, EKeys::H);
 	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::X);
 	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::B);
 	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
@@ -81,6 +85,7 @@ void APSPlayerController::SetupInputComponent()
 	if (UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
 	{
 		EnhancedInput->BindAction(ToggleDebugHUDAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleDebugHUD);
+		EnhancedInput->BindAction(ToggleDinoStatusHUDAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleDinoStatusHUD);
 		EnhancedInput->BindAction(ToggleGhostModeAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleGhostMode);
 		EnhancedInput->BindAction(CycleBrightnessAction, ETriggerEvent::Started, this, &APSPlayerController::HandleCycleBrightnessPreset);
 		EnhancedInput->BindAction(RestartRunAction, ETriggerEvent::Started, this, &APSPlayerController::HandleRestartRun);
@@ -92,6 +97,14 @@ void APSPlayerController::HandleToggleDebugHUD()
 	if (APSDebugHUD* DebugHUD = Cast<APSDebugHUD>(GetHUD()))
 	{
 		DebugHUD->ToggleDebugOverlay();
+	}
+}
+
+void APSPlayerController::HandleToggleDinoStatusHUD()
+{
+	if (APSDebugHUD* DebugHUD = Cast<APSDebugHUD>(GetHUD()))
+	{
+		DebugHUD->ToggleDinoStatusHUD();
 	}
 }
 

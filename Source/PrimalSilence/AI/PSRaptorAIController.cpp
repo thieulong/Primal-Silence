@@ -71,6 +71,12 @@ void APSRaptorAIController::SetShowcasePaused(bool bPaused)
 		bPendingUnseenAmbushCamp = false;
 		bNearbyHidingAmbushCamp = false;
 		bPendingNearbyHidingCamp = false;
+		bPatrolCornerCamp = false;
+		PatrolCornerCampTimer = 0.f;
+		bIsStaringDownPlayer = false;
+		StareDownTimer = 0.f;
+		StareDownDuration = 0.f;
+		StareDownGrowlCooldown = 0.f;
 		bIsInspectingFlare = false;
 		ActiveDistractionFlare.Reset();
 		FlareDistractionTimer = 0.f;
@@ -121,6 +127,16 @@ void APSRaptorAIController::OnPossess(APawn* InPawn)
 	bPendingNearbyHidingCamp = false;
 	NearbyHidingAmbushCooldown = 0.f;
 	AmbushLostSightTimer = 0.f;
+	bPatrolCornerCamp = false;
+	PatrolCornerCampTimer = 0.f;
+	PatrolCornerCampCooldown = 6.f;
+	PatrolCornerCampLookTarget = FVector::ZeroVector;
+	bIsStaringDownPlayer = false;
+	StareDownTimer = 0.f;
+	StareDownDuration = 0.f;
+	StareDownGrowlCooldown = 0.f;
+	LastPlayerHeardTime = -100.f;
+	LastPlayerHeardTag.Empty();
 	bSearchStandingUpScan = false;
 	SearchDuration = 25.f;
 	bInvestigateFastSprint = false;
@@ -649,6 +665,119 @@ void APSRaptorAIController::StartPatrolLookAroundPause()
 	}
 }
 
+void APSRaptorAIController::StartPatrolCornerCamp(APSRaptorCharacter* Raptor)
+{
+	if (!Raptor)
+	{
+		return;
+	}
+
+	StopMovement();
+	bIsPatrolPausing = false;
+	bPatrolStandingUpScan = false;
+	bPatrolCornerCamp = true;
+	bIsBentDownCamping = true;
+	PatrolCornerCampTimer = PatrolCornerCampDuration;
+	PatrolIdleRetryTimer = 0.f;
+	PatrolStuckTimer = 0.f;
+	PatrolTrotBurstRemaining = 0.f;
+
+	// Choose the next patrol waypoint so we face down the upcoming corridor/doorway while camping
+	APSPatrolWaypoint* NextLookWP = PickNextPatrolWaypoint();
+	if (NextLookWP)
+	{
+		ForcedPatrolWaypointIndex = CurrentWaypointIndex;
+		PatrolCornerCampLookTarget = NextLookWP->GetActorLocation();
+	}
+	else
+	{
+		PatrolCornerCampLookTarget = Raptor->GetActorLocation() + Raptor->GetActorForwardVector().GetSafeNormal2D() * 500.f;
+	}
+
+	Raptor->SetQuadrupedStance(true);
+	Raptor->SetCrouchStalking(true);
+	Raptor->SetBentDownCamp(true, PatrolCornerCampLookTarget, /*bSilent=*/true);
+
+	UE_LOG(LogTemp, Log, TEXT("[RaptorAI] Patrol corner/entrance BENT-DOWN CAMP for %.1fs facing (%.0f, %.0f)"),
+		PatrolCornerCampDuration, PatrolCornerCampLookTarget.X, PatrolCornerCampLookTarget.Y);
+}
+
+void APSRaptorAIController::TickStareDown(float DeltaTime, APSRaptorCharacter* Raptor)
+{
+	if (!Raptor)
+	{
+		bIsStaringDownPlayer = false;
+		return;
+	}
+
+	AActor* Player = TrackedPlayer.Get();
+	if (const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(Player))
+	{
+		if (PlayerChar->IsGhostModeInvisible())
+		{
+			bIsStaringDownPlayer = false;
+			bIsBentDownCamping = false;
+			bPatrolCornerCamp = false;
+			StareDownTimer = 0.f;
+			Raptor->SetBentDownCamp(false, FVector::ZeroVector);
+			TransitionToState(EPSRaptorState::Patrol);
+			return;
+		}
+	}
+
+	StopMovement();
+
+	if (Player && bCurrentlySeesPlayer)
+	{
+		LastKnownPlayerLocation = Player->GetActorLocation();
+		LastKnownPlayerVelocity = Player->GetVelocity();
+
+		// Point-blank rush (<= 280 cm) breaks stare-down immediately into Chase!
+		const float Dist = FVector::Dist(Raptor->GetActorLocation(), LastKnownPlayerLocation);
+		if (Dist <= StareDownPointBlankRange)
+		{
+			StareDownTimer = 0.f;
+		}
+	}
+
+	const FVector StareTarget = (Player && bCurrentlySeesPlayer)
+		? Player->GetActorLocation()
+		: (LastKnownPlayerLocation.IsNearlyZero() ? PatrolCornerCampLookTarget : LastKnownPlayerLocation);
+
+	Raptor->SetQuadrupedStance(true);
+	Raptor->SetCrouchStalking(true);
+	Raptor->SetBentDownCamp(true, StareTarget, /*bSilent=*/true);
+	FaceLocationSmooth(StareTarget, DeltaTime, 10.f);
+
+	// Low tense growl while holding the terrifying stare-down
+	StareDownGrowlCooldown -= DeltaTime;
+	if (StareDownGrowlCooldown <= 0.f && StareDownTimer > 0.35f)
+	{
+		StareDownGrowlCooldown = FMath::FRandRange(2.0f, 2.6f);
+		UPSAudioHelper::PlayRaptorSpatialSound(
+			this, PSAudioPaths::Raptor_Soft_Growl, Raptor->GetHeadAudioLocation(), 1.55f, FMath::FRandRange(0.90f, 0.98f));
+	}
+
+	StareDownTimer -= DeltaTime;
+	if (StareDownTimer <= 0.f)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[RaptorAI] STARE-DOWN complete -> Raptor_Screech -> FULL CHASE!"));
+		bIsStaringDownPlayer = false;
+		bIsBentDownCamping = false;
+		bPatrolCornerCamp = false;
+		StareDownTimer = 0.f;
+		PatrolCornerCampCooldown = FMath::FRandRange(18.0f, 25.0f);
+
+		Raptor->SetBentDownCamp(false, FVector::ZeroVector);
+		Raptor->SetQuadrupedStance(false);
+		Raptor->SetCrouchStalking(false);
+		Raptor->PlayChaseStartScreech();
+
+		bSkipNextChaseTelegraph = true;
+		TransitionToState(EPSRaptorState::Chase);
+	}
+}
+
 void APSRaptorAIController::AdvancePatrolWaypoint(bool bKeepCurrentBurstSpeed)
 {
 	if (PatrolWaypoints.Num() == 0)
@@ -781,11 +910,18 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		bIsPatrolPausing = false;
 		bPatrolCrouchStalking = false;
 		bPatrolStandingUpScan = false;
+		bPatrolCornerCamp = false;
+		PatrolCornerCampTimer = 0.f;
 		bLeavingToDistantZone = false;
 		PatrolPauseTimer = 0.f;
 		PatrolIdleRetryTimer = 0.f;
 		PatrolStuckTimer = 0.f;
 	}
+
+	bIsStaringDownPlayer = false;
+	StareDownTimer = 0.f;
+	StareDownDuration = 0.f;
+	StareDownGrowlCooldown = 0.f;
 
 	if (NewState != EPSRaptorState::Investigate)
 	{
@@ -815,6 +951,12 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 		bPendingUnseenAmbushCamp = false;
 		bNearbyHidingAmbushCamp = false;
 		bPendingNearbyHidingCamp = false;
+		bPatrolCornerCamp = false;
+		PatrolCornerCampTimer = 0.f;
+		bIsStaringDownPlayer = false;
+		StareDownTimer = 0.f;
+		StareDownDuration = 0.f;
+		StareDownGrowlCooldown = 0.f;
 	}
 
 	if (Raptor)
@@ -1436,6 +1578,11 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 
 	LastNoiseLocation = Stimulus.StimulusLocation;
 	LastNoiseTag = Tag;
+	if (const UWorld* World = GetWorld())
+	{
+		LastPlayerHeardTime = World->GetTimeSeconds();
+		LastPlayerHeardTag = (Tag != NAME_None) ? Tag.ToString() : TEXT("Noise");
+	}
 
 	const bool bCloseMovementAlert = bIsNormalFootstep || (bIsLoudFootstep && DistToNoise <= SensitiveBehindHearingRange);
 	const bool bBrokenGlassAlert = bIsGlassNoise && (DistToNoise <= LoudNoiseHearingRange);
@@ -1453,6 +1600,12 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 	if (APSPlayerCharacter* Player = Cast<APSPlayerCharacter>(Actor))
 	{
 		TrackedPlayer = Player;
+	}
+
+	// Do not let unrelated noises interrupt an active terrifying Stare-Down
+	if (bIsStaringDownPlayer)
+	{
+		return;
 	}
 
 	// SurfaceTap lure handling (up to 4000 cm / 40 m): during Patrol, Search, Investigate, or StalkAmbush,
@@ -1677,6 +1830,10 @@ void APSRaptorAIController::Tick(float DeltaTime)
 	GlassBarrierCooldownTimer = FMath::Max(0.f, GlassBarrierCooldownTimer - DeltaTime);
 	SuspiciousDismissCooldown = FMath::Max(0.f, SuspiciousDismissCooldown - DeltaTime);
 	NearbyHidingAmbushCooldown = FMath::Max(0.f, NearbyHidingAmbushCooldown - DeltaTime);
+	if (!bPatrolCornerCamp && !bIsStaringDownPlayer)
+	{
+		PatrolCornerCampCooldown = FMath::Max(0.f, PatrolCornerCampCooldown - DeltaTime);
+	}
 
 	// Check for ANY thrown flare (lit or unlit) within 1400 cm: 70% Curious inspection for 5-10s completely ignoring player!
 	CheckNearbyFlares();
@@ -1763,6 +1920,11 @@ void APSRaptorAIController::Tick(float DeltaTime)
 						bZone1GraceBroken = true;
 						LastNoiseLocation = Player->GetActorLocation();
 						LastNoiseTag = PSNoiseTags::Footstep;
+						if (const UWorld* World = GetWorld())
+						{
+							LastPlayerHeardTime = World->GetTimeSeconds();
+							LastPlayerHeardTag = TEXT("Footstep");
+						}
 						if (CurrentState == EPSRaptorState::SuspiciousLockOn)
 						{
 							bSkipNextChaseTelegraph = true;
@@ -1782,6 +1944,13 @@ void APSRaptorAIController::Tick(float DeltaTime)
 				}
 			}
 		}
+	}
+
+	// Active 3-5s terrifying Stare-Down sub-state (holds bent-down glare on player, then erupts with Raptor_Screech -> Chase)
+	if (bIsStaringDownPlayer)
+	{
+		TickStareDown(DeltaTime, Raptor);
+		return;
 	}
 
 	// Smart Door Traversal: push open hinged lab doors, unbarricaded slam doors, and blocking sliding glass doors during Patrol
@@ -1836,6 +2005,28 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 		return;
 	}
 
+	// Patrol 60% corner/entrance bent-down camping (holds 10.0s facing down corridor/doorway)
+	if (bPatrolCornerCamp)
+	{
+		StopMovement();
+		FaceLocationSmooth(PatrolCornerCampLookTarget, DeltaTime, 6.f);
+		Raptor->SetQuadrupedStance(true);
+		Raptor->SetCrouchStalking(true);
+		Raptor->SetBentDownCamp(true, PatrolCornerCampLookTarget, /*bSilent=*/true);
+
+		PatrolCornerCampTimer -= DeltaTime;
+		if (PatrolCornerCampTimer <= 0.f)
+		{
+			bPatrolCornerCamp = false;
+			bIsBentDownCamping = false;
+			PatrolCornerCampTimer = 0.f;
+			PatrolCornerCampCooldown = FMath::FRandRange(18.0f, 25.0f);
+			Raptor->SetBentDownCamp(false, FVector::ZeroVector);
+			AdvancePatrolWaypoint(false);
+		}
+		return;
+	}
+
 	// Organic pause-and-look-around tall bipedal stand-up scan (2.5-3.5s)
 	if (bIsPatrolPausing)
 	{
@@ -1876,7 +2067,11 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 		{
 			bLeavingToDistantZone = false;
 			RecordVisitedWaypoint(CurrentWaypointIndex);
-			if (FMath::FRand() < PatrolPauseChance)
+			if (PatrolCornerCampCooldown <= 0.f && FMath::FRand() < PatrolCornerCampChance)
+			{
+				StartPatrolCornerCamp(Raptor);
+			}
+			else if (FMath::FRand() < PatrolPauseChance)
 			{
 				StartPatrolLookAroundPause();
 			}
@@ -2777,6 +2972,50 @@ void APSRaptorAIController::OnPlayerSpotted(
 	if (CurrentState == EPSRaptorState::SuspiciousLockOn)
 	{
 		// TickSuspiciousLockOn handles the 10s darkness stillness test & 4-leg approach phase
+		return;
+	}
+
+	// 3-5s Terrifying Stare-Down: while in bent-down camping mode and acquiring LOS on the player,
+	// hold bent-down glare for 3.0-5.0s (unless player rushes within 280 cm point-blank), then erupt with Raptor_Screech -> Chase!
+	if (bIsBentDownCamping)
+	{
+		bZone1GraceBroken = true;
+		LastKnownPlayerLocation = Player->GetActorLocation();
+		LastKnownPlayerVelocity = Player->GetVelocity();
+
+		if (Dist <= StareDownPointBlankRange)
+		{
+			bIsStaringDownPlayer = false;
+			bIsBentDownCamping = false;
+			bPatrolCornerCamp = false;
+			StareDownTimer = 0.f;
+			PatrolCornerCampCooldown = FMath::FRandRange(18.0f, 25.0f);
+			Raptor->SetBentDownCamp(false, FVector::ZeroVector);
+			Raptor->SetQuadrupedStance(false);
+			Raptor->SetCrouchStalking(false);
+			Raptor->PlayChaseStartScreech();
+			bSkipNextChaseTelegraph = true;
+			TransitionToState(EPSRaptorState::Chase);
+			if (BlockingGlassActor && GlassBarrierCooldownTimer <= 0.f)
+			{
+				BeginGlassBarrierTest(Raptor, Player, BlockingGlassActor, GlassHitLocation);
+			}
+			return;
+		}
+
+		if (!bIsStaringDownPlayer)
+		{
+			bIsStaringDownPlayer = true;
+			StareDownDuration = FMath::FRandRange(3.0f, 5.0f);
+			StareDownTimer = StareDownDuration;
+			StareDownGrowlCooldown = 2.2f;
+			StopMovement();
+			Raptor->SetBentDownCamp(true, Player->GetActorLocation(), /*bSilent=*/true);
+			UPSAudioHelper::PlayRaptorSpatialSound(
+				this, PSAudioPaths::Raptor_Soft_Growl, Raptor->GetHeadAudioLocation(), 1.65f, FMath::FRandRange(0.92f, 1.0f));
+			UE_LOG(LogTemp, Log, TEXT("[RaptorAI] Bent-Down Camp acquired LOS (Dist: %.0f cm) -> STARE-DOWN for %.2fs!"),
+				Dist, StareDownDuration);
+		}
 		return;
 	}
 
@@ -3924,6 +4163,14 @@ bool APSRaptorAIController::ShouldEnterSuspiciousLockOn(const FPSPlayerStealthSn
 
 FString APSRaptorAIController::GetAIDebugSubStatus() const
 {
+	if (bIsStaringDownPlayer)
+	{
+		return FString::Printf(TEXT("STARE-DOWN %.1fs"), FMath::Max(0.f, StareDownTimer));
+	}
+	if (bPatrolCornerCamp)
+	{
+		return FString::Printf(TEXT("CornerCamp %.1fs"), FMath::Max(0.f, PatrolCornerCampTimer));
+	}
 	if (bIsInspectingFlare)
 	{
 		return FString::Printf(TEXT("FlareInspect %.1f/%.1fs"), FlareDistractionTimer, FlareDistractionDuration);
@@ -3994,4 +4241,85 @@ FString APSRaptorAIController::GetAIDebugSubStatus() const
 	default:
 		return FString();
 	}
+}
+
+FString APSRaptorAIController::GetDinoStatusSubState() const
+{
+	if (bIsStaringDownPlayer)
+	{
+		return FString::Printf(TEXT("STARE-DOWN (%.1fs)"), FMath::Max(0.f, StareDownTimer));
+	}
+	if (bIsBentDownCamping)
+	{
+		return FString::Printf(TEXT("BENT-DOWN CAMP (%.1fs)"), GetCampOrStareRemainingTime());
+	}
+	if (bIsInspectingFlare)
+	{
+		return FString::Printf(TEXT("FLARE INSPECT (%.1fs)"), FMath::Max(0.f, FlareDistractionDuration - FlareDistractionTimer));
+	}
+
+	switch (CurrentState)
+	{
+	case EPSRaptorState::Patrol:           return TEXT("PATROL");
+	case EPSRaptorState::Investigate:      return TEXT("INVESTIGATE");
+	case EPSRaptorState::SuspiciousLockOn: return TEXT("LOCK-ON");
+	case EPSRaptorState::StalkAmbush:      return TEXT("STALK AMBUSH");
+	case EPSRaptorState::Chase:            return TEXT("CHASE");
+	case EPSRaptorState::Search:           return TEXT("SEARCH");
+	case EPSRaptorState::SneakAttack:      return TEXT("SNEAK ATTACK");
+	default:                               return TEXT("UNKNOWN");
+	}
+}
+
+float APSRaptorAIController::GetCampOrStareRemainingTime() const
+{
+	if (bIsStaringDownPlayer)
+	{
+		return FMath::Max(0.f, StareDownTimer);
+	}
+	if (bPatrolCornerCamp)
+	{
+		return FMath::Max(0.f, PatrolCornerCampTimer);
+	}
+	if (bIsBentDownCamping)
+	{
+		return FMath::Max(0.f, AmbushCampDuration - AmbushCampElapsed);
+	}
+	return 0.f;
+}
+
+bool APSRaptorAIController::HeardPlayerRecently(FString& OutTag, float& OutAgeSeconds) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || LastPlayerHeardTime < 0.f)
+	{
+		OutTag.Empty();
+		OutAgeSeconds = 0.f;
+		return false;
+	}
+
+	const float Age = World->GetTimeSeconds() - LastPlayerHeardTime;
+	if (Age >= 0.f && Age <= 8.0f)
+	{
+		OutTag = LastPlayerHeardTag.IsEmpty() ? TEXT("Noise") : LastPlayerHeardTag;
+		OutAgeSeconds = Age;
+		return true;
+	}
+
+	OutTag.Empty();
+	OutAgeSeconds = Age;
+	return false;
+}
+
+FVector APSRaptorAIController::GetCurrentTargetOrLastKnownLocation() const
+{
+	if (bCurrentlySeesPlayer && TrackedPlayer.IsValid())
+	{
+		return TrackedPlayer->GetActorLocation();
+	}
+	if (!LastKnownPlayerLocation.IsNearlyZero())
+	{
+		return LastKnownPlayerLocation;
+	}
+	return LastNoiseLocation;
 }

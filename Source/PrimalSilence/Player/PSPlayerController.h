@@ -30,6 +30,7 @@ public:
 protected:
 	void BuildControllerInputMappings();
 	void HandleToggleDebugHUD();
+	void HandleToggleDinoStatusHUD();
 	void HandleToggleGhostMode();
 	void HandleCycleBrightnessPreset();
 	void ApplyBrightnessPreset(bool bShowOnScreenMessage);
@@ -40,6 +41,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ToggleDebugHUDAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ToggleDinoStatusHUDAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ToggleGhostModeAction;

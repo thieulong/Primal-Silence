@@ -17,11 +17,17 @@
 APSDebugHUD::APSDebugHUD()
 {
 	bShowDebugOverlay = false;
+	bShowDinoStatusHUD = false;
 }
 
 void APSDebugHUD::ToggleDebugOverlay()
 {
 	bShowDebugOverlay = !bShowDebugOverlay;
+}
+
+void APSDebugHUD::ToggleDinoStatusHUD()
+{
+	bShowDinoStatusHUD = !bShowDinoStatusHUD;
 }
 
 void APSDebugHUD::TriggerCaptureFlash()
@@ -64,6 +70,11 @@ void APSDebugHUD::DrawHUD()
 	if (bShowDebugOverlay)
 	{
 		DrawDebugOverlay();
+	}
+
+	if (bShowDinoStatusHUD)
+	{
+		DrawDinoStatusHUD();
 	}
 }
 
@@ -159,6 +170,121 @@ void APSDebugHUD::DrawGhostModeBanner()
 	DrawRect(FLinearColor(0.04f, 0.14f, 0.18f, 0.78f), X - 10.0f, Y - 6.0f, TextW + 20.0f, TextH + 12.0f);
 	DrawRect(FLinearColor(0.20f, 0.90f, 0.85f, 0.95f), X - 10.0f, Y - 6.0f, 4.0f, TextH + 12.0f);
 	DrawText(BannerText, FLinearColor(0.35f, 0.96f, 0.92f, 1.0f), X, Y, Font, 1.05f);
+}
+
+void APSDebugHUD::DrawDinoStatusHUD()
+{
+	UWorld* World = GetWorld();
+	if (!World || !Canvas)
+	{
+		return;
+	}
+
+	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
+	const bool bGhostActive = PlayerChar && PlayerChar->IsGhostModeInvisible();
+
+	// Position in top-left corner, cleanly below the [X] GHOST MODE banner whenever active
+	// (and to the right of the [Tab] debug panel if both happen to be open simultaneously)
+	const float PanelX = bShowDebugOverlay ? 568.0f : 18.0f;
+	const float PanelY = (!bShowDebugOverlay && bGhostActive) ? 54.0f : 16.0f;
+	const float PanelW = 340.0f;
+	const float LineH = 19.0f;
+
+	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : nullptr;
+	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
+
+	const APSRaptorCharacter* Raptor = nullptr;
+	for (TActorIterator<APSRaptorCharacter> It(World); It; ++It)
+	{
+		if (*It)
+		{
+			Raptor = *It;
+			break;
+		}
+	}
+
+	const FLinearColor MutedGrey(0.55f, 0.58f, 0.62f, 0.92f);
+	const FLinearColor LabelCol(0.76f, 0.80f, 0.84f, 0.95f);
+	const FLinearColor ValueCol(0.94f, 0.96f, 0.98f, 0.98f);
+	const FLinearColor SeesRed(1.0f, 0.22f, 0.18f, 1.0f);
+	const FLinearColor ChaseBrightRed(1.0f, 0.10f, 0.08f, 1.0f);
+	const FLinearColor HearsAmber(1.0f, 0.72f, 0.18f, 1.0f);
+	const FLinearColor HeaderCyan(0.28f, 0.94f, 0.86f, 1.0f);
+
+	if (!Raptor)
+	{
+		const float EmptyH = 52.0f;
+		DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.82f), PanelX, PanelY, PanelW, EmptyH);
+		DrawRect(HeaderCyan, PanelX, PanelY, 4.0f, EmptyH);
+		DrawText(TEXT("DINO STATUS [H]"), HeaderCyan, PanelX + 12.0f, PanelY + 8.0f, MedFont, 0.95f);
+		DrawText(TEXT("No Indoraptor in level"), MutedGrey, PanelX + 12.0f, PanelY + 28.0f, SmallFont, 1.0f);
+		return;
+	}
+
+	const APSRaptorAIController* RaptorAI = Cast<APSRaptorAIController>(Raptor->GetController());
+	const FString ModeStr = RaptorAI ? RaptorAI->GetDinoStatusSubState() : RaptorStateToString(Raptor->GetCurrentState()).ToUpper();
+	const bool bBentDown = Raptor->IsBentDownCamping() || (RaptorAI && RaptorAI->IsBentDownCamping());
+	const bool bStaringDown = RaptorAI && RaptorAI->IsStaringDownPlayer();
+	const bool bSeesMe = RaptorAI && RaptorAI->HasVisualOnPlayer();
+	const bool bChasingMe = RaptorAI && RaptorAI->IsChasingPlayer();
+
+	FString HeardTag;
+	float HeardAge = 0.0f;
+	const bool bHearsMe = RaptorAI && RaptorAI->HeardPlayerRecently(HeardTag, HeardAge);
+
+	const FString PostureStr = bBentDown
+		? TEXT("BENT-DOWN")
+		: (Raptor->IsQuadrupedStance() ? TEXT("4-LEGGED (QUADRUPED)") : TEXT("BIPEDAL"));
+
+	const float DistMeters = PlayerChar
+		? (FVector::Dist(PlayerChar->GetActorLocation(), Raptor->GetActorLocation()) / 100.0f)
+		: 0.0f;
+	const float SpeedCmS = Raptor->GetVelocity().Size2D();
+
+	FString ExtrasStr = FString::Printf(TEXT("Speed: %.0f cm/s"), SpeedCmS);
+	if (Raptor->IsFlinching())
+	{
+		ExtrasStr += TEXT(" | FLINCHING");
+	}
+	if (bGhostActive)
+	{
+		ExtrasStr += TEXT(" | GHOST MODE");
+	}
+
+	const FLinearColor AccentColor = (bChasingMe || bStaringDown)
+		? ChaseBrightRed
+		: ((bSeesMe || bHearsMe || bBentDown) ? HearsAmber : HeaderCyan);
+
+	const FLinearColor ModeColor = (bChasingMe || bStaringDown)
+		? ChaseBrightRed
+		: (bBentDown ? HearsAmber : ValueCol);
+
+	const float PanelH = 28.0f + 7.0f * LineH + 10.0f;
+
+	// Dark translucent tactical panel + crisp left accent bar + subtle header divider
+	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.84f), PanelX, PanelY, PanelW, PanelH);
+	DrawRect(AccentColor, PanelX, PanelY, 4.0f, PanelH);
+	DrawRect(FLinearColor(AccentColor.R, AccentColor.G, AccentColor.B, 0.28f), PanelX + 10.0f, PanelY + 26.0f, PanelW - 20.0f, 1.0f);
+
+	DrawText(TEXT("DINO STATUS [H]"), HeaderCyan, PanelX + 12.0f, PanelY + 6.0f, MedFont, 0.96f);
+
+	float CurY = PanelY + 32.0f;
+	auto DrawRow = [&](const TCHAR* Label, const FString& Value, const FLinearColor& ValColor)
+	{
+		DrawText(Label, LabelCol, PanelX + 12.0f, CurY, SmallFont, 1.02f);
+		DrawText(Value, ValColor, PanelX + 114.0f, CurY, SmallFont, 1.02f);
+		CurY += LineH;
+	};
+
+	DrawRow(TEXT("Mode / State:"), ModeStr, ModeColor);
+	DrawRow(TEXT("Posture:"), PostureStr, bBentDown ? HearsAmber : ValueCol);
+	DrawRow(TEXT("Sees Me:"), bSeesMe ? TEXT("YES") : TEXT("NO"), bSeesMe ? SeesRed : MutedGrey);
+	DrawRow(TEXT("Hears Me:"),
+		bHearsMe ? FString::Printf(TEXT("YES (%s, %.1fs ago)"), *HeardTag, HeardAge) : TEXT("NO"),
+		bHearsMe ? HearsAmber : MutedGrey);
+	DrawRow(TEXT("Chasing Me:"), bChasingMe ? TEXT("YES") : TEXT("NO"), bChasingMe ? ChaseBrightRed : MutedGrey);
+	DrawRow(TEXT("Distance:"), FString::Printf(TEXT("%.1f m"), DistMeters), (DistMeters < 10.0f) ? SeesRed : ValueCol);
+	DrawRow(TEXT("Extras:"), ExtrasStr, bGhostActive ? HeaderCyan : LabelCol);
 }
 
 void APSDebugHUD::DrawCrosshairAndPrompt()

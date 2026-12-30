@@ -549,6 +549,18 @@ void APSRaptorCharacter::PlaySpotVocal(float Distance)
 	VocalJawPulseTimer = 0.85f;
 }
 
+void APSRaptorCharacter::PlayChaseStartScreech()
+{
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (!bShowcaseMode && (Now - LastChaseShriekTime) < ChaseShriekCooldown)
+	{
+		return;
+	}
+	LastChaseShriekTime = Now;
+	UPSAudioHelper::PlayRaptorScreech(this, GetHeadAudioLocation(), 1.95f);
+	VocalJawPulseTimer = 0.85f;
+}
+
 void APSRaptorCharacter::TriggerSneakAmbushHiss()
 {
 	UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
@@ -612,7 +624,7 @@ void APSRaptorCharacter::TriggerAmbientRoar()
 {
 	RoarPoseDuration = 1.85f;
 	RoarPoseTimer = RoarPoseDuration;
-	UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.85f);
+	UPSAudioHelper::PlayRaptorRoarRandom(this, GetHeadAudioLocation(), 1.85f);
 }
 
 void APSRaptorCharacter::SetCurrentPatrolSpeed(float NewSpeed)
@@ -728,7 +740,7 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 		ChaseSnapBiteElapsed = -1.f;
 		ChaseSnapBiteCooldown = 0.90f;
 		TriggerJawRoarBurst(1.25f);
-		UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.85f);
+		UPSAudioHelper::PlayRaptorScreech(this, GetHeadAudioLocation(), 1.95f);
 		break;
 
 	case 4: // Attack Top-Down Bite Lunge
@@ -746,11 +758,11 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 		SetQuadrupedStance(true);
 		break;
 
-	case 7: // Roar Scream / Screech (1.85s envelope with smooth return to neutral)
+	case 7: // Roar Scream / Call (50/50 random, 1.85s envelope with smooth return to neutral)
 		SetQuadrupedStance(false);
 		RoarPoseDuration = 1.85f;
 		RoarPoseTimer = RoarPoseDuration;
-		UPSAudioHelper::PlayRandomRaptorChaseVocal(this, GetHeadAudioLocation(), 1.85f);
+		UPSAudioHelper::PlayRaptorRoarRandom(this, GetHeadAudioLocation(), 1.85f);
 		break;
 
 	case 8: // Curious Head-Tilt + Alert Upward Tail
@@ -1848,12 +1860,12 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				}
 			}
 			const float TotalHandLift = HandLift + IdlePawLift;
-			const float HandFwdOffset = (3.8f * IndoraptorMeshScale) + HandCos * (5.6f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
-			// Natural shoulder-width hand placement (neither pinched under chest nor frog-splayed)
-			const float HandLatOut = (bIsRight ? 1.f : -1.f) * (1.8f * IndoraptorMeshScale);
-			const float WristHeightAboveFloor = 1.4f * IndoraptorMeshScale; // ~4.0 cm at 2.83 scale so actual palm pads sit flush on GroundZ
+			const float HandFwdOffset = (2.4f * IndoraptorMeshScale) + HandCos * (5.2f * IndoraptorMeshScale) * FMath::Min(1.f, StrideW);
+			// Natural shoulder-width hand placement parallel beside ribcage (zero inward crossing, zero frog-splay)
+			const float HandLatOut = (bIsRight ? 1.f : -1.f) * (1.2f * IndoraptorMeshScale);
+			const float WristHeightAboveFloor = 0.65f * IndoraptorMeshScale; // ~1.7 cm at 2.62 scale so actual palm pads & claws sit flush on GroundZ
 
-			const float MaxWristZ = FMath::Max(Pose.GroundZ + 12.f, ShWorld.Z - 22.f);
+			const float MaxWristZ = FMath::Max(Pose.GroundZ + 12.f, ShWorld.Z - 18.f);
 			const FVector BaseWristTargetWorld = FVector(
 				ShWorld.X,
 				ShWorld.Y,
@@ -1876,8 +1888,8 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				const float CosAlpha = FMath::Clamp((L1 * L1 + D * D - L2 * L2) / (2.f * L1 * D), -1.f, 1.f);
 				const float Alpha = FMath::Acos(CosAlpha);
 
-				// Straighter natural forelimb extension (-0.36 Y) so front arms extend cleanly without excessive elbow curl
-				const FVector ElbowPoleCS = FVector(bIsRight ? -0.08f : 0.08f, -0.36f, -1.f).GetSafeNormal();
+				// Keep elbows parallel beside the ribcage (no inward crossing) with clean forelimb reach to floor
+				const FVector ElbowPoleCS = FVector(bIsRight ? -0.10f : 0.10f, -0.34f, -1.f).GetSafeNormal();
 				FVector BendDir = ElbowPoleCS - DirV * FVector::DotProduct(ElbowPoleCS, DirV);
 				BendDir = BendDir.IsNearlyZero() ? ElbowPoleCS : BendDir.GetSafeNormal();
 
@@ -1899,8 +1911,8 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 					ApplyCSRotationDeltaToBone(Arm.Elbow, FQuat::FindBetweenNormals(CurrLowerDir, DesLowerDir));
 				}
 
-				// Wrist dorsiflexion (64 deg) so BOTH the palm pad and flattened fingers lie dead-flat along the floor plane
-				const FQuat PlantedWristRotCS = (FQuat(AxisPitch, FMath::DegreesToRadians(64.f)) * MeshToWorld.GetRotation().Inverse() * UprightMeshWorldRot * CachedRefPoseCS[Arm.Wrist].GetRotation()).GetNormalized();
+				// Wrist dorsiflexion (70 deg) so BOTH the palm pad and flattened claws lie dead-flat on GroundZ
+				const FQuat PlantedWristRotCS = (FQuat(AxisPitch, FMath::DegreesToRadians(70.f)) * MeshToWorld.GetRotation().Inverse() * UprightMeshWorldRot * CachedRefPoseCS[Arm.Wrist].GetRotation()).GetNormalized();
 				const int32 WristParentIdx = RefSkeleton.GetParentIndex(Arm.Wrist);
 				if (WristParentIdx >= 0)
 				{
@@ -1912,7 +1924,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 
 			SolveArmOnce(BaseWristTargetWorld);
 
-			// Seat actual PALM pads (Arm.Palms) directly onto GroundZ + 0.5 cm (do NOT let FingerEnds stop the palm drop early!)
+			// Seat actual PALM pads (Arm.Palms) directly onto GroundZ + 0.3 cm (do NOT let FingerEnds stop the palm drop early!)
 			auto MeasureMinPalmZ = [&]() -> float
 			{
 				float MinZ = TNumericLimits<float>::Max();
@@ -1943,7 +1955,7 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 
 			float CurrentWristTargetZ = BaseWristTargetWorld.Z;
 			const float MinPalmWorldZ = MeasureMinPalmZ();
-			const float MinAllowedPalmZ = Pose.GroundZ + 0.5f;
+			const float MinAllowedPalmZ = Pose.GroundZ + 0.3f;
 
 			if (MinPalmWorldZ < MinAllowedPalmZ)
 			{
@@ -1955,11 +1967,11 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				RecomputeSubtree(Arm.Shoulder2);
 				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, CurrentWristTargetZ));
 			}
-			else if (TotalHandLift < 2.5f && MinPalmWorldZ > Pose.GroundZ + 0.8f && MinPalmWorldZ < Pose.GroundZ + 68.f)
+			else if (TotalHandLift < 2.5f && MinPalmWorldZ > Pose.GroundZ + 0.4f && MinPalmWorldZ < Pose.GroundZ + 68.f)
 			{
-				// Seat planted palm flush onto GroundZ (same floor plane as hind feet) with zero hovering
+				// Seat planted palm flush onto GroundZ (exact same floor plane as hind feet) with zero hover gap
 				const float DropZ = FMath::Clamp(MinAllowedPalmZ - MinPalmWorldZ, -55.f, 0.f);
-				CurrentWristTargetZ = FMath::Max(BaseWristTargetWorld.Z + DropZ, Pose.GroundZ + 0.5f);
+				CurrentWristTargetZ = FMath::Max(BaseWristTargetWorld.Z + DropZ, Pose.GroundZ + 0.2f);
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Wrist] = RefPose[Arm.Wrist];
@@ -1967,11 +1979,11 @@ void APSRaptorCharacter::ApplySkeletalBonePose(const FPSRaptorBonePoseParams& Po
 				SolveArmOnce(FVector(BaseWristTargetWorld.X, BaseWristTargetWorld.Y, CurrentWristTargetZ));
 			}
 
-			// Safety guard: only lift if finger tips penetrate noticeably below GroundZ - 1.5 cm
+			// Safety guard: keep finger tips/claws strictly at or above GroundZ (zero sinking below floor plane)
 			const float MinFingerTipZ = MeasureMinFingerTipZ();
-			if (MinFingerTipZ < Pose.GroundZ - 1.5f)
+			if (MinFingerTipZ < Pose.GroundZ - 0.5f)
 			{
-				const float TipLiftZ = FMath::Clamp((Pose.GroundZ - 1.5f) - MinFingerTipZ, 0.f, 16.f);
+				const float TipLiftZ = FMath::Clamp((Pose.GroundZ - 0.3f) - MinFingerTipZ, 0.f, 16.f);
 				CurrentWristTargetZ = FMath::Min(CurrentWristTargetZ + TipLiftZ, MaxWristZ);
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Shoulder2] = RefPose[Arm.Shoulder2];
 				IndoraptorPoseableMesh->BoneSpaceTransforms[Arm.Elbow] = RefPose[Arm.Elbow];
@@ -2084,10 +2096,10 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	if (IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 134.f;
-		const float QuadDropCm = 32.f * (IndoraptorMeshScale / 2.83f);
-		// Straighter natural 4-legged stance with grounded palms
+		const float QuadDropCm = 42.f * (IndoraptorMeshScale / 2.83f);
+		// Grounded 4-legged stance: lowered front torso so palms/claws sit dead-flush on GroundZ matching live gameplay 1:1
 		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - QuadDropCm));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-12.f, 0.f, 0.f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-16.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -2109,12 +2121,12 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	Pose.TurnBankDeg = 0.f;
 	Pose.TailAmpDeg = 2.6f;                   // Calm, sleek horizontal tail
 	Pose.TailWavePhaseRad = PhaseRad;
-	Pose.TailPitchBiasDeg = 10.f;             // Counteract forward body pitch so tail stays level behind the stalker
+	Pose.TailPitchBiasDeg = 13.f;             // Counteract forward body pitch so tail stays level behind the stalker
 	Pose.TailTipWiggleWeight = 0.f;
-	Pose.SpinePitchDeg = -15.f;               // Straighter natural quadrupedal back pitch
+	Pose.SpinePitchDeg = -19.f;               // Lowered front torso so front hands reach GroundZ naturally with zero hover
 	Pose.SpineYawDeg = 2.f;
-	Pose.NeckPitchDeg = 20.f;
-	Pose.HeadLevelCompPitchDeg = 16.f;
+	Pose.NeckPitchDeg = 24.f;
+	Pose.HeadLevelCompPitchDeg = 19.f;
 	Pose.NeckYawDeg = 4.f;
 	Pose.HeadRollDeg = -6.f;
 	Pose.JawOpenDeg = 12.f;
@@ -2146,9 +2158,9 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	if (IndoraptorPivot)
 	{
 		const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 134.f;
-		const float QuadDropCm = 32.f * (IndoraptorMeshScale / 2.83f);
+		const float QuadDropCm = 42.f * (IndoraptorMeshScale / 2.83f);
 		IndoraptorPivot->SetRelativeLocation(FVector(WallPullbackX, 0.f, -CapsuleHalfHeight - QuadDropCm));
-		IndoraptorPivot->SetRelativeRotation(FRotator(-12.f, 0.f, 0.f));
+		IndoraptorPivot->SetRelativeRotation(FRotator(-16.f, 0.f, 0.f));
 		IndoraptorPivot->UpdateComponentToWorld();
 		IndoraptorPoseableMesh->UpdateComponentToWorld();
 	}
@@ -2167,10 +2179,10 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	Pose.TailWavePhaseRad = 0.f;
 	Pose.TailPitchBiasDeg = -14.f;            // Point tail alertly upward
 	Pose.TailTipWiggleWeight = 0.f;
-	Pose.SpinePitchDeg = -15.f;
+	Pose.SpinePitchDeg = -19.f;
 	Pose.SpineYawDeg = 0.f;
-	Pose.NeckPitchDeg = 20.f;
-	Pose.HeadLevelCompPitchDeg = 16.f;
+	Pose.NeckPitchDeg = 24.f;
+	Pose.HeadLevelCompPitchDeg = 19.f;
 	Pose.NeckYawDeg = 6.f;
 	Pose.HeadRollDeg = 32.f;                  // Strong 32 deg Curious head tilt to verify 100% jaw alignment
 	Pose.JawOpenDeg = 20.f;
@@ -3088,24 +3100,24 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			}
 		}
 
-		// Apply straighter, natural quadrupedal body lowering across ALL 4-legged modes (Patrol, Investigate, Search, Stalk, Bend-Down Camp)
+		// Apply lowered front-torso quadrupedal posture across ALL 4-legged modes (1:1 parity with ApplyPreviewQuadrupedPose)
 		if (CurrentCrouchStalkAlpha > 0.01f)
 		{
-			const float QuadDropCm = 32.f * (IndoraptorMeshScale / 2.83f);
+			const float QuadDropCm = 42.f * (IndoraptorMeshScale / 2.83f);
 			DesiredCrouch = FMath::Lerp(DesiredCrouch, -QuadDropCm, CurrentCrouchStalkAlpha);
-			DesiredPitch = FMath::Lerp(DesiredPitch, -12.f, CurrentCrouchStalkAlpha);
-			DesiredSpinePitch = FMath::Lerp(DesiredSpinePitch, -15.f, CurrentCrouchStalkAlpha);
+			DesiredPitch = FMath::Lerp(DesiredPitch, -16.f, CurrentCrouchStalkAlpha);
+			DesiredSpinePitch = FMath::Lerp(DesiredSpinePitch, -19.f, CurrentCrouchStalkAlpha);
 			// Preserve alert upward tail during Curious/SuspiciousLockOn!
 			if (!bCuriousTailMode)
 			{
-				DesiredTailPitchBias = FMath::Lerp(DesiredTailPitchBias, 6.f, CurrentCrouchStalkAlpha);
+				DesiredTailPitchBias = FMath::Lerp(DesiredTailPitchBias, 9.f, CurrentCrouchStalkAlpha);
 			}
 			if (!bOverrideQuadHeadLook)
 			{
 				const float QuadNeckPitch = (State == EPSRaptorState::Search || (bShowcaseMode && ActiveShowcaseAction == 5))
-					? (18.f + FMath::Sin((bShowcaseMode ? ShowcaseActionElapsed : IdleBreathTime * 0.62f) + 0.7f) * 14.f)
-					: 20.f;
-				const float QuadHeadComp = 16.f;
+					? (22.f + FMath::Sin((bShowcaseMode ? ShowcaseActionElapsed : IdleBreathTime * 0.62f) + 0.7f) * 14.f)
+					: 24.f;
+				const float QuadHeadComp = 19.f;
 				DesiredNeckPitch = FMath::Lerp(DesiredNeckPitch, QuadNeckPitch, CurrentCrouchStalkAlpha);
 				DesiredHeadLevelCompPitch = FMath::Lerp(DesiredHeadLevelCompPitch, QuadHeadComp, CurrentCrouchStalkAlpha);
 			}
@@ -3899,21 +3911,8 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 
 		if (OldState != EPSRaptorState::Chase)
 		{
-			const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
-			if ((Now - LastChaseShriekTime) >= ChaseShriekCooldown)
-			{
-				LastChaseShriekTime = Now;
-				float DistToPlayer = 900.f;
-				if (const UWorld* World = GetWorld())
-				{
-					if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
-					{
-						DistToPlayer = FVector::Dist(GetActorLocation(), PlayerPawn->GetActorLocation());
-					}
-				}
-				UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), DistToPlayer, 1.85f);
-				VocalJawPulseTimer = 0.75f;
-			}
+			// Spot & Start Chase: play ONLY Raptor_Screech (never mix other growls/roars into chase-start cue)
+			PlayChaseStartScreech();
 		}
 
 		if (EyeMat)
@@ -3921,7 +3920,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 		}
-		UE_LOG(LogTemp, Log, TEXT("[Raptor] Entering Chase (loud entry Spot vocal, footsteps-only mid-chase)!"));
+		UE_LOG(LogTemp, Log, TEXT("[Raptor] Entering Chase (Raptor_Screech on start, footsteps-only mid-chase)!"));
 	}
 	else if (NewState == EPSRaptorState::Search || NewState == EPSRaptorState::Investigate)
 	{
