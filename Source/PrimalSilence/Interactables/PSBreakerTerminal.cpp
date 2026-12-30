@@ -295,7 +295,7 @@ FText APSBreakerTerminal::GetInteractPrompt() const
 		return FText::FromString(TEXT("Breaker Online"));
 	}
 
-	return FText::FromString(TEXT("[E] Reset Electrical Breaker"));
+	return FText::FromString(TEXT("[R] Reset Electrical Breaker"));
 }
 
 void APSBreakerTerminal::EmitSustainedResetNoise()

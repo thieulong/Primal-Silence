@@ -149,7 +149,7 @@ public:
 	const TArray<FPSNoiseDebugPing>& GetRecentNoisePings() const { return RecentNoisePings; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
-	float MouseLookSensitivity = 0.3375f;
+	float MouseLookSensitivity = 0.37125f;
 
 	/** Playtest Ghost Mode (toggled via X): when true, the Indoraptor ignores the player for sight, hearing, and capture. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -349,7 +349,7 @@ protected:
 	float CrouchSpeed = 160.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float StandingCameraHeight = 64.0f;
+	float StandingCameraHeight = 69.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float CrouchedCameraHeight = 32.0f;
@@ -444,7 +444,7 @@ protected:
 	float CurrentHeartbeatIntensity = 0.0f;
 
 	// Camera feedback & capture jump-scare state
-	float CurrentCameraEyeZ = 64.0f;
+	float CurrentCameraEyeZ = 69.0f;
 	float HeadBobPhase = 0.0f;
 	FVector CurrentHeadBobOffset = FVector::ZeroVector;
 

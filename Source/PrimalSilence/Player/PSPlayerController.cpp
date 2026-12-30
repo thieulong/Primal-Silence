@@ -73,7 +73,6 @@ void APSPlayerController::BuildControllerInputMappings()
 	ControllerMappingContext->MapKey(ToggleDebugHUDAction, EKeys::Tab);
 	ControllerMappingContext->MapKey(ToggleGhostModeAction, EKeys::X);
 	ControllerMappingContext->MapKey(CycleBrightnessAction, EKeys::B);
-	ControllerMappingContext->MapKey(RestartRunAction, EKeys::R);
 }
 
 void APSPlayerController::SetupInputComponent()
@@ -93,14 +92,20 @@ void APSPlayerController::SetupInputComponent()
 		}
 	}
 
-	// Bind [H] Dino Status HUD directly via InputComponent->BindKey so it never depends on IMC registration order,
-	// priority conflicts, or pause state, and never double-fires with Enhanced Input.
+	// Bind [H] Dino Status HUD and [R] Restart Run directly with bConsumeInput=false so:
+	// - [H] never depends on IMC registration timing/priority
+	// - [R] passes straight through to PlayerCharacter Interact during Playing, and restarts run only when Captured/Extracted
 	if (InputComponent)
 	{
 		FInputKeyBinding& DinoHudKeyBinding = InputComponent->BindKey(
 			EKeys::H, IE_Pressed, this, &APSPlayerController::HandleToggleDinoStatusHUD);
 		DinoHudKeyBinding.bConsumeInput = false;
 		DinoHudKeyBinding.bExecuteWhenPaused = true;
+
+		FInputKeyBinding& RestartKeyBinding = InputComponent->BindKey(
+			EKeys::R, IE_Pressed, this, &APSPlayerController::HandleRestartRun);
+		RestartKeyBinding.bConsumeInput = false;
+		RestartKeyBinding.bExecuteWhenPaused = true;
 	}
 
 	if (UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
@@ -108,7 +113,6 @@ void APSPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(ToggleDebugHUDAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleDebugHUD);
 		EnhancedInput->BindAction(ToggleGhostModeAction, ETriggerEvent::Started, this, &APSPlayerController::HandleToggleGhostMode);
 		EnhancedInput->BindAction(CycleBrightnessAction, ETriggerEvent::Started, this, &APSPlayerController::HandleCycleBrightnessPreset);
-		EnhancedInput->BindAction(RestartRunAction, ETriggerEvent::Started, this, &APSPlayerController::HandleRestartRun);
 	}
 }
 

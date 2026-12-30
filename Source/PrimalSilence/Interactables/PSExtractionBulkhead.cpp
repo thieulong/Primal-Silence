@@ -428,7 +428,7 @@ FText APSExtractionBulkhead::GetInteractPrompt() const
 		return FText::FromString(TEXT("Bulkhead Open — Proceed to Extraction"));
 	}
 
-	return FText::FromString(TEXT("[E] Pull Hydraulic Extraction Override (15s LOUD)"));
+	return FText::FromString(TEXT("[R] Pull Hydraulic Extraction Override (15s LOUD)"));
 }
 
 void APSExtractionBulkhead::EnsureSwitchPropMeshLoaded()

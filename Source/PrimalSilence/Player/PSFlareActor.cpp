@@ -294,7 +294,7 @@ void APSFlareActor::SetupFlameAndSmokeVisuals()
 
 float APSFlareActor::GetCurrentSmokeRadiusCm() const
 {
-	if (!bHasSettled)
+	if (!bHasLanded)
 	{
 		return 0.0f;
 	}
@@ -315,7 +315,21 @@ void APSFlareActor::OnFlareHit(
 		return;
 	}
 
+	const bool bFirstGroundContact = !bHasLanded;
 	bHasLanded = true;
+
+	// Start emitting billowing flare smoke IMMEDIATELY on first ground/surface contact (never wait for full settle)
+	if (bFirstGroundContact && bIsLit)
+	{
+		SmokeElapsedTime = 0.0f;
+		for (UStaticMeshComponent* Puff : SmokePuffMeshes)
+		{
+			if (Puff)
+			{
+				Puff->SetVisibility(true);
+			}
+		}
+	}
 
 	const float Now = World->GetTimeSeconds();
 	const bool bIsFloorHit = Hit.ImpactNormal.Z > 0.55f;
@@ -410,7 +424,7 @@ void APSFlareActor::SetLitVisualState(bool bLit)
 			Spark->SetVisibility(bLit);
 		}
 	}
-	const bool bShowSmoke = bLit && bHasSettled;
+	const bool bShowSmoke = bLit && bHasLanded;
 	for (UStaticMeshComponent* Puff : SmokePuffMeshes)
 	{
 		if (Puff)
@@ -522,7 +536,6 @@ void APSFlareActor::UpdatePhysicsSettlingAndRollAudio(float DeltaTime)
 			if (SettleStillTime >= 0.25f || TimeSinceLaunch >= 5.5f)
 			{
 				bHasSettled = true;
-				SmokeElapsedTime = 0.0f;
 				StopRollAudio();
 
 				// Lock flat horizontally on the floor with zero residual velocity
@@ -531,7 +544,6 @@ void APSFlareActor::UpdatePhysicsSettlingAndRollAudio(float DeltaTime)
 				CollisionSphere->SetWorldRotation(FRotator(0.0f, CurrentRot.Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
 				CollisionSphere->PutRigidBodyToSleep();
 
-				// Begin emitting smoke now that the lit flare has settled on the floor
 				if (bIsLit)
 				{
 					for (UStaticMeshComponent* Puff : SmokePuffMeshes)
@@ -730,8 +742,8 @@ void APSFlareActor::UpdateFlameAndSmokeVFX(float DeltaTime)
 		}
 	}
 
-	// NO smoke while airborne or rolling; emit billowing smoke ONLY once settled on the floor
-	if (!bHasSettled)
+	// Emit billowing smoke immediately upon first ground/surface contact (OnFlareHit)
+	if (!bHasLanded)
 	{
 		return;
 	}

@@ -202,8 +202,8 @@ void APSSlidingGlassDoor::OnInteract(AActor* Interactor)
 FText APSSlidingGlassDoor::GetInteractPrompt() const
 {
 	return bIsOpen
-		? FText::FromString(TEXT("[E] Close Glass Lab Door"))
-		: FText::FromString(TEXT("[E] Slide Open Glass Lab Door"));
+		? FText::FromString(TEXT("[R] Close Glass Lab Door"))
+		: FText::FromString(TEXT("[R] Slide Open Glass Lab Door"));
 }
 
 void APSSlidingGlassDoor::SetDoorOpen(bool bNewOpen, bool bImmediate)

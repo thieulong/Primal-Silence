@@ -563,6 +563,13 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
                         l_comp.set_editor_property("volumetric_scattering_intensity", 0.65)
                     except Exception:
                         pass
+                    # Milestone 22: Disable shadow-casting on any surviving Exit Hall / EngBay North light
+                    # to eliminate radial louver/grate shadow stripes on walls & floor!
+                    if 3100.0 <= loc_nl.x <= 4900.0 and 4500.0 <= loc_nl.y <= 6500.0:
+                        try:
+                            l_comp.set_editor_property("cast_shadows", False)
+                        except Exception:
+                            pass
                     tuned_s2_cyan_red_lights += 1
                 except Exception:
                     pass
@@ -599,6 +606,46 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
             continue
 
         b_orig_f, b_ext_f = a.get_actor_bounds(False)
+
+        # Milestone 22: Remove exact leaning black slab `Win_Post_A` (`SM_Win_Post_A`) outside S1 NorthHall West windows
+        # (loc=(1720, -3070, 0), slanted mesh geometry with pitch/roll=0)
+        a_loc_wp = a.get_actor_location()
+        if (
+            (label == "Win_Post_A" or sm_name == "SM_Win_Post_A")
+            and a_loc_wp.x < 2100.0
+            and -3600.0 <= a_loc_wp.y <= -2900.0
+        ):
+            unreal.log(
+                f"[BuildSciFi] Removing leaning black window slab {label} ({sm_name}) at {a_loc_wp}"
+            )
+            actor_sub.destroy_actor(a)
+            removed_glitched_decals_planes += 1
+            continue
+
+        # Milestone 22: Remove stray leaning black rectangular slab / exterior strut outside S1 NorthHall West windows
+        # (seen in M21 Shot 76 / M22 Shot 83 right outside the West window sill at X in [1400..2135], Y in [-3750..-3050])
+        if (
+            not label.startswith(("PS_", "Bridge_", "S1_NavFloor_", "S2_"))
+            and 1400.0 <= b_orig_f.x <= 2135.0
+            and -3750.0 <= b_orig_f.y <= -3050.0
+            and -100.0 <= b_orig_f.z <= 600.0
+            and not any(k in sm_lower_check for k in ("floor", "ceiling", "light", "glass"))
+        ):
+            a_rot = a.get_actor_rotation()
+            is_tilted = (abs(a_rot.pitch) > 3.0 or abs(a_rot.roll) > 3.0)
+            is_outside_win = (b_orig_f.x < 1952.0)
+            is_strut_prop = any(k in sm_lower_check or k in lbl_l for k in (
+                "strut", "brace", "support", "pillar", "beam", "column", "plank", "board",
+                "bar", "ramp", "debris", "panel", "cover", "frame", "post", "wall",
+            ))
+            if is_outside_win or is_tilted or (is_strut_prop and b_orig_f.x <= 2050.0 and b_orig_f.z >= 30.0):
+                unreal.log(
+                    f"[BuildSciFi] Removing leaning exterior slab/strut outside S1 NorthHall West window: "
+                    f"{label} ({sm_name}) rot={a_rot} orig=({b_orig_f.x:.1f},{b_orig_f.y:.1f},{b_orig_f.z:.1f}) ext=({b_ext_f.x:.1f},{b_ext_f.y:.1f},{b_ext_f.z:.1f})"
+                )
+                actor_sub.destroy_actor(a)
+                removed_glitched_decals_planes += 1
+                continue
 
         # Milestone 21: Remove glitched diagonal white square decal/plane in S2 dark rubber corridor (Y in [-1650..0])
         if 2100.0 <= b_orig_f.x <= 2700.0 and -1650.0 <= b_orig_f.y <= 0.0 and -15.0 <= b_orig_f.z <= 45.0:
@@ -752,13 +799,14 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
                 if changed:
                     nav_cleared_props += 1
 
-    # Milestone 21: Spawn flush dark weathered sci-fi metal floor overlay inside the Exit Door room
-    # (X=3970, Y=5925, top Z=10.3 cm, M_PS_DarkLabWall, receives_decals=True) so ZERO white/snow slab can ever show!
+    # Milestone 21/22: Spawn flush clean dark brushed sci-fi steel floor overlay inside the Exit Door room
+    # (X=3970, Y=5925, top Z=10.3 cm, M_PS_ExitHallSteel, receives_decals=True) so ZERO snow or UV stripes show!
     cube_mesh_exit = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube")
-    if cube_mesh_exit and dark_steel_mat:
+    exit_steel_mat = unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_ExitHallSteel") or dark_steel_mat
+    if cube_mesh_exit and exit_steel_mat:
         exit_plate = spawn_visible_bulkhead_collar(
             cube_mesh_exit,
-            dark_steel_mat,
+            exit_steel_mat,
             "PS_ExitHall_DarkMetalFloor",
             unreal.Vector(3970.0, 5925.0, 8.3),
             unreal.Rotator(0.0, 0.0, 0.0),
@@ -1503,7 +1551,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             comp.set_editor_property("inner_cone_angle", 42.0)
             comp.set_editor_property("outer_cone_angle", 86.0)
             comp.set_editor_property("source_radius", 24.0)
-            comp.set_editor_property("cast_shadows", True)
+            # Milestone 22: cast_shadows=False prevents radial ceiling-grate/louver shadow stripes on Exit Hall wall & floor!
+            comp.set_editor_property("cast_shadows", False)
             try:
                 comp.set_editor_property("volumetric_scattering_intensity", 0.85)
             except Exception:
@@ -2052,6 +2101,67 @@ def ensure_dark_tunnel_ground_materials():
         noise_scale=0.022,
         two_sided=True,
     )
+    # Milestone 22: Clean uniform dark brushed sci-fi steel for Exit Hall floor (zero UV stretching or stripe artifacts!)
+    _build_textured_earth_mat(
+        "M_PS_ExitHallSteel",
+        diff_tex=None,
+        norm_tex=None,
+        tint_rgb=(0.048, 0.056, 0.064),
+        roughness_val=0.56,
+        specular_val=0.28,
+        uv_tile=1.0,
+        noise_scale=0.035,
+        two_sided=False,
+    )
+
+    # Milestone 22: Dedicated DepthFade-free Translucent Unlit TwoSided steam puff material for APSSteamVent
+    # (renders identically in both live gameplay AND SceneCapture2D SCS_FINAL_COLOR_LDR!)
+    steam_path = f"{pkg}/M_PS_SteamPuff"
+    steam_mat = eal.load_asset(steam_path) if eal.does_asset_exist(steam_path) else None
+    if steam_mat is not None:
+        try:
+            mel.delete_all_material_expressions(steam_mat)
+        except Exception:
+            pass
+    else:
+        steam_mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            "M_PS_SteamPuff", pkg, unreal.Material, unreal.MaterialFactoryNew()
+        )
+    if steam_mat is not None:
+        steam_mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        steam_mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+        steam_mat.set_editor_property("two_sided", True)
+
+        s_col = mel.create_material_expression(steam_mat, unreal.MaterialExpressionVectorParameter, -420, -180)
+        s_col.set_editor_property("parameter_name", "SmokeColor")
+        s_col.set_editor_property("default_value", unreal.LinearColor(0.78, 0.85, 0.90, 1.0))
+
+        s_op = mel.create_material_expression(steam_mat, unreal.MaterialExpressionScalarParameter, -420, 180)
+        s_op.set_editor_property("parameter_name", "SmokeOpacity")
+        s_op.set_editor_property("default_value", 0.78)
+
+        puff_tex = eal.load_asset("/Game/Assets/Tools/Flare/T_PS_SmokePuff_Alpha")
+        if puff_tex is not None:
+            t_puff = mel.create_material_expression(steam_mat, unreal.MaterialExpressionTextureSample, -420, 0)
+            t_puff.set_editor_property("texture", puff_tex)
+            t_puff.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+            op_mul = mel.create_material_expression(steam_mat, unreal.MaterialExpressionMultiply, -180, 60)
+            mel.connect_material_expressions(t_puff, "R", op_mul, "A")
+            mel.connect_material_expressions(s_op, "", op_mul, "B")
+            mel.connect_material_property(op_mul, "", mp.MP_OPACITY)
+        else:
+            mel.connect_material_property(s_op, "", mp.MP_OPACITY)
+
+        mel.connect_material_property(s_col, "", mp.MP_EMISSIVE_COLOR)
+        mel.layout_material_expressions(steam_mat)
+        mel.recompile_material(steam_mat)
+        try:
+            mel.get_statistics(steam_mat)
+        except Exception:
+            pass
+        eal.save_asset(steam_path, only_if_is_dirty=False)
+        unreal.log(f"[SunsetForest] Compiled & saved {steam_path} (Translucent Unlit TwoSided, NO DepthFade)")
+
     return mat_dark_soil, mat_dark_grass
 
 
@@ -2268,9 +2378,10 @@ def build_sunset_forest_exterior(world):
                 configure_exterior_render_flags(p_smc, cast_shadow=False)
                 force_actor_no_collision_no_nav(pa)
 
-    # 4. Strict Facility Interior Exclusion AABBs + 750 cm (7.5 m) Canopy Clearance Buffer
-    #    Guarantees ZERO exterior trees ever spawn inside or clip branches into ANY S1/Bridge/S2 room!
-    CANOPY_CLEARANCE_CM = 750.0
+    # 4. Strict Facility Interior Exclusion AABBs + 920 cm (9.2 m) Canopy Clearance Buffer
+    #    Milestone 22: Expanded from 750 cm -> 920 cm (+ 140 cm world-AABB branch margin) so ZERO exterior
+    #    tree trunks OR branches ever clip through any lab wall, window, or corner!
+    CANOPY_CLEARANCE_CM = 920.0
     facility_interior_aabbs = [
         # (wing_name, x_min, x_max, y_min, y_max)
         ("S1_MainSpine",        1900.0, 2980.0, -11050.0, -2820.0),
@@ -2357,17 +2468,17 @@ def build_sunset_forest_exterior(world):
             configure_exterior_render_flags(smc, cast_shadow=cast_shadow)
         force_actor_no_collision_no_nav(a)
 
-        # Milestone 20: Enforce FULL world bounding-box (origin +/- extent) rejection against ALL
-        # facility interior AABBs for every exterior rock, cliff, boulder, tree, and foliage mesh!
+        # Milestone 20/22: Enforce FULL world bounding-box (origin +/- extent) rejection with >= 140 cm canopy/branch
+        # clearance margin against ALL facility interior AABBs for every exterior rock, cliff, boulder, tree, and foliage!
         if enforce_interior_bbox:
             b_orig, b_ext = a.get_actor_bounds(False)
-            hit_wing = bbox_overlaps_facility_interior(b_orig, b_ext, margin=20.0)
+            hit_wing = bbox_overlaps_facility_interior(b_orig, b_ext, margin=140.0)
             if hit_wing is not None:
                 actor_sub.destroy_actor(a)
                 rejected_exterior_bbox += 1
                 unreal.log_warning(
                     f"[SunsetForest] Rejected exterior {key} at ({x:.1f}, {y:.1f}): "
-                    f"world AABB (orig={b_orig}, ext={b_ext}) overlaps interior {hit_wing}"
+                    f"world AABB (orig={b_orig}, ext={b_ext}) overlaps interior {hit_wing} (+140cm margin)"
                 )
                 return False
 
@@ -2542,51 +2653,62 @@ def build_sunset_forest_exterior(world):
                         cast_shadow=False,
                     )
 
-    # 5c. Milestone 21: Continuous Overlapping Cliff, MountainRock & LargePlainsBoulder Formations
-    #     beyond ALL exterior windows so distant sightlines are naturally blocked (ZERO empty map void!).
+    # 5c. Milestone 21/22: Continuous Overlapping 360-Degree CLOSED Solid Rock Formations
+    #     (SM_MountainRock_Closed & SM_LargePlainsBoulder002 — NEVER one-sided SM_Cliff01 which back-face culls!)
+    #     Seals ALL exterior window horizons including the Shot 83 far-left sightline (X in [-3200..-800], Y in [-4800..-3400]).
     #     Every rock is verified against interior AABBs via add_inst(..., enforce_interior_bbox=True).
     horizon_blocking_rocks = [
-        # West ridge blocking S1 NorthHall West, WestLab, SouthHall West, and S2 West
-        ("Cliff",        -1850.0, -3700.0, -140.0,  12.0, 2.2),
-        ("MountainRock", -2450.0, -2300.0, -140.0,  25.0, 2.3),
-        ("Cliff",        -2550.0, -4900.0, -140.0,  -8.0, 2.2),
-        ("MountainRock", -3350.0, -6100.0, -140.0,   5.0, 2.4),
-        ("Cliff",        -2400.0, -7600.0, -140.0,  18.0, 2.2),
-        ("MountainRock", -1900.0, -9200.0, -140.0,  32.0, 2.2),
-        ("Cliff",        -1500.0,  -400.0, -180.0,  10.0, 2.3),
-        ("MountainRock", -1500.0,  1800.0, -180.0,  18.0, 2.4),
-        ("Cliff",        -1400.0,  4200.0, -180.0,  -5.0, 2.3),
+        # Shot 83 far-left & West window horizon wall (closed solid MountainRock + LargeBoulder formations!)
+        ("MountainRock", -2400.0, -3550.0,   40.0,  22.0, 5.2),
+        ("MountainRock", -2750.0, -3950.0,   60.0,  78.0, 5.8),
+        ("MountainRock", -3100.0, -4300.0,   75.0, 145.0, 6.2),
+        ("MountainRock", -3450.0, -3700.0,   50.0,  45.0, 5.5),
+        ("MountainRock", -1150.0, -3550.0,  -20.0,  22.0, 2.6),
+        ("MountainRock", -1250.0, -4150.0,  -15.0,  78.0, 2.8),
+        ("MountainRock", -1450.0, -4700.0,  -15.0, 145.0, 2.9),
+        ("MountainRock", -2050.0, -3850.0,  -20.0,  45.0, 3.1),
+        ("MountainRock", -2250.0, -4550.0,  -20.0, 112.0, 3.2),
+        ("LargeBoulder",  -920.0, -3920.0,  -35.0,  35.0, 2.3),
+        ("LargeBoulder",  -980.0, -4450.0,  -35.0, 128.0, 2.4),
+        ("MountainRock", -2450.0, -2400.0,  -60.0,  25.0, 2.7),
+        ("MountainRock", -2650.0, -5250.0,  -60.0,  -8.0, 2.8),
+        ("MountainRock", -3350.0, -6100.0,  -80.0,   5.0, 2.8),
+        ("MountainRock", -2400.0, -7600.0,  -80.0,  18.0, 2.6),
+        ("MountainRock", -1900.0, -9200.0,  -80.0,  32.0, 2.6),
+        ("MountainRock", -1500.0,  -400.0, -120.0,  10.0, 2.6),
+        ("MountainRock", -1500.0,  1800.0, -120.0,  18.0, 2.6),
+        ("MountainRock", -1400.0,  4200.0, -120.0,  -5.0, 2.6),
         # East ridge blocking S1 NorthHall East, SouthEast Atrium, UpperEast, and S2 East
-        ("Cliff",         6350.0, -3700.0, -140.0, 192.0, 2.2),
-        ("MountainRock",  6650.0, -2200.0, -140.0, 175.0, 2.3),
-        ("Cliff",         6550.0, -7800.0, -140.0, 168.0, 2.3),
-        ("MountainRock",  6200.0, -9400.0, -140.0, 152.0, 2.2),
-        ("Cliff",         7100.0,  -300.0, -180.0, 185.0, 2.4),
-        ("MountainRock",  7100.0,  2100.0, -180.0, 178.0, 2.4),
-        ("Cliff",         7000.0,  4600.0, -180.0, 195.0, 2.4),
+        ("MountainRock",  6350.0, -3700.0,  -90.0, 192.0, 2.5),
+        ("MountainRock",  6650.0, -2200.0,  -90.0, 175.0, 2.5),
+        ("MountainRock",  6550.0, -7800.0,  -90.0, 168.0, 2.5),
+        ("MountainRock",  6200.0, -9400.0,  -90.0, 152.0, 2.5),
+        ("MountainRock",  7100.0,  -300.0, -120.0, 185.0, 2.6),
+        ("MountainRock",  7100.0,  2100.0, -120.0, 178.0, 2.6),
+        ("MountainRock",  7000.0,  4600.0, -120.0, 195.0, 2.6),
         # South ridge blocking S1 Far South observation windows
-        ("Cliff",          200.0,-13800.0, -140.0,  75.0, 2.3),
-        ("MountainRock",  1400.0,-14100.0, -140.0,  88.0, 2.4),
-        ("Cliff",         2500.0,-14200.0, -140.0,  92.0, 2.5),
-        ("MountainRock",  3700.0,-14000.0, -140.0, 105.0, 2.4),
-        ("Cliff",         4900.0,-13600.0, -140.0, 118.0, 2.3),
+        ("MountainRock",   200.0,-13800.0,  -90.0,  75.0, 2.5),
+        ("MountainRock",  1400.0,-14100.0,  -90.0,  88.0, 2.6),
+        ("MountainRock",  2500.0,-14200.0,  -90.0,  92.0, 2.6),
+        ("MountainRock",  3700.0,-14000.0,  -90.0, 105.0, 2.6),
+        ("MountainRock",  4900.0,-13600.0,  -90.0, 118.0, 2.5),
         # North ridge framing the horizon behind the Exit Door sunset forest clearing
-        ("Cliff",         1700.0,  9450.0, -120.0, 245.0, 2.3),
-        ("MountainRock",  2850.0,  9750.0, -120.0, 260.0, 2.4),
-        ("Cliff",         4000.0,  9900.0, -120.0, 270.0, 2.5),
-        ("MountainRock",  5150.0,  9750.0, -120.0, 282.0, 2.4),
-        ("Cliff",         6300.0,  9450.0, -120.0, 295.0, 2.3),
+        ("MountainRock",  1700.0,  9450.0,  -80.0, 245.0, 2.5),
+        ("MountainRock",  2850.0,  9750.0,  -80.0, 260.0, 2.6),
+        ("MountainRock",  4000.0,  9900.0,  -80.0, 270.0, 2.6),
+        ("MountainRock",  5150.0,  9750.0,  -80.0, 282.0, 2.6),
+        ("MountainRock",  6300.0,  9450.0,  -80.0, 295.0, 2.5),
         # Mid-ground LargePlainsBoulder002 outcrops tucked between trees outside key windows
-        ("LargeBoulder",  -450.0, -3200.0,  -45.0,  40.0, 1.8),
-        ("LargeBoulder",  -620.0, -4250.0,  -45.0, 125.0, 1.9),
-        ("LargeBoulder",  4950.0, -3300.0,  -45.0, 210.0, 1.8),
-        ("LargeBoulder",  5150.0, -4250.0,  -45.0, 310.0, 1.9),
-        ("LargeBoulder",  -550.0, -8150.0,  -45.0,  65.0, 1.8),
-        ("LargeBoulder",  5150.0, -8350.0,  -45.0, 160.0, 1.9),
-        ("LargeBoulder",  1650.0,-12800.0,  -35.0,  95.0, 1.8),
-        ("LargeBoulder",  3200.0,-12850.0,  -35.0, 240.0, 1.8),
-        ("LargeBoulder", -2250.0, -5600.0,  -45.0,  15.0, 1.8),
-        ("LargeBoulder", -2350.0, -6650.0,  -45.0, 135.0, 1.8),
+        ("LargeBoulder",  -450.0, -3200.0,  -45.0,  40.0, 1.9),
+        ("LargeBoulder",  -620.0, -4250.0,  -45.0, 125.0, 2.0),
+        ("LargeBoulder",  4950.0, -3300.0,  -45.0, 210.0, 1.9),
+        ("LargeBoulder",  5150.0, -4250.0,  -45.0, 310.0, 2.0),
+        ("LargeBoulder",  -550.0, -8150.0,  -45.0,  65.0, 1.9),
+        ("LargeBoulder",  5150.0, -8350.0,  -45.0, 160.0, 2.0),
+        ("LargeBoulder",  1650.0,-12800.0,  -35.0,  95.0, 1.9),
+        ("LargeBoulder",  3200.0,-12850.0,  -35.0, 240.0, 1.9),
+        ("LargeBoulder", -2250.0, -5600.0,  -45.0,  15.0, 1.9),
+        ("LargeBoulder", -2350.0, -6650.0,  -45.0, 135.0, 1.9),
     ]
     for r_key, cx, cy, cz, cyaw, csc in horizon_blocking_rocks:
         use_key = r_key if r_key in all_mesh_map else ("Cliff" if "Cliff" in all_mesh_map else "MountainRock")
@@ -3014,66 +3136,65 @@ def scatter_blood_and_claw_decals(world):
         "claw_b": m_claw_b,
     }
 
-    # 52 Floor decals: 42 blood (16 dark pools + 8 smears + 18 long drag trails) + 10 floor claw marks
-    # Note: UE DecalSize is half-extent; compact 65..105 cm half-extents keep full footprint 130..210 cm
-    # so 2048x2048 texel density stays razor-sharp even inches away!
+    # Milestone 22: Majority thick, rich dark crimson blood piles/pools (blood_a / blood_b)
+    # alongside organic floor claw marks — ZERO scattered rectangular trail stamps!
     # Format: (x, y, z_hint, kind, yaw_deg, size_y, size_z)
     floor_specs = [
         # --- Season 1 Wing: South Entry, South Hall, Junctions, West/East Labs, Central Hub, North Hall ---
-        (2390.0, -9980.0,  10.0, "blood_trail",   90.0, 102.0,  68.0),  # S1 South Entry drag trail
-        (2360.0, -9650.0,  10.0, "blood_a",       22.0,  78.0,  78.0),
-        (2415.0, -9120.0,  10.0, "blood_trail",   84.0, 104.0,  70.0),  # S1 South Hall long drag
+        (2390.0, -9980.0,  10.0, "blood_a",       38.0,  96.0,  94.0),
+        (2360.0, -9650.0,  10.0, "blood_b",      112.0,  86.0,  88.0),
+        (2415.0, -9120.0,  10.0, "blood_a",       64.0, 102.0,  98.0),
         (2440.0, -8620.0,  10.0, "claw_a",       -18.0,  72.0,  84.0),
-        (2350.0, -8120.0,  10.0, "blood_a",      -34.0,  82.0,  82.0),
-        (2310.0, -7450.0,  10.0, "blood_b",       64.0,  74.0,  82.0),
-        (2395.0, -7080.0,  10.0, "blood_trail",   95.0,  98.0,  66.0),  # Approaching Lower Junction
-        (2415.0, -6740.0,  10.0, "blood_a",      142.0,  84.0,  84.0),
-        (1820.0, -6100.0,  10.0, "blood_trail",    4.0, 105.0,  68.0),  # West Corridor entrance drag
+        (2350.0, -8120.0,  10.0, "blood_a",      -34.0,  92.0,  90.0),
+        (2310.0, -7450.0,  10.0, "blood_b",       64.0,  84.0,  92.0),
+        (2395.0, -7080.0,  10.0, "blood_a",      145.0,  96.0,  92.0),
+        (2415.0, -6740.0,  10.0, "blood_b",      -52.0,  94.0,  94.0),
+        (1820.0, -6100.0,  10.0, "blood_a",       18.0,  98.0,  92.0),
         (1320.0, -6080.0,  10.0, "claw_b",        85.0,  74.0,  84.0),
-        ( 640.0, -6080.0,  10.0, "blood_trail",   -6.0, 100.0,  66.0),  # Into West Lab
-        ( -90.0, -6040.0,  10.0, "blood_a",      -45.0,  88.0,  88.0),
-        ( -240.0, -6220.0, 10.0, "blood_b",       32.0,  76.0,  84.0),
-        (3080.0, -6240.0,  10.0, "blood_trail",   -8.0, 100.0,  68.0),  # East Corridor entrance drag
-        (3460.0, -6360.0,  10.0, "blood_b",      110.0,  74.0,  80.0),
-        (4080.0, -6460.0,  10.0, "blood_trail",    5.0, 102.0,  68.0),  # Into East Lab
-        (4560.0, -6480.0,  10.0, "blood_a",       15.0,  86.0,  86.0),
+        ( 640.0, -6080.0,  10.0, "blood_b",      -26.0,  94.0,  90.0),
+        ( -90.0, -6040.0,  10.0, "blood_a",      -45.0, 104.0, 100.0),
+        ( -240.0, -6220.0, 10.0, "blood_b",       32.0,  88.0,  94.0),
+        (3080.0, -6240.0,  10.0, "blood_a",      -18.0,  94.0,  90.0),
+        (3460.0, -6360.0,  10.0, "blood_b",      110.0,  88.0,  90.0),
+        (4080.0, -6460.0,  10.0, "blood_a",       55.0,  96.0,  92.0),
+        (4560.0, -6480.0,  10.0, "blood_a",       15.0,  98.0,  96.0),
         (4720.0, -6340.0,  10.0, "claw_a",       -40.0,  74.0,  84.0),
-        (2390.0, -5620.0,  10.0, "blood_trail",   88.0, 105.0,  70.0),  # Central Hub approach drag
+        (2390.0, -5620.0,  10.0, "blood_b",       88.0,  96.0,  94.0),
         (2370.0, -5180.0,  10.0, "claw_a",        38.0,  74.0,  84.0),
-        (2420.0, -4560.0,  10.0, "blood_a",      118.0,  84.0,  84.0),
-        (2390.0, -4080.0,  10.0, "blood_trail",   92.0, 104.0,  70.0),  # S1 North Hall drag toward bridge
-        (2430.0, -3720.0,  10.0, "blood_a",      -72.0,  84.0,  84.0),
-        (2370.0, -3180.0,  10.0, "blood_b",       48.0,  76.0,  82.0),  # S1 North Doorway threshold
-        # --- Connecting Bridge (5 floor decals) ---
-        (2385.0, -2780.0,  10.0, "blood_trail",   90.0, 105.0,  70.0),  # Bridge south entry drag
-        (2355.0, -2640.0,  10.0, "blood_a",       14.0,  80.0,  80.0),
+        (2420.0, -4560.0,  10.0, "blood_a",      118.0,  98.0,  96.0),
+        (2390.0, -4080.0,  10.0, "blood_b",      -62.0,  96.0,  92.0),
+        (2430.0, -3720.0,  10.0, "blood_a",      -72.0,  94.0,  94.0),
+        (2370.0, -3180.0,  10.0, "blood_b",       48.0,  90.0,  92.0),
+        # --- Connecting Bridge (thick blood piles + floor claw) ---
+        (2385.0, -2780.0,  10.0, "blood_a",       25.0,  98.0,  94.0),
+        (2355.0, -2540.0,  10.0, "blood_b",      134.0,  92.0,  90.0),
         (2435.0, -2250.0,  10.0, "claw_b",        -6.0,  76.0,  86.0),
-        (2390.0, -2060.0,  10.0, "blood_trail",   87.0, 102.0,  68.0),  # Bridge north exit drag
-        (2385.0, -1860.0,  10.0, "blood_b",      168.0,  74.0,  82.0),
-        # --- Season 2 Wing & EscapeDoor Approach (23 floor decals) ---
-        (2395.0, -1380.0,  10.0, "blood_a",       52.0,  80.0,  80.0),
-        (2390.0,  -980.0,  10.0, "blood_trail",   92.0, 102.0,  68.0),  # S2 South Corridor drag
+        (2390.0, -2060.0,  10.0, "blood_a",       77.0, 102.0,  96.0),
+        (2385.0, -1820.0,  10.0, "blood_b",      168.0,  88.0,  92.0),
+        # --- Season 2 Wing & EscapeDoor Approach (rich dark crimson blood piles) ---
+        (2395.0, -1380.0,  10.0, "blood_a",       52.0,  96.0,  92.0),
+        (2380.0,  -980.0,  10.0, "blood_b",      122.0, 102.0,  96.0),
         (2420.0,  -560.0,  10.0, "claw_a",       -28.0,  72.0,  82.0),
-        (2390.0,  -160.0,  10.0, "blood_trail",   86.0, 100.0,  68.0),  # Approaching S2 Corner Junction
-        (2375.0,   145.0,  10.0, "blood_a",      124.0,  86.0,  86.0),
-        (2810.0,   140.0,  10.0, "blood_trail",    3.0, 105.0,  70.0),  # S2 Cross Hall drag
-        (3210.0,   130.0,  10.0, "blood_b",       88.0,  76.0,  82.0),
-        (3610.0,   145.0,  10.0, "blood_trail",   -4.0, 102.0,  68.0),  # Toward Engineering Junction
+        (2390.0,  -160.0,  10.0, "blood_a",       86.0,  96.0,  94.0),
+        (2375.0,   145.0,  10.0, "blood_b",      124.0, 104.0,  98.0),
+        (2810.0,   140.0,  10.0, "blood_a",       23.0,  96.0,  94.0),
+        (3210.0,   130.0,  10.0, "blood_b",       88.0,  92.0,  94.0),
+        (3610.0,   145.0,  10.0, "blood_a",      -44.0,  98.0,  94.0),
         (3985.0,   155.0,  10.0, "claw_b",        42.0,  76.0,  84.0),
-        (3970.0,   760.0,  10.0, "blood_trail",   90.0, 105.0,  70.0),  # S2 Engineering Approach drag
-        (3950.0,  1480.0,  10.0, "blood_a",      -15.0,  84.0,  84.0),
-        (3975.0,  2120.0,  10.0, "blood_trail",   88.0, 104.0,  68.0),  # Mid Engineering Corridor drag
+        (3970.0,   760.0,  10.0, "blood_a",       90.0, 102.0,  96.0),
+        (3950.0,  1480.0,  10.0, "blood_b",      -15.0,  98.0,  94.0),
+        (3975.0,  2120.0,  10.0, "blood_a",       48.0, 104.0,  98.0),
         (3995.0,  2680.0,  10.0, "claw_a",        18.0,  74.0,  84.0),
-        (3965.0,  3280.0,  10.0, "blood_a",      -62.0,  84.0,  84.0),  # Before Eng Bay Ramp
-        (3970.0,  4050.0, -65.0, "blood_a",       35.0,  90.0,  90.0),
-        (3960.0,  4380.0, -65.0, "blood_a",       75.0,  92.0,  92.0),  # Eng Bay Core pool
-        (4240.0,  4360.0, -65.0, "blood_trail",    8.0, 105.0,  72.0),  # Eng Bay drag across pit
-        (4480.0,  4300.0, -65.0, "blood_b",      -55.0,  84.0,  88.0),
+        (3965.0,  3280.0,  10.0, "blood_a",      -62.0,  96.0,  96.0),
+        (3970.0,  4050.0, -65.0, "blood_a",       35.0, 102.0, 100.0),
+        (3960.0,  4380.0, -65.0, "blood_b",       75.0, 106.0, 102.0),
+        (4240.0,  4360.0, -65.0, "blood_a",      128.0,  98.0,  96.0),
+        (4480.0,  4300.0, -65.0, "blood_b",      -55.0,  94.0,  96.0),
         (4320.0,  4650.0, -65.0, "claw_a",        64.0,  76.0,  86.0),
-        (3970.0,  5560.0,  -8.0, "blood_trail",   90.0, 100.0,  68.0),  # Ramp toward EscapeDoor
-        (3945.0,  5830.0,  10.0, "blood_a",       30.0,  86.0,  86.0),  # EscapeDoor threshold pool
+        (3970.0,  5560.0,  -8.0, "blood_b",       42.0,  94.0,  92.0),
+        (3945.0,  5830.0,  10.0, "blood_a",       30.0,  98.0,  96.0),
         (4015.0,  5940.0,  10.0, "claw_b",       -12.0,  76.0,  84.0),
-        (3930.0,  5975.0,  10.0, "blood_b",       72.0,  76.0,  82.0),  # EscapeDoor base smear
+        (3930.0,  5975.0,  10.0, "blood_b",       72.0,  88.0,  90.0),
     ]
 
     # 38 Wall decals: 30 WALL CLAW MARKS heavily focused on entrances, doorframes, and plain corridor walls
@@ -3175,22 +3296,15 @@ def scatter_blood_and_claw_decals(world):
         else:
             claw_count += 1
 
-    # Milestone 20: Ultra-Long Continuous 10.0-18.0 m Pure Blood Drag Trails (6-10 overlapping M_PS_BloodTrail
-    # segments per run, ZERO handprints) paired with rich dark blood pools at origin, mid-trail, and terminus!
+    # Milestone 22: 5 Signature Seamless Connected Organic Blood Drag Trails (deeply overlapping feathered segments
+    # with ZERO rectangular stamps!) anchored by thick, rich dark crimson blood piles at origin, mid-trail, & terminus!
     # Format: (start_x, start_y, z_hint, length_cm, base_yaw_deg, curve_deg_total, add_terminus_claw)
     long_drag_trails = [
-        (2390.0, -10450.0,  10.0, 1450.0,  90.0,   0.0, False),  # S1 South Entry -> South Hall (14.5 m)
-        (2390.0,  -8300.0,  10.0, 1550.0,  90.0,   6.0, True),   # S1 South Hall -> Lower Junction (15.5 m)
-        (1850.0,  -6080.0,  10.0, 1500.0, 180.0,  -4.0, False),  # S1 West Corridor -> West Lab (15.0 m)
-        (3050.0,  -6220.0,  10.0, 1400.0,   0.0,  -8.0, False),  # S1 East Corridor -> East Lab (14.0 m)
-        (2390.0,  -4950.0,  10.0, 1800.0,  90.0,   0.0, True),   # S1 Central Hub -> North Hall -> Bridge doorway (18.0 m!)
-        (2390.0,  -2850.0,  10.0, 1550.0,  90.0,   0.0, True),   # Connecting Bridge -> S2 South Entry (15.5 m)
-        (2390.0,  -1150.0,  10.0, 1300.0,  90.0, -12.0, False),  # S2 South Corridor -> Corner Junction (13.0 m)
-        (2480.0,    140.0,  10.0, 1480.0,   0.0,   4.0, True),   # S2 Cross Hall -> Engineering Junction (14.8 m)
-        (3970.0,    260.0,  10.0, 1650.0,  90.0,   0.0, False),  # Tunnel 14-15 South half (16.5 m continuous drag!)
-        (3970.0,   1980.0,  10.0, 1550.0,  90.0,   0.0, True),   # Tunnel 14-15 North half -> Eng Bay entrance (15.5 m!)
-        (3650.0,   4380.0, -65.0, 1150.0,   0.0,  12.0, False),  # S2 Engineering Bay Core recessed pit (11.5 m)
-        (3970.0,   4980.0, -25.0, 1020.0,  90.0,   0.0, True),   # S2 North Exit Ramp -> EscapeDoor threshold (10.2 m!)
+        (2390.0,  -9500.0,  10.0, 1200.0,  90.0,   4.0, True),   # S1 South Hall connected drag (12.0 m)
+        (2390.0,  -4600.0,  10.0, 1500.0,  90.0,   0.0, True),   # S1 Central Hub -> North Hall -> Bridge (15.0 m)
+        (2390.0,  -2750.0,  10.0, 1450.0,  90.0,   0.0, True),   # Tunnel 09-12 Bridge -> S2 South Entry (14.5 m)
+        (2390.0,  -1250.0,  10.0, 1150.0,  90.0,  -6.0, False),  # S2 South Corridor rubber floor (11.5 m)
+        (3970.0,    600.0,  10.0, 1450.0,  90.0,   0.0, True),   # Tunnel 14-15 dark soil floor (14.5 m)
     ]
 
     def _spawn_blood_pool(px, py, z_hint_p, yaw_p, label_p, mat_p, sy_p, sz_p):
@@ -3218,17 +3332,17 @@ def scatter_blood_and_claw_decals(world):
             blood_count += 1
 
     for t_idx, (sx, sy0, z_hint, total_len_cm, base_yaw, curve_deg, add_terminus_claw) in enumerate(long_drag_trails):
-        # 1000..1800 cm continuous trails use 6..10 chained overlapping M_PS_BloodTrail decals (~180 cm step)
-        num_segs = max(6, min(10, int(round(total_len_cm / 180.0))))
+        # Deeply overlapping ~115 cm step with 0.98 * seg_step half-extent -> ~48% feathered end overlap (ZERO seams!)
+        num_segs = max(8, min(14, int(round(total_len_cm / 115.0))))
         seg_step = total_len_cm / float(num_segs)
         cx, cy = sx, sy0
 
-        # 1) Rich dark origin blood pool at start of drag trail
+        # 1) Thick dark origin blood pile at start of drag trail
         _spawn_blood_pool(
             sx, sy0, z_hint, base_yaw + 25.0,
             f"PS_Decal_TrailOriginPool_{t_idx:02d}",
             m_blood_a if (t_idx % 2 == 0) else m_blood_b,
-            112.0, 106.0,
+            122.0, 114.0,
         )
 
         last_yaw = base_yaw
@@ -3238,9 +3352,10 @@ def scatter_blood_and_claw_decals(world):
             seg_yaw = base_yaw + curve_deg * (frac - 0.5)
             last_yaw = seg_yaw
             rad = math.radians(seg_yaw)
-            # Offset segment center forward along drag path
-            px = cx + math.cos(rad) * (seg_step * 0.5)
-            py = cy + math.sin(rad) * (seg_step * 0.5)
+            # Subtle organic lateral meander so the connected trail flows naturally instead of looking stamped
+            lat_off = math.sin(s_i * 1.45 + t_idx * 2.1) * 7.5
+            px = cx + math.cos(rad) * (seg_step * 0.5) - math.sin(rad) * lat_off
+            py = cy + math.sin(rad) * (seg_step * 0.5) + math.cos(rad) * lat_off
             fz = trace_floor_z(world, px, py, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
             pz = (fz if fz is not None else z_hint) + 1.0
             # Align local +Y (long U axis of M_PS_BloodTrail) along seg_yaw using rot_yaw = seg_yaw - 90.0!
@@ -3253,9 +3368,9 @@ def scatter_blood_and_claw_decals(world):
                 da.set_actor_label(f"PS_Decal_BloodDragTrail_{t_idx:02d}_Seg{s_i:02d}")
                 dc = da.get_component_by_class(unreal.DecalComponent)
                 dc.set_editor_property("decal_material", m_blood_trail)
-                # Deep 80 cm projection depth + overlapping longitudinal half-extent (0.78 * seg_step) + gradual width taper
+                # Deep 80 cm projection depth + 0.98 * seg_step longitudinal overlap so feathered ends merge seamlessly
                 width_taper = 1.0 - 0.14 * frac
-                dc.set_editor_property("decal_size", unreal.Vector(80.0, seg_step * 0.78, 92.0 * width_taper))
+                dc.set_editor_property("decal_size", unreal.Vector(80.0, seg_step * 0.98, 96.0 * width_taper))
                 dc.set_editor_property("sort_order", 5)
                 try:
                     dc.set_editor_property("fade_screen_size", 0.0)
@@ -3266,23 +3381,23 @@ def scatter_blood_and_claw_decals(world):
                 floor_placed += 1
                 blood_count += 1
                 blood_trail_count += 1
-            # 2) Rich dark mid-trail blood pool
+            # 2) Thick dark mid-trail blood pile
             if s_i == mid_idx:
                 _spawn_blood_pool(
                     px, py, z_hint, seg_yaw + 48.0,
                     f"PS_Decal_TrailMidPool_{t_idx:02d}",
                     m_blood_b if (t_idx % 2 == 0) else m_blood_a,
-                    96.0, 92.0,
+                    108.0, 102.0,
                 )
             cx += math.cos(rad) * seg_step
             cy += math.sin(rad) * seg_step
 
-        # 3) Rich dark terminus blood pool at end of drag trail
+        # 3) Thick dark terminus blood pile at end of drag trail
         _spawn_blood_pool(
             cx, cy, z_hint, last_yaw - 30.0,
             f"PS_Decal_TrailTermPool_{t_idx:02d}",
             m_blood_a if (t_idx % 2 == 1) else m_blood_b,
-            108.0, 104.0,
+            118.0, 112.0,
         )
 
         if add_terminus_claw:
@@ -3481,8 +3596,39 @@ def place_gameplay_actors_and_verify(world, nav_sys):
     else:
         unreal.log_warning("[Gameplay] APSEscapeDoor class not compiled yet — compile C++ before running build_scifi_combined_map.py!")
 
-    # --- 4b. Scatter 40 Realistic Blood & Claw Decals ---
+    # --- 4b. Scatter Organic Blood Piles, Seamless Connected Trails & Claw Decals ---
     decal_summary = scatter_blood_and_claw_decals(world)
+
+    # --- 4b2. Milestone 22: Spawn 8 APSSteamVent Actors on Ceiling/Wall Pipes in Tunnels 09-12 & 14-16 ---
+    steam_vents_spawned = 0
+    cls_steam_vent = unreal.load_class(None, "/Script/PrimalSilence.PSSteamVent")
+    if cls_steam_vent:
+        # (label, x, y, z, roll, pitch, yaw) — mounted flush on wall/ceiling pipes, aimed across/down into tunnel
+        steam_vent_specs = [
+            # Tunnel 09-12 (Bridge + S2 South Corridor)
+            ("PS_SteamVent_Tunnel09_WestPipe",   2225.0, -2520.0, 235.0, 0.0, -18.0,   0.0),
+            ("PS_SteamVent_Tunnel09_Ceiling",    2390.0, -2080.0, 415.0, 0.0, -78.0,  90.0),
+            ("PS_SteamVent_Tunnel11_EastPipe",   2555.0, -1020.0, 225.0, 0.0, -16.0, 180.0),
+            ("PS_SteamVent_Tunnel12_WestPipe",   2225.0,  -280.0, 230.0, 0.0, -18.0,   0.0),
+            # Tunnel 14-16 (Engineering Approach)
+            ("PS_SteamVent_Tunnel14_WestPipe",   3805.0,   720.0, 230.0, 0.0, -16.0,   0.0),
+            ("PS_SteamVent_Tunnel15_Ceiling",    3970.0,  1480.0, 395.0, 0.0, -76.0,  90.0),
+            ("PS_SteamVent_Tunnel15_EastPipe",   4135.0,  2280.0, 225.0, 0.0, -18.0, 180.0),
+            ("PS_SteamVent_Tunnel16_WestPipe",   3805.0,  3020.0, 230.0, 0.0, -16.0,   0.0),
+        ]
+        for sv_lbl, sv_x, sv_y, sv_z, sv_r, sv_p, sv_yaw in steam_vent_specs:
+            sv_act = actor_sub.spawn_actor_from_class(
+                cls_steam_vent,
+                unreal.Vector(sv_x, sv_y, sv_z),
+                unreal.Rotator(sv_r, sv_p, sv_yaw),
+            )
+            if sv_act:
+                sv_act.set_actor_label(sv_lbl)
+                force_actor_no_collision_no_nav(sv_act)
+                steam_vents_spawned += 1
+        unreal.log(f"[Gameplay] Spawned {steam_vents_spawned} APSSteamVent actors across Tunnels 09-12 & 14-16 (NoCollision + NoNav)")
+    else:
+        unreal.log_warning("[Gameplay] APSSteamVent class not compiled yet — compile C++ before running build_scifi_combined_map.py!")
 
     # --- 4c. Audio Director (NO Breakers, NO Bulkheads, NO FlareBoxes, NO HidingSpots, NO pre-spawned AccessCard!) ---
     audio_dir = actor_sub.spawn_actor_from_class(cls_audio, unreal.Vector(2390.0, -2260.0, 200.0), unreal.Rotator(0, 0, 0))
@@ -3705,6 +3851,7 @@ def place_gameplay_actors_and_verify(world, nav_sys):
         "mission_prop_counts": prop_counts,
         "escape_door": escape_door_coords,
         "decals": decal_summary,
+        "steam_vents": steam_vents_spawned,
         "hull_actors_remaining": hull_actor_count,
         "skirt_actors_remaining": skirt_actor_count,
         "blocking_light_fixtures_remaining": blocking_light_fixtures,

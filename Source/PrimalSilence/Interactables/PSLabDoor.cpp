@@ -260,8 +260,8 @@ void APSLabDoor::OnInteract(AActor* Interactor)
 FText APSLabDoor::GetInteractPrompt() const
 {
 	return bIsOpen
-		? FText::FromString(TEXT("[E] Close Lab Door"))
-		: FText::FromString(TEXT("[E] Open Lab Door"));
+		? FText::FromString(TEXT("[R] Close Lab Door"))
+		: FText::FromString(TEXT("[R] Open Lab Door"));
 }
 
 void APSLabDoor::SetDoorOpen(bool bNewOpen, AActor* InstigatorActor, bool bImmediate)

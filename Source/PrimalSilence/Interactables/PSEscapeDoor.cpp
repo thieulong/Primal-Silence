@@ -374,11 +374,11 @@ FText APSEscapeDoor::GetInteractPrompt() const
 	{
 		if (PlayerChar->HasAccessCard())
 		{
-			return FText::FromString(TEXT("[I] Unlock Escape Door (Use Access Card)"));
+			return FText::FromString(TEXT("[R] Unlock Escape Door (Swipe Access Card)"));
 		}
 	}
 
-	return FText::FromString(TEXT("[I] Open Escape Door"));
+	return FText::FromString(TEXT("[R] Open Escape Door"));
 }
 
 void APSEscapeDoor::OnInteract(AActor* Interactor)

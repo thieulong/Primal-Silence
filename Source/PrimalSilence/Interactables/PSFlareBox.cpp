@@ -222,7 +222,7 @@ FText APSFlareBox::GetInteractPrompt() const
 		return FText::FromString(TEXT("Emergency Flare Box (Empty)"));
 	}
 
-	return FText::FromString(TEXT("[E] Smash Glass & Refill Flares (LOUD)"));
+	return FText::FromString(TEXT("[R] Smash Glass & Refill Flares (LOUD)"));
 }
 
 void APSFlareBox::UpdateVisuals()

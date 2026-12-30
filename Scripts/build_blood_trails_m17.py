@@ -199,10 +199,10 @@ static float border_mask(float u, float v) {
     return mx * my;
 }
 
-// Tighter U border for elongated blood trail (still strictly A=0 across >= 96px all 4 edges)
+// Milestone 22: Soft organic safety border mask (strictly A=0 on outermost 3% pixels, ZERO hard straight edges)
 static float trail_border_mask(float u, float v) {
-    float mx = smoothstep(0.048f, 0.100f, u) * smoothstep(0.048f, 0.110f, 1.0f - u);
-    float my = smoothstep(0.060f, 0.155f, v) * smoothstep(0.060f, 0.155f, 1.0f - v);
+    float mx = smoothstep(0.025f, 0.140f, u) * smoothstep(0.025f, 0.140f, 1.0f - u);
+    float my = smoothstep(0.040f, 0.190f, v) * smoothstep(0.040f, 0.190f, 1.0f - v);
     return mx * my;
 }
 
@@ -495,34 +495,33 @@ static void paint_blood_variant_b(
 }
 
 // ---------------------------------------------------------------------------
-// 2048x2048 M_PS_BloodTrail: Pure Thick Dark Dried-Crimson Blood Drag Trail
-// Milestone 20: ZERO handprints (no palm/fingers), ZERO splatter dots.
-// Heavy continuous smeared blood drag streaks with natural irregular ragged edges,
-// rich pooling striations, high opacity (0.90-0.98), dark dried-crimson (G > B),
-// designed to chain seamlessly end-to-end into 10-18 m trails.
+// 2048x2048 M_PS_BloodTrail: Seamless Connected Organic Dark-Crimson Blood Drag Trail
+// Milestone 22: ZERO handprints, ZERO rectangular-stamp edges on ALL 4 sides!
+// Staggered organic meandering drag streams with strong multi-scale noise-warped
+// feathered ends so overlapping decals merge invisibly into one continuous trail.
 // ---------------------------------------------------------------------------
 static void paint_blood_trail(
     const char *dir, uint8_t *base_rgb, uint8_t *alpha_g,
     uint8_t *rough_g, float *height, uint8_t *norm_rgb)
 {
-    // 14 overlapping thick smeared drag streaks running end-to-end (u in [0.06..0.94])
-    // with varied widths, gentle sinusoidal meander, and staggered endpoints for seamless chaining.
+    // 14 staggered organic drag lanes with varied start/end points (u0 in 0.04..0.24, u1 in 0.76..0.96)
+    // and narrower meandering widths so there is NEVER a rectangular doormat silhouette.
     typedef struct { float u0, u1, v0, v1, w0, w1, wob, freq, weight; } DragLane;
     const DragLane lanes[] = {
-        { 0.06f, 0.94f, 0.49f, 0.50f, 0.056f, 0.048f,  0.015f, 4.6f, 1.00f },
-        { 0.06f, 0.94f, 0.55f, 0.54f, 0.050f, 0.042f, -0.014f, 5.3f, 0.99f },
-        { 0.06f, 0.94f, 0.43f, 0.44f, 0.048f, 0.040f,  0.013f, 5.1f, 0.99f },
-        { 0.07f, 0.93f, 0.51f, 0.48f, 0.042f, 0.036f, -0.011f, 6.2f, 0.98f },
-        { 0.07f, 0.93f, 0.37f, 0.39f, 0.034f, 0.028f,  0.012f, 5.9f, 0.96f },
-        { 0.07f, 0.93f, 0.61f, 0.60f, 0.036f, 0.028f, -0.012f, 5.4f, 0.96f },
-        { 0.08f, 0.92f, 0.66f, 0.64f, 0.026f, 0.020f,  0.010f, 7.1f, 0.94f },
-        { 0.08f, 0.92f, 0.33f, 0.35f, 0.025f, 0.019f, -0.009f, 7.5f, 0.93f },
-        { 0.06f, 0.94f, 0.46f, 0.47f, 0.028f, 0.024f,  0.008f, 8.4f, 0.98f },
-        { 0.06f, 0.94f, 0.52f, 0.53f, 0.030f, 0.025f, -0.008f, 8.1f, 0.98f },
-        { 0.08f, 0.92f, 0.58f, 0.57f, 0.024f, 0.020f,  0.007f, 9.2f, 0.95f },
-        { 0.08f, 0.92f, 0.40f, 0.41f, 0.024f, 0.020f, -0.007f, 8.8f, 0.95f },
-        { 0.10f, 0.90f, 0.29f, 0.31f, 0.017f, 0.013f,  0.008f, 9.8f, 0.91f },
-        { 0.10f, 0.90f, 0.70f, 0.68f, 0.017f, 0.013f, -0.008f, 9.4f, 0.91f },
+        { 0.04f, 0.96f, 0.49f, 0.51f, 0.042f, 0.036f,  0.022f, 4.2f, 1.00f },
+        { 0.06f, 0.94f, 0.54f, 0.52f, 0.036f, 0.030f, -0.020f, 5.1f, 0.98f },
+        { 0.07f, 0.93f, 0.44f, 0.46f, 0.036f, 0.028f,  0.019f, 4.9f, 0.98f },
+        { 0.10f, 0.91f, 0.51f, 0.48f, 0.030f, 0.025f, -0.016f, 6.0f, 0.96f },
+        { 0.12f, 0.88f, 0.39f, 0.42f, 0.024f, 0.018f,  0.018f, 5.7f, 0.92f },
+        { 0.11f, 0.89f, 0.59f, 0.57f, 0.025f, 0.019f, -0.018f, 5.3f, 0.92f },
+        { 0.16f, 0.84f, 0.63f, 0.61f, 0.018f, 0.013f,  0.014f, 6.9f, 0.86f },
+        { 0.17f, 0.83f, 0.36f, 0.38f, 0.017f, 0.012f, -0.014f, 7.3f, 0.85f },
+        { 0.05f, 0.95f, 0.47f, 0.48f, 0.020f, 0.017f,  0.012f, 8.2f, 0.96f },
+        { 0.08f, 0.92f, 0.52f, 0.53f, 0.021f, 0.016f, -0.012f, 7.9f, 0.96f },
+        { 0.14f, 0.86f, 0.56f, 0.55f, 0.016f, 0.013f,  0.011f, 8.9f, 0.88f },
+        { 0.15f, 0.85f, 0.42f, 0.43f, 0.016f, 0.013f, -0.011f, 8.5f, 0.88f },
+        { 0.21f, 0.79f, 0.33f, 0.35f, 0.012f, 0.009f,  0.011f, 9.6f, 0.80f },
+        { 0.22f, 0.78f, 0.66f, 0.64f, 0.012f, 0.009f, -0.011f, 9.2f, 0.80f },
     };
     const int nlanes = (int)(sizeof(lanes) / sizeof(lanes[0]));
 
@@ -531,70 +530,74 @@ static void paint_blood_trail(
         for (int x = 0; x < SZ; ++x) {
             float u = (x + 0.5f) / (float)SZ;
 
-            // Multi-scale organic warp for natural irregular ragged edges along the drag trail
-            float wv_coarse = (fbm(u * 4.5f + 7.3f, v * 12.0f + 2.1f, 4, 3203) - 0.5f) * 0.030f;
-            float wv_med    = (fbm(u * 14.0f + 3.1f, v * 36.0f + 8.4f, 3, 3307) - 0.5f) * 0.014f;
-            float edge_jag  = (fbm(u * 38.0f, v * 92.0f, 3, 3361) - 0.5f) * 0.010f;
+            // Strong organic multi-scale domain warp on BOTH u (ends) and v (sides) -> ZERO straight borders!
+            float wu_end    = (fbm(u * 5.2f + 1.9f, v * 9.5f + 4.2f, 4, 3119) - 0.5f) * 0.18f
+                            + (fbm(u * 16.0f + 8.1f, v * 24.0f + 3.7f, 3, 3181) - 0.5f) * 0.055f;
+            float wv_coarse = (fbm(u * 4.5f + 7.3f, v * 10.0f + 2.1f, 4, 3203) - 0.5f) * 0.052f;
+            float wv_med    = (fbm(u * 14.0f + 3.1f, v * 32.0f + 8.4f, 3, 3307) - 0.5f) * 0.022f;
+            float edge_jag  = (fbm(u * 36.0f, v * 84.0f, 3, 3361) - 0.5f) * 0.014f;
 
             // Anisotropic lengthwise brush striations & pooling coagulated ridges
             float streak_n   = fbm(u * 7.5f, v * 120.0f, 4, 3413);
             float fine_stria = fbm(u * 20.0f, v * 340.0f, 3, 3517);
             float dry_skip   = fbm(u * 22.0f, v * 46.0f, 4, 3623);
             float coag_ridge = ridged_fbm(u * 14.0f, v * 32.0f, 4, 3727);
-            float pool_var   = fbm(u * 9.0f + 4.7f, v * 18.0f + 1.9f, 4, 3793);
+            float pool_var   = fbm(u * 8.0f + 4.7f, v * 16.0f + 1.9f, 4, 3793);
             float clot_n     = fbm(u * 28.0f, v * 42.0f, 4, 3833);
             float micro_n    = fbm(u * 160.0f, v * 210.0f, 3, 3943);
 
-            // Continuous heavy smeared body-drag core band running cleanly end-to-end
+            // Soft organic warped centerline smear (narrower, heavily tapered ends, NO rectangular edges!)
             float core_smear = 0.0f;
             float core_wet   = 0.0f;
-            if (u >= 0.055f && u <= 0.945f) {
-                float pt = clampf((u - 0.06f) / 0.88f, 0.0f, 1.0f);
-                float pcv = 0.495f + sinf(pt * 4.4f) * 0.016f + wv_coarse * 0.65f + wv_med * 0.55f + edge_jag;
-                // Natural width undulation along the drag path (wider in pooling sections, slightly narrower in stretches)
-                float pw = (0.142f + 0.030f * (pool_var - 0.5f)) * (0.94f + 0.12f * sinf(pt * 9.2f + 0.8f));
+            float u_warped = clampf(u + wu_end, 0.0f, 1.0f);
+            if (u_warped >= 0.04f && u_warped <= 0.96f) {
+                float pt = clampf((u_warped - 0.04f) / 0.92f, 0.0f, 1.0f);
+                float pcv = 0.50f + sinf(pt * 4.8f) * 0.028f + wv_coarse * 0.85f + wv_med * 0.70f + edge_jag;
+                // Natural pinch-and-swell width along drag path + tapered ends
+                float end_pinch = smoothstep(0.0f, 0.24f, pt) * (1.0f - smoothstep(0.76f, 1.0f, pt));
+                float pw = (0.072f + 0.036f * (pool_var - 0.4f)) * (0.48f + 0.52f * end_pinch);
                 float pd = fabsf(v - pcv);
-                if (pd < pw * 1.45f) {
-                    // Symmetric soft end tapers so multiple decals chain seamlessly end-to-end
-                    float p_start = smoothstep(0.0f, 0.10f, pt);
-                    float p_end   = 1.0f - smoothstep(0.90f, 1.0f, pt);
-                    float p_prof  = smoothstep(pw * 1.18f, pw * 0.46f, pd);
-                    float p_stria = streak_n * 0.48f + fine_stria * 0.34f + dry_skip * 0.18f;
-                    float p_cov   = lerpf(0.84f, 0.98f, smoothstep(0.14f, 0.52f, p_stria));
-                    core_smear    = p_prof * p_start * p_end * p_cov * 0.96f;
-                    core_wet      = p_prof * p_start * p_end * smoothstep(0.22f, 0.58f, streak_n * 0.6f + pool_var * 0.4f) * 0.90f;
+                if (pd < pw * 1.85f) {
+                    float p_start = smoothstep(0.0f, 0.26f, pt);
+                    float p_end   = 1.0f - smoothstep(0.74f, 1.0f, pt);
+                    float p_prof  = smoothstep(pw * 1.55f, pw * 0.35f, pd);
+                    float p_stria = streak_n * 0.46f + fine_stria * 0.34f + dry_skip * 0.20f;
+                    float p_cov   = lerpf(0.68f, 0.96f, smoothstep(0.18f, 0.56f, p_stria));
+                    core_smear    = p_prof * p_start * p_end * p_cov * 0.94f;
+                    core_wet      = p_prof * p_start * p_end * smoothstep(0.24f, 0.60f, streak_n * 0.6f + pool_var * 0.4f) * 0.88f;
                 }
             }
 
-            // Layered smeared drag lanes with rich pooling striations & irregular ragged margins
+            // Layered smeared drag lanes with staggered organic feathered endpoints & irregular ragged margins
             float lane_alpha = 0.0f;
             float lane_wet   = 0.0f;
             for (int i = 0; i < nlanes; ++i) {
-                if (u < lanes[i].u0 - 0.015f || u > lanes[i].u1 + 0.015f) continue;
-                float t = clampf((u - lanes[i].u0) / fmaxf(0.01f, lanes[i].u1 - lanes[i].u0), 0.0f, 1.0f);
+                float u_lane = u + wu_end * (0.75f + 0.25f * sinf((float)i * 2.1f));
+                if (u_lane < lanes[i].u0 - 0.02f || u_lane > lanes[i].u1 + 0.02f) continue;
+                float t = clampf((u_lane - lanes[i].u0) / fmaxf(0.01f, lanes[i].u1 - lanes[i].u0), 0.0f, 1.0f);
                 float cv = lerpf(lanes[i].v0, lanes[i].v1, t)
                          + sinf(t * lanes[i].freq + (float)i * 1.7f) * lanes[i].wob
-                         + wv_coarse * 0.55f + wv_med * 0.65f + edge_jag;
-                float w = lerpf(lanes[i].w0, lanes[i].w1, t) * (0.85f + 0.30f * pool_var);
+                         + wv_coarse * 0.72f + wv_med * 0.75f + edge_jag;
+                float end_taper_w = 0.45f + 0.55f * (smoothstep(0.0f, 0.26f, t) * (1.0f - smoothstep(0.74f, 1.0f, t)));
+                float w = lerpf(lanes[i].w0, lanes[i].w1, t) * (0.80f + 0.40f * pool_var) * end_taper_w;
                 float d = fabsf(v - cv);
-                if (d < w * 1.65f) {
-                    float start_fade = smoothstep(0.0f, 0.09f, t);
-                    float end_fade   = 1.0f - smoothstep(0.91f, 1.0f, t);
-                    float profile    = smoothstep(w * 1.20f, w * 0.40f, d);
-                    float stria_mix  = streak_n * 0.48f + fine_stria * 0.36f + dry_skip * 0.16f;
-                    // High opacity floor (0.86..1.00) for thick dark dried-crimson drag coverage
-                    float breakup = lerpf(0.86f, 1.00f, smoothstep(0.10f, 0.36f, stria_mix));
+                if (d < w * 1.85f) {
+                    float start_fade = smoothstep(0.0f, 0.26f, t);
+                    float end_fade   = 1.0f - smoothstep(0.74f, 1.0f, t);
+                    float profile    = smoothstep(w * 1.48f, w * 0.34f, d);
+                    float stria_mix  = streak_n * 0.48f + fine_stria * 0.34f + dry_skip * 0.18f;
+                    float breakup = lerpf(0.70f, 1.00f, smoothstep(0.14f, 0.44f, stria_mix));
                     float s = profile * start_fade * end_fade * breakup * lanes[i].weight;
                     if (s > lane_alpha) lane_alpha = s;
                     float core_w = profile * start_fade * end_fade * lanes[i].weight
-                                 * smoothstep(0.22f, 0.56f, streak_n * 0.65f + coag_ridge * 0.35f);
+                                 * smoothstep(0.24f, 0.58f, streak_n * 0.65f + coag_ridge * 0.35f);
                     if (core_w > lane_wet) lane_wet = core_w;
                 }
             }
 
-            // ZERO handprints, ZERO splatter dots — pure thick continuous blood drag trail
-            float raw_alpha = fmaxf(lane_alpha * 0.98f, core_smear);
-            float alpha = clampf(raw_alpha * trail_border_mask(u, v), 0.0f, 0.98f);
+            // ZERO handprints, ZERO rectangular edges — pure organic feathered continuous blood drag trail
+            float raw_alpha = fmaxf(lane_alpha * 0.96f, core_smear);
+            float alpha = clampf(raw_alpha * trail_border_mask(u, v), 0.0f, 0.96f);
 
             float thick_pool = clampf(
                 fmaxf(lane_wet * 0.92f, core_wet * 0.88f) * (0.80f + 0.25f * coag_ridge),

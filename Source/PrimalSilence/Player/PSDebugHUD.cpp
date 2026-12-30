@@ -518,7 +518,7 @@ void APSDebugHUD::DrawDebugOverlay()
 				Tracker->GetTargetDistance() / 100.0f,
 				Tracker->IsInterferenceActive() ? TEXT(" [STATIC!]") : TEXT("")));
 		}
-		Lines.Add(TEXT("Keys: [1]Flare [2]Tablet [3]Card [F]Ignite [T]Throw [LMB]Tap/Drag [I]Use [G]Pickup [Q/E]Peek [X] Ghost Mode [B]Light"));
+		Lines.Add(TEXT("Keys: [1]Flare [2]Tablet [3]Card [F]Light Flare [G]Pickup/Throw [LMB]Tap/Drag [R]Interact [Q/E]Peek [X]Ghost [B]Light [H]Dino HUD"));
 	}
 
 	// Objectives & Extraction

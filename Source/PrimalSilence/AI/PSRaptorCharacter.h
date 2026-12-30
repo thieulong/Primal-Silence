@@ -140,6 +140,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewStridePose(float GaitPhase = 0.35f, bool bOpenJaw = true);
 
+	/** Applies an immediate in-memory Chase Run pose (head up, eyes locked forward, wide-open balanced 45/55 jaw, 50% reduced lean, shining yellow eyes). */
+	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
+	void ApplyPreviewChaseRunPose(float GaitPhase = 0.25f);
+
 	/** Applies an immediate in-memory 4-legged bent-down stalker pose with upward-looking head for verification inspection. */
 	UFUNCTION(BlueprintCallable, Category = "Raptor|Visuals")
 	void ApplyPreviewQuadrupedPose(float GaitPhase = 0.25f);
@@ -219,13 +223,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Audio")
 	float GlassSlamShakeRadius = 1400.f;
 
-	/** Uniform vertical/IK reference scale for the JWE2 Indoraptor skeletal mesh (native 329.7 cm * 0.95 = 313 cm / ~3.1m standing height). */
+	/** Uniform vertical/IK reference scale for the JWE2 Indoraptor skeletal mesh (+10% M22: 0.95 -> 1.045 -> ~3.44m standing height). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	float IndoraptorMeshScale = 0.95f;
+	float IndoraptorMeshScale = 1.045f;
 
-	/** Non-uniform actor-space scale for JWE2 Indoraptor matching ~3.1m standing height & capsule fit (X=length, Y=width, Z=height). */
+	/** Non-uniform actor-space scale for bulkier +10% JWE2 Indoraptor silhouette (X=length 1.045, Y=muscular width 1.10, Z=height 1.045). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Raptor|Visuals")
-	FVector IndoraptorMeshScale3D = FVector(0.95f, 0.98f, 0.95f);
+	FVector IndoraptorMeshScale3D = FVector(1.045f, 1.10f, 1.045f);
 
 protected:
 	struct FPSRaptorBonePoseParams
@@ -293,6 +297,7 @@ protected:
 	};
 
 	void SetupIndoraptorMesh();
+	void EnsurePredatorEyeLensMaterial(float EmissiveStrength = 28.0f);
 	void EnsureSkeletonCache();
 	float ComputeGroundZ() const;
 	float ComputeForwardWallPullback() const;

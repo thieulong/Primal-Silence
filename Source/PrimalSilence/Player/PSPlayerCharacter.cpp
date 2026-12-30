@@ -66,7 +66,10 @@ APSPlayerCharacter::APSPlayerCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	GetCapsuleComponent()->InitCapsuleSize(34.0f, 88.0f);
+	// Reduced standing physical height by 10 cm (88 -> 83 half-height = 166 cm total) for clean tunnel clearance;
+	// FirstPersonCamera relative Z (+5 cm -> 69.0f) and BaseEyeHeight keep world eye height (152 cm) & FOV identical.
+	GetCapsuleComponent()->InitCapsuleSize(34.0f, 83.0f);
+	BaseEyeHeight = StandingCameraHeight;
 
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
@@ -453,19 +456,18 @@ void APSPlayerCharacter::BuildInputMappings()
 	PlayerMappingContext->MapKey(PeekLeftAction, EKeys::Q);
 	PlayerMappingContext->MapKey(PeekRightAction, EKeys::E);
 
-	// Interact (binary tap interactables — remapped to I)
-	PlayerMappingContext->MapKey(InteractAction, EKeys::I);
+	// Interact (remapped to R; RestartRun on PSPlayerController only fires when MatchState != Playing and does not consume input)
+	PlayerMappingContext->MapKey(InteractAction, EKeys::R);
 
 	// Clean 3-Slot Loadout & Flare Controls:
 	// [1] Equip/holster Flare | [2] Equip/toggle Sci-Fi Signal Tablet | [3] Equip/holster Access Card
-	// [F] Ignite held unlit Flare | [LMB] Drag shutter OR Tap Flare on any surface
-	// [T] Throw held Flare (lit or unlit) | [G] Pick up nearby dropped Flare or Access Card
+	// [F] Light Flare | [LMB] Drag shutter OR Tap Flare on any surface
+	// [G] Unified Pick Up (Access Card / Flare) & Hold-to-Throw held Flare | [R] Interact
 	PlayerMappingContext->MapKey(EquipFlareAction, EKeys::One);
 	PlayerMappingContext->MapKey(EquipTabletAction, EKeys::Two);
 	PlayerMappingContext->MapKey(EquipAccessCardAction, EKeys::Three);
 	PlayerMappingContext->MapKey(IgniteFlareAction, EKeys::F);
 	PlayerMappingContext->MapKey(PrimaryAction, EKeys::LeftMouseButton);
-	PlayerMappingContext->MapKey(ThrowFlareAction, EKeys::T);
 	PlayerMappingContext->MapKey(PickupFlareAction, EKeys::G);
 }
 
@@ -527,10 +529,10 @@ void APSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleInteractRelease);
 		EnhancedInput->BindAction(PrimaryAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleInteractRelease);
 
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandleThrowFlareStart);
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleThrowFlareRelease);
-		EnhancedInput->BindAction(ThrowFlareAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleThrowFlareRelease);
+		// Unified [G]: Started picks up nearby item/flare OR begins flare throw wind-up; Completed/Canceled releases throw
 		EnhancedInput->BindAction(PickupFlareAction, ETriggerEvent::Started, this, &APSPlayerCharacter::HandlePickupFlare);
+		EnhancedInput->BindAction(PickupFlareAction, ETriggerEvent::Completed, this, &APSPlayerCharacter::HandleThrowFlareRelease);
+		EnhancedInput->BindAction(PickupFlareAction, ETriggerEvent::Canceled, this, &APSPlayerCharacter::HandleThrowFlareRelease);
 	}
 }
 
@@ -1260,6 +1262,11 @@ void APSPlayerCharacter::HandlePickupFlare()
 	APSFlareActor* TargetFlare = FocusedDroppedFlare.Get();
 	if (!TargetFlare || !TargetFlare->CanBePickedUp())
 	{
+		// Priority 3 (Unified [G]): No pickup target focused -> begin flare throw wind-up/charge if holding a flare
+		if (bIsFlareEquipped)
+		{
+			HandleThrowFlareStart();
+		}
 		return;
 	}
 

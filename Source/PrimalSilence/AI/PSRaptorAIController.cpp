@@ -662,6 +662,12 @@ void APSRaptorAIController::StartPatrolLookAroundPause()
 	if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
 	{
 		Raptor->SetQuadrupedStance(false);
+		// Trigger 2-legged Patrol Raptor_Call / roar exclusively during bipedal stand-up scan
+		if (PatrolAmbientRoarTimer <= 10.f && FMath::FRand() < 0.45f)
+		{
+			PatrolAmbientRoarTimer = FMath::FRandRange(20.f, 35.f);
+			UPSAudioHelper::PlayRaptorRoarRandom(this, Raptor->GetHeadAudioLocation(), 1.85f);
+		}
 	}
 }
 
@@ -766,7 +772,8 @@ void APSRaptorAIController::TickStareDown(float DeltaTime, APSRaptorCharacter* R
 		bIsBentDownCamping = false;
 		bPatrolCornerCamp = false;
 		StareDownTimer = 0.f;
-		PatrolCornerCampCooldown = FMath::FRandRange(18.0f, 25.0f);
+		PatrolCornerCampCooldown = FMath::FRandRange(60.0f, 75.0f);
+		NearbyHidingAmbushCooldown = FMath::Max(NearbyHidingAmbushCooldown, 65.0f);
 
 		Raptor->SetBentDownCamp(false, FVector::ZeroVector);
 		Raptor->SetQuadrupedStance(false);
@@ -1687,14 +1694,17 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 		return;
 	}
 
-	// Nearby Hiding Ambush (<= 500 cm): if the player is crouching/hiding within 5m and dino is NOT in player's vision:
-	// 20% chance to attack right away on sound; otherwise silently bend-down camp nearby watching their spot for 20-30s!
-	if (CurrentState != EPSRaptorState::Chase && RefPlayer && GetPawn())
+	// Nearby Hiding Ambush: only when player is actually heard/seen (never blind through walls!) with >= 60s cooldown
+	if (CurrentState != EPSRaptorState::Chase && RefPlayer && GetPawn() && NearbyHidingAmbushCooldown <= 0.f)
 	{
 		FPSPlayerStealthSnapshot NoisePlayerSnap;
 		QueryPlayerStealth(const_cast<APSPlayerCharacter*>(RefPlayer), NoisePlayerSnap);
 		const float DistToPlayer = FVector::Dist(GetPawn()->GetActorLocation(), RefPlayer->GetActorLocation());
+		FString RecentTag;
+		float RecentAge = 999.f;
+		const bool bHeardRecently = HeardPlayerRecently(RecentTag, RecentAge) && (RecentAge <= 5.0f);
 		if (DistToPlayer <= NearbyHidingAmbushRange &&
+		    (bCurrentlySeesPlayer || bHeardRecently) &&
 		    (NoisePlayerSnap.bIsCrouched || NoisePlayerSnap.bIsHidden) &&
 		    !IsPlayerLookingAtRaptor(RefPlayer, 65.f))
 		{
@@ -1706,12 +1716,15 @@ void APSRaptorAIController::HandleHearingStimulus(AActor* Actor, const FAIStimul
 				{
 					Raptor->TriggerSneakAmbushHiss();
 				}
+				NearbyHidingAmbushCooldown = 65.f;
+				PatrolCornerCampCooldown = FMath::Max(PatrolCornerCampCooldown, 60.f);
 				bSkipNextChaseTelegraph = true;
 				TransitionToState(EPSRaptorState::Chase);
 			}
 			else if (!(CurrentState == EPSRaptorState::StalkAmbush && bNearbyHidingAmbushCamp))
 			{
-				NearbyHidingAmbushCooldown = 18.f;
+				NearbyHidingAmbushCooldown = 65.f;
+				PatrolCornerCampCooldown = FMath::Max(PatrolCornerCampCooldown, 60.f);
 				bPendingNearbyHidingCamp = true;
 				TransitionToState(EPSRaptorState::StalkAmbush);
 			}
@@ -1893,16 +1906,19 @@ void APSRaptorAIController::Tick(float DeltaTime)
 			}
 			else if (CurrentState != EPSRaptorState::Chase && CurrentState != EPSRaptorState::SneakAttack)
 			{
-				// Nearby Hiding Ambush (<= 500 cm): if player is crouching/hiding behind cover within 5m
-				// and dino is NOT in player's vision, silently bend-down camp nearby watching their spot for 20-30s!
-				// Never interrupt Search (which must complete its 20-30s search + 50/50 roll without wall-hacking).
+				// Nearby Hiding Ambush: REQUIRE actual Line-of-Sight OR recent heard noise (<= 5.0s) — NEVER camp blindly through walls!
+				FString RecentHeardTag;
+				float RecentHeardAge = 999.f;
+				const bool bHeardRecentlyForAmbush = HeardPlayerRecently(RecentHeardTag, RecentHeardAge) && (RecentHeardAge <= 5.0f);
 				if (NearbyHidingAmbushCooldown <= 0.f &&
+				    (bCurrentlySeesPlayer || bHeardRecentlyForAmbush) &&
 				    Dist <= NearbyHidingAmbushRange &&
 				    (Snapshot.bIsCrouched || Snapshot.bIsHidden) &&
 				    !IsPlayerLookingAtRaptor(Player, 65.f) &&
 				    (CurrentState == EPSRaptorState::Patrol || CurrentState == EPSRaptorState::Investigate))
 				{
-					NearbyHidingAmbushCooldown = 18.f;
+					NearbyHidingAmbushCooldown = 65.f;
+					PatrolCornerCampCooldown = FMath::Max(PatrolCornerCampCooldown, 60.f);
 					LastKnownPlayerLocation = Player->GetActorLocation();
 					LastKnownPlayerVelocity = Player->GetVelocity();
 					bPendingNearbyHidingCamp = true;
@@ -2020,9 +2036,11 @@ void APSRaptorAIController::TickPatrol(float DeltaTime)
 			bPatrolCornerCamp = false;
 			bIsBentDownCamping = false;
 			PatrolCornerCampTimer = 0.f;
-			PatrolCornerCampCooldown = FMath::FRandRange(18.0f, 25.0f);
+			PatrolCornerCampCooldown = FMath::FRandRange(60.0f, 75.0f);
+			NearbyHidingAmbushCooldown = FMath::Max(NearbyHidingAmbushCooldown, 60.0f);
 			Raptor->SetBentDownCamp(false, FVector::ZeroVector);
-			AdvancePatrolWaypoint(false);
+			// Force move to a distant patrol waypoint (>= 2000 cm away) so it can never loop-camp the same area
+			LeaveToDistantZonePatrol(Raptor->GetActorLocation(), 2000.f);
 		}
 		return;
 	}
@@ -2451,6 +2469,8 @@ void APSRaptorAIController::TickStalkAmbush(float DeltaTime)
 				Raptor->SetBentDownCamp(false, FVector::ZeroVector);
 				bIsBentDownCamping = false;
 				bNearbyHidingAmbushCamp = false;
+				NearbyHidingAmbushCooldown = FMath::Max(NearbyHidingAmbushCooldown, 65.0f);
+				PatrolCornerCampCooldown = FMath::Max(PatrolCornerCampCooldown, 60.0f);
 				Raptor->TriggerSneakAmbushHiss();
 				Raptor->SetQuadrupedStance(false);
 				Raptor->SetCrouchStalking(false);
@@ -2470,6 +2490,8 @@ void APSRaptorAIController::TickStalkAmbush(float DeltaTime)
 			Raptor->SetBentDownCamp(false, FVector::ZeroVector);
 			bIsBentDownCamping = false;
 			bNearbyHidingAmbushCamp = false;
+			NearbyHidingAmbushCooldown = FMath::FRandRange(65.0f, 80.0f);
+			PatrolCornerCampCooldown = FMath::Max(PatrolCornerCampCooldown, 60.0f);
 			Raptor->SetQuadrupedStance(false);
 			Raptor->TriggerDisappointedHeadShake();
 			LeaveToDistantZonePatrol(LastKnownPlayerLocation, 2500.f);
@@ -3983,11 +4005,11 @@ void APSRaptorAIController::UpdateAmbientHorrorCues(float DeltaTime, APSRaptorCh
 		return;
 	}
 
-	// Ambient roars (~every 20–35s) during Patrol
+	// Ambient roars (~every 20–35s) during Patrol — strictly in 2-legged bipedal stance only (never on 4 legs)
 	if (CurrentState == EPSRaptorState::Patrol)
 	{
 		PatrolAmbientRoarTimer -= DeltaTime;
-		if (PatrolAmbientRoarTimer <= 0.f)
+		if (PatrolAmbientRoarTimer <= 0.f && !Raptor->IsQuadrupedStance())
 		{
 			PatrolAmbientRoarTimer = FMath::FRandRange(20.f, 35.f);
 			Raptor->TriggerAmbientRoar();

@@ -252,8 +252,8 @@ void APSSlamDoor::OnInteract(AActor* Interactor)
 FText APSSlamDoor::GetInteractPrompt() const
 {
 	return bIsSlammedClosed
-		? FText::FromString(TEXT("[E] Unlatch Heavy Bulkhead Door"))
-		: FText::FromString(TEXT("[E] Slam Heavy Bulkhead Door"));
+		? FText::FromString(TEXT("[R] Unlatch Heavy Bulkhead Door"))
+		: FText::FromString(TEXT("[R] Slam Heavy Bulkhead Door"));
 }
 
 void APSSlamDoor::SlamClosed(AActor* InstigatorActor)
