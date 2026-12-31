@@ -827,34 +827,24 @@ int main(int argc, char **argv) {
     paint_blood_variant_b(dir, base_rgb, alpha_g, rough_g, height, norm_rgb);
     paint_blood_trail(dir, base_rgb, alpha_g, rough_g, height, norm_rgb);
 
-    // T_PS_ClawMarks: 3 longer parallel curved metallic Indoraptor gouges (2048x2048, Milestone 24 lengthened strokes)
+    // T_PS_ClawMarks: 3 parallel curved metallic Indoraptor gouges (2048x2048)
     const ClawArc claw_3[3] = {
-        { 0.28f, 0.08f, 0.36f, 0.50f, 0.26f, 0.92f, 0.023f, 0.95f },
-        { 0.49f, 0.06f, 0.58f, 0.50f, 0.47f, 0.94f, 0.028f, 1.00f },
-        { 0.70f, 0.09f, 0.77f, 0.52f, 0.67f, 0.91f, 0.022f, 0.92f },
+        { 0.29f, 0.14f, 0.35f, 0.50f, 0.28f, 0.85f, 0.023f, 0.94f },
+        { 0.49f, 0.09f, 0.56f, 0.50f, 0.48f, 0.91f, 0.028f, 1.00f },
+        { 0.69f, 0.16f, 0.74f, 0.52f, 0.67f, 0.84f, 0.022f, 0.90f },
     };
     paint_claw_marks(dir, "T_PS_ClawMarks.rgba", "T_PS_ClawMarks_N.rgb",
                      claw_3, 3, 2026u, rgba, height, norm_rgb);
 
-    // T_PS_ClawMarks_B: 4 longer wider-splayed savage parallel metallic gouges (2048x2048)
+    // T_PS_ClawMarks_B: 4 wider-splayed savage parallel metallic gouges (2048x2048)
     const ClawArc claw_4[4] = {
-        { 0.19f, 0.10f, 0.27f, 0.52f, 0.17f, 0.90f, 0.019f, 0.88f },
-        { 0.39f, 0.06f, 0.48f, 0.48f, 0.37f, 0.94f, 0.025f, 1.00f },
-        { 0.59f, 0.07f, 0.67f, 0.51f, 0.57f, 0.93f, 0.024f, 0.96f },
-        { 0.79f, 0.11f, 0.86f, 0.54f, 0.76f, 0.89f, 0.018f, 0.84f },
+        { 0.20f, 0.18f, 0.26f, 0.52f, 0.19f, 0.83f, 0.019f, 0.86f },
+        { 0.39f, 0.10f, 0.46f, 0.48f, 0.38f, 0.89f, 0.025f, 1.00f },
+        { 0.59f, 0.12f, 0.65f, 0.51f, 0.58f, 0.88f, 0.024f, 0.96f },
+        { 0.78f, 0.20f, 0.83f, 0.54f, 0.76f, 0.81f, 0.018f, 0.82f },
     };
     paint_claw_marks(dir, "T_PS_ClawMarks_B.rgba", "T_PS_ClawMarks_B_N.rgb",
                      claw_4, 4, 7777u, rgba, height, norm_rgb);
-
-    // T_PS_ClawMarks_Curved: Milestone 24 pronounced sweeping curved-arc 4-claw slash (2048x2048)
-    const ClawArc claw_curved[4] = {
-        { 0.14f, 0.14f, 0.42f, 0.42f, 0.20f, 0.90f, 0.019f, 0.88f },
-        { 0.28f, 0.08f, 0.62f, 0.44f, 0.36f, 0.94f, 0.026f, 1.00f },
-        { 0.44f, 0.07f, 0.78f, 0.48f, 0.52f, 0.93f, 0.025f, 0.96f },
-        { 0.60f, 0.11f, 0.90f, 0.52f, 0.68f, 0.88f, 0.019f, 0.84f },
-    };
-    paint_claw_marks(dir, "T_PS_ClawMarks_Curved.rgba", "T_PS_ClawMarks_Curved_N.rgb",
-                     claw_curved, 4, 9413u, rgba, height, norm_rgb);
 
     free(base_rgb);
     free(rgba);
@@ -1069,8 +1059,6 @@ def build_all_2k_decal_assets():
         ("T_PS_ClawMarks_N",          "T_PS_ClawMarks_N.rgb",          3, "normal"),
         ("T_PS_ClawMarks_B",          "T_PS_ClawMarks_B.rgba",         4, "albedo"),
         ("T_PS_ClawMarks_B_N",        "T_PS_ClawMarks_B_N.rgb",        3, "normal"),
-        ("T_PS_ClawMarks_Curved",     "T_PS_ClawMarks_Curved.rgba",    4, "albedo"),
-        ("T_PS_ClawMarks_Curved_N",   "T_PS_ClawMarks_Curved_N.rgb",   3, "normal"),
     ]
 
     textures = {}
@@ -1189,26 +1177,6 @@ def build_all_2k_decal_assets():
     claw_mic_stats = MEL.get_statistics(claw_mic)
     log(f"Compiled & saved {claw_mic_path} (ps_inst={claw_mic_stats.num_pixel_shader_instructions})")
 
-    # 6. 2K M_PS_ClawMarks_Curved (Milestone 24 pronounced sweeping curved-arc 4-claw MaterialInstanceConstant)
-    claw_curved_path = f"{DECAL_DEST}/M_PS_ClawMarks_Curved"
-    if EAL.does_asset_exist(claw_curved_path):
-        EAL.delete_asset(claw_curved_path)
-    claw_curved_mic = asset_tools.create_asset(
-        "M_PS_ClawMarks_Curved",
-        DECAL_DEST,
-        unreal.MaterialInstanceConstant,
-        unreal.MaterialInstanceConstantFactoryNew(),
-    )
-    if not claw_curved_mic:
-        raise RuntimeError(f"Failed to create {claw_curved_path}")
-    MEL.set_material_instance_parent(claw_curved_mic, mat_claw)
-    MEL.set_material_instance_texture_parameter_value(claw_curved_mic, "DecalTex",  textures["T_PS_ClawMarks_Curved"])
-    MEL.set_material_instance_texture_parameter_value(claw_curved_mic, "NormalTex", textures["T_PS_ClawMarks_Curved_N"])
-    MEL.update_material_instance(claw_curved_mic)
-    assert EAL.save_asset(claw_curved_path, only_if_is_dirty=False)
-    claw_curved_stats = MEL.get_statistics(claw_curved_mic)
-    log(f"Compiled & saved {claw_curved_path} (ps_inst={claw_curved_stats.num_pixel_shader_instructions})")
-
     log("2K_TEXTURE_AUDIT=" + json.dumps({
         "count": len(audit_records),
         "all_2048": all(r["size"] == "2048x2048" for r in audit_records),
@@ -1239,7 +1207,6 @@ def warmup_shaders_into_ddc():
         f"{DECAL_DEST}/M_PS_BloodTrail",
         f"{DECAL_DEST}/M_PS_ClawMarks",
         f"{DECAL_DEST}/M_PS_ClawMarks_B",
-        f"{DECAL_DEST}/M_PS_ClawMarks_Curved",
     )
     for i, dp in enumerate(decal_paths):
         dm = EAL.load_asset(dp)

@@ -564,13 +564,13 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
                         l_comp.set_editor_property("volumetric_scattering_intensity", 0.65)
                     except Exception:
                         pass
-                    # Milestone 22: Disable shadow-casting on any surviving Exit Hall / EngBay North light
-                    # to eliminate radial louver/grate shadow stripes on walls & floor!
-                    if 3100.0 <= loc_nl.x <= 4900.0 and 4500.0 <= loc_nl.y <= 6500.0:
-                        try:
-                            l_comp.set_editor_property("cast_shadows", False)
-                        except Exception:
-                            pass
+                    # Milestone 25: Disable shadow-casting on secondary/ambient S2 native fill lights & cull distant rooms
+                    try:
+                        l_comp.set_editor_property("cast_shadows", False)
+                        l_comp.set_editor_property("max_draw_distance", 5000.0)
+                        l_comp.set_editor_property("max_distance_fade_range", 1000.0)
+                    except Exception:
+                        pass
                     tuned_s2_cyan_red_lights += 1
                 except Exception:
                     pass
@@ -1451,6 +1451,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         comp.set_editor_property("cast_shadows", True)
         try:
             comp.set_editor_property("volumetric_scattering_intensity", 10.5)
+            comp.set_editor_property("max_draw_distance", 5000.0)
+            comp.set_editor_property("max_distance_fade_range", 1000.0)
         except Exception:
             pass
         force_actor_no_collision_no_nav(lt)
@@ -1513,9 +1515,12 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
         comp.set_editor_property("inner_cone_angle", 44.0)
         comp.set_editor_property("outer_cone_angle", 86.0)
         comp.set_editor_property("source_radius", 22.0)
-        comp.set_editor_property("cast_shadows", (overhead_lights % 2 == 0))
+        # Milestone 25: Keep shadows only on primary red-emergency hero lights; disable on ambient fill SpotLights
+        comp.set_editor_property("cast_shadows", bool(is_red_emergency))
         try:
             comp.set_editor_property("volumetric_scattering_intensity", 1.2 if is_red_emergency else 0.65)
+            comp.set_editor_property("max_draw_distance", 5000.0)
+            comp.set_editor_property("max_distance_fade_range", 1000.0)
         except Exception:
             pass
         force_actor_no_collision_no_nav(lt)
@@ -1556,6 +1561,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             comp.set_editor_property("cast_shadows", False)
             try:
                 comp.set_editor_property("volumetric_scattering_intensity", 0.85)
+                comp.set_editor_property("max_draw_distance", 5000.0)
+                comp.set_editor_property("max_distance_fade_range", 1000.0)
             except Exception:
                 pass
             force_actor_no_collision_no_nav(lt)
@@ -1593,6 +1600,8 @@ def build_fixture_anchored_lighting_and_atmosphere(world):
             comp.set_editor_property("cast_shadows", (t_i % 2 == 0))
             try:
                 comp.set_editor_property("volumetric_scattering_intensity", 10.0)
+                comp.set_editor_property("max_draw_distance", 5000.0)
+                comp.set_editor_property("max_distance_fade_range", 1000.0)
             except Exception:
                 pass
             force_actor_no_collision_no_nav(lt)
@@ -2134,7 +2143,10 @@ def ensure_dark_tunnel_ground_materials():
         steam_mat.set_editor_property("two_sided", True)
         try:
             tlm_enum = unreal.TranslucencyLightingMode
-            tlm_val = getattr(tlm_enum, "TLM_VOLUMETRIC_DIRECTIONAL", None) or getattr(tlm_enum, "TLM_VOLUMETRIC_NONDIRECTIONAL", None)
+            tlm_val = (
+                getattr(tlm_enum, "TLM_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL", None)
+                or getattr(tlm_enum, "TLM_VOLUMETRIC_NONDIRECTIONAL", None)
+            )
             if tlm_val is not None:
                 steam_mat.set_editor_property("translucency_lighting_mode", tlm_val)
         except Exception:
@@ -3119,7 +3131,6 @@ def scatter_blood_and_claw_decals(world):
     m_blood_trail = eal.load_asset("/Game/Materials/Decals/M_PS_BloodTrail") or m_blood_a
     m_claw_a = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks")
     m_claw_b = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks_B") or m_claw_a
-    m_claw_curved = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks_Curved") or m_claw_a
 
     if not m_blood_a or not m_claw_a:
         unreal.log_warning("[Decals] Missing M_PS_BloodSplatter or M_PS_ClawMarks — run build_blood_trails_m17.py first!")
@@ -3165,7 +3176,6 @@ def scatter_blood_and_claw_decals(world):
         "blood_trail": m_blood_trail,
         "claw_a": m_claw_a,
         "claw_b": m_claw_b,
-        "claw_curved": m_claw_curved,
     }
 
     # Milestone 22: Majority thick, rich dark crimson blood piles/pools (blood_a / blood_b)
@@ -3225,17 +3235,8 @@ def scatter_blood_and_claw_decals(world):
         (4320.0,  4650.0, -65.0, "claw_a",        64.0,  76.0,  86.0),
         (3970.0,  5560.0,  -8.0, "blood_b",       42.0,  94.0,  92.0),
         (3945.0,  5830.0,  10.0, "blood_a",       30.0,  98.0,  96.0),
-        (4015.0,  5940.0,  10.0, "claw_curved",  -12.0,  76.0,  84.0),
+        (4015.0,  5940.0,  10.0, "claw_b",       -12.0,  76.0,  84.0),
         (3930.0,  5975.0,  10.0, "blood_b",       72.0,  88.0,  90.0),
-        # --- Milestone 24: Additional Long & Curved Floor Claw Slashes (S1, Tunnel, S2, Upper Observatory) ---
-        (2390.0, -7620.0,  10.0, "claw_curved",   24.0,  76.0,  88.0),  # S1 South Hall mid floor slash
-        (2370.0, -3920.0,  10.0, "claw_curved",  -16.0,  78.0,  90.0),  # S1 North Hall floor slash
-        (2395.0, -1680.0,  10.0, "claw_b",        12.0,  76.0,  88.0),  # Bridge -> S2 entry floor slash
-        (3120.0,   140.0,  10.0, "claw_curved",   82.0,  78.0,  90.0),  # S2 Cross Hall floor slash
-        (3970.0,  1120.0,  10.0, "claw_curved",  -10.0,  76.0,  88.0),  # Tunnel 14-15 floor slash
-        (2145.0, -4960.0, 1068.0, "claw_curved",  35.0,  82.0,  92.0),  # Upper Observatory Center floor slash
-        (2760.0, -4620.0, 1068.0, "claw_b",      -22.0,  78.0,  88.0),  # Upper Observatory East Deck slash
-        (1520.0, -4620.0, 1068.0, "claw_curved",  48.0,  80.0,  90.0),  # Upper Observatory West Deck slash
     ]
 
     # 38 Wall decals: 30 WALL CLAW MARKS heavily focused on entrances, doorframes, and plain corridor walls
@@ -3281,21 +3282,8 @@ def scatter_blood_and_claw_decals(world):
         (3970.0,   2720.0, 150.0,  1.0,  0.0, "claw_a",   13.0,  72.0,  84.0),  # S2 Eng Corridor East wall
         (3970.0,   3120.0, 150.0, -1.0,  0.0, "claw_b",  -11.0,  74.0,  86.0),  # S2 Eng Bay entrance West wall
         (3970.0,   5760.0, 146.0,  1.0,  0.0, "blood_a",   8.0,  72.0,  82.0),  # EscapeDoor approach East wall
-        (3970.0,   5930.0, 148.0, -1.0,  0.0, "claw_curved", -12.0,  74.0,  86.0),  # EscapeDoor flanking West wall
+        (3970.0,   5930.0, 148.0, -1.0,  0.0, "claw_b",  -12.0,  74.0,  86.0),  # EscapeDoor flanking West wall
         (3970.0,   5930.0, 142.0,  1.0,  0.0, "blood_b",   4.0,  72.0,  82.0),  # EscapeDoor flanking East wall
-        # --- Milestone 24: Extra Long & Curved Wall/Pillar/Observatory Claw Marks (~60 total claws!) ---
-        (2390.0,  -9550.0, 152.0,  1.0,  0.0, "claw_curved",  16.0,  76.0,  88.0),  # S1 South Entry East wall
-        (2390.0,  -7850.0, 148.0, -1.0,  0.0, "claw_curved", -18.0,  78.0,  90.0),  # S1 South Hall West wall
-        (2390.0,  -6420.0, 150.0,  1.0,  0.0, "claw_b",       14.0,  74.0,  86.0),  # S1 Lower Junction East pillar
-        (2390.0,  -4380.0, 152.0, -1.0,  0.0, "claw_curved", -15.0,  78.0,  90.0),  # S1 North Hall West wall
-        (2390.0,  -3420.0, 148.0,  1.0,  0.0, "claw_curved",  18.0,  76.0,  88.0),  # S1 North Hall East wall
-        (2390.0,  -2580.0, 150.0, -1.0,  0.0, "claw_curved", -14.0,  76.0,  88.0),  # Tunnel 09 Bridge West wall
-        (2390.0,  -1920.0, 148.0,  1.0,  0.0, "claw_curved",  15.0,  76.0,  88.0),  # Tunnel 09 Bridge East wall
-        (2390.0,   -680.0, 150.0,  1.0,  0.0, "claw_curved",  12.0,  74.0,  86.0),  # S2 Glass Corridor East wall
-        (3970.0,   1280.0, 150.0,  1.0,  0.0, "claw_curved",  16.0,  76.0,  88.0),  # Tunnel 14-15 East wall
-        (3970.0,   2420.0, 152.0, -1.0,  0.0, "claw_curved", -16.0,  78.0,  90.0),  # Tunnel 15-16 West wall
-        (3970.0,   5280.0, 148.0, -1.0,  0.0, "claw_curved", -14.0,  76.0,  88.0),  # S2 Exit Ramp West wall
-        (2145.0,  -5350.0, 1210.0, 0.0, -1.0, "claw_curved", -12.0,  78.0,  90.0),  # Upper Observatory South wall
     ]
 
     total = 0
@@ -3310,20 +3298,17 @@ def scatter_blood_and_claw_decals(world):
         fz = trace_floor_z(world, x, y, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
         z = (fz if fz is not None else z_hint) + 1.0
         loc = unreal.Vector(x, y, z)
-        # Milestone 24: Keep blood untouched; stretch claw longitudinal extents by 1.7x-2.4x for long vicious slashes!
+        # Milestone 18B decal scale variety (restored pre-M24 43ee164 crisp claw & blood sizing):
+        # - Blood pools (blood_a / blood_b): larger (+24%) organic dark pools
+        # - Claw marks: mix large + 10-40% smaller scale variants for natural crisp variety
         if kind in ("blood_a", "blood_b"):
             sy_final = sy * 1.24
             sz_final = sz * 1.24
         elif "claw" in kind:
-            claw_width_scales = (1.05, 0.94, 0.88, 1.00, 0.92, 1.08)
-            claw_len_scales = (1.85, 2.10, 1.75, 2.30, 1.95, 2.20)
-            cw = claw_width_scales[idx % len(claw_width_scales)]
-            cl = claw_len_scales[idx % len(claw_len_scales)]
-            sy_final = sy * cw
-            sz_final = sz * cl
-            # Mix straight & curved claw variants across floor slashes
-            if kind == "claw_a" and (idx % 3 == 0):
-                kind = "claw_curved"
+            claw_scales = (1.00, 0.86, 0.72, 0.62, 0.92, 0.66)
+            cs = claw_scales[idx % len(claw_scales)]
+            sy_final = sy * cs
+            sz_final = sz * cs
         else:
             sy_final = sy
             sz_final = sz
@@ -3468,8 +3453,8 @@ def scatter_blood_and_claw_decals(world):
             if claw_da:
                 claw_da.set_actor_label(f"PS_Decal_TrailTermClaw_{t_idx:02d}")
                 cdc = claw_da.get_component_by_class(unreal.DecalComponent)
-                cdc.set_editor_property("decal_material", m_claw_curved if (t_idx % 2 == 0) else m_claw_b)
-                cdc.set_editor_property("decal_size", unreal.Vector(72.0, 76.0, 155.0))
+                cdc.set_editor_property("decal_material", m_claw_a if (t_idx % 2 == 0) else m_claw_b)
+                cdc.set_editor_property("decal_size", unreal.Vector(72.0, 68.0, 78.0))
                 cdc.set_editor_property("sort_order", 4)
                 try:
                     cdc.set_editor_property("fade_screen_size", 0.0)
@@ -3481,14 +3466,11 @@ def scatter_blood_and_claw_decals(world):
                 claw_count += 1
 
     for idx, (ox, oy, oz, dx, dy, kind, roll_deg, sy, sz) in enumerate(wall_specs):
-        # Milestone 24: Stretch wall claw longitudinal extents by 1.7x-2.4x and mix straight + curved slashes!
+        # Varied wall claw sizes (restored pre-M24 43ee164 crisp sizing): keep large + 10-40% smaller variants
         if "claw" in kind:
-            wall_w_scales = (1.05, 0.94, 1.00, 0.88, 1.08, 0.96)
-            wall_l_scales = (1.90, 2.25, 1.75, 2.35, 2.05, 1.85)
-            sy_w = sy * wall_w_scales[idx % len(wall_w_scales)]
-            sz_w = sz * wall_l_scales[idx % len(wall_l_scales)]
-            if kind == "claw_a" and (idx % 3 == 1):
-                kind = "claw_curved"
+            wall_claw_scales = (1.00, 0.84, 0.68, 0.60, 0.90, 0.74)
+            wcs = wall_claw_scales[idx % len(wall_claw_scales)]
+            sy_w, sz_w = sy * wcs, sz * wcs
         else:
             sy_w, sz_w = sy * 1.18, sz * 1.18
         origin = unreal.Vector(ox, oy, oz)

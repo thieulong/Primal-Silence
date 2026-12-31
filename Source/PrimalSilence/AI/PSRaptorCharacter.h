@@ -314,7 +314,7 @@ protected:
 	};
 
 	void SetupIndoraptorMesh();
-	void EnsurePredatorEyeLensMaterial(float EmissiveStrength = 14.0f);
+	void EnsurePredatorEyeLensMaterial(float EmissiveStrength = 6.8f);
 	float GetSoundClipDuration(const TCHAR* AssetPath, float FallbackSeconds) const;
 	void EnsureSkeletonCache();
 	float ComputeGroundZ() const;

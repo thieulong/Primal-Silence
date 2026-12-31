@@ -42,6 +42,10 @@ void APSPlayerController::BeginPlay()
 		}
 	}
 
+	// Smooth Apple Silicon frame pacing (60 FPS cap + VSync) to prevent frame-time spikes
+	ConsoleCommand(TEXT("r.VSync 1"), /*bWriteToLog=*/false);
+	ConsoleCommand(TEXT("t.MaxFPS 60"), /*bWriteToLog=*/false);
+
 	// Apply default Lighting Preset 2 (Deep Horror) on match start
 	ApplyBrightnessPreset(false);
 }
