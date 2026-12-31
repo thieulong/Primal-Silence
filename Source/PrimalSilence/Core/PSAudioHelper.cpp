@@ -664,6 +664,8 @@ void UPSAudioHelper::PlayFlareTapSurfaceSound(
 	if (LoadSound(Path))
 	{
 		PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+		// Crisp 2D confirmation blend so the +30% loudness boost is unmistakably audible without attenuation clamping
+		PlaySound2D(WorldContext, Path, VolumeMultiplier * 0.55f, PitchMultiplier);
 		return;
 	}
 

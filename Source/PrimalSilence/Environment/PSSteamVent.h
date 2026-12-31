@@ -27,11 +27,11 @@ public:
 
 	/** Minimum seconds between random pressurized steam bursts. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SteamVent")
-	float MinInterval = 8.0f;
+	float MinInterval = 4.5f;
 
 	/** Maximum seconds between random pressurized steam bursts. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SteamVent")
-	float MaxInterval = 18.0f;
+	float MaxInterval = 10.0f;
 
 	/** Minimum duration (seconds) of each steam burst before dissipating. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SteamVent")
@@ -78,7 +78,7 @@ private:
 
 	bool bPuffsInitialized = false;
 	bool bIsBursting = false;
-	float CooldownTimer = 5.0f;
+	float CooldownTimer = 2.5f;
 	float BurstElapsed = 0.0f;
 	float CurrentBurstDuration = 3.2f;
 

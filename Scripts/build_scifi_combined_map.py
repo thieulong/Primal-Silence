@@ -1120,13 +1120,26 @@ def seal_windows_gaps_and_underfloor(world):
         affect_nav=False,
     )
 
+    # 4. Milestone 26: 2 Truly Hidden Window Shields flanking PlayerStart (S1_SouthEntry, Y=[-11120..-9280])
+    #    Flush on the West (X=1955) and East (X=2825) window planes so player can look out clearly
+    #    but can NEVER walk/jump outside the map through either side window!
+    start_win_shields = [
+        ("PS_StartWinShield_West", unreal.Vector(1955.0, -10200.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.20, 18.4, 5.0)),
+        ("PS_StartWinShield_East", unreal.Vector(2825.0, -10200.0, 235.0), unreal.Rotator(0, 0, 0), unreal.Vector(0.20, 18.4, 5.0)),
+    ]
+    for lbl, loc, rot, scale in start_win_shields:
+        spawn_invisible_blocker(cube_mesh, lbl, loc, rot, scale, affect_nav=False)
+        structural_seals.append(lbl)
+
     unreal.log(
-        f"[BuildSciFi] Exterior seals: spawned {len(visible_glass_seals)} visible glass panels "
-        f"and {len(structural_seals)} bridge structural collars (0 virtual hull/skirt occlusion slabs)"
+        f"[BuildSciFi] Exterior seals: spawned {len(visible_glass_seals)} visible glass panels, "
+        f"{len(start_win_shields)} start-area invisible window shields, "
+        f"and {len(structural_seals) - len(start_win_shields)} bridge structural collars"
     )
     return {
         "visible_glass_seals": len(visible_glass_seals),
         "visible_glass_seal_names": visible_glass_seals,
+        "start_window_shields": len(start_win_shields),
         "structural_bridge_seals": len(structural_seals),
         "total_seals": len(visible_glass_seals) + len(structural_seals),
         "safety_catch_floor_z": -350.0,
@@ -3182,9 +3195,8 @@ def scatter_blood_and_claw_decals(world):
     # alongside organic floor claw marks — ZERO scattered rectangular trail stamps!
     # Format: (x, y, z_hint, kind, yaw_deg, size_y, size_z)
     floor_specs = [
-        # --- Season 1 Wing: South Entry, South Hall, Junctions, West/East Labs, Central Hub, North Hall ---
-        (2390.0, -9980.0,  10.0, "blood_a",       38.0,  96.0,  94.0),
-        (2360.0, -9650.0,  10.0, "blood_b",      112.0,  86.0,  88.0),
+        # --- Season 1 Wing: South Hall (clean PlayerStart opening room Y < -9200 has zero floor-seam blood clutter!),
+        #     Junctions, West/East Labs, Central Hub, North Hall ---
         (2415.0, -9120.0,  10.0, "blood_a",       64.0, 102.0,  98.0),
         (2440.0, -8620.0,  10.0, "claw_a",       -18.0,  72.0,  84.0),
         (2350.0, -8120.0,  10.0, "blood_a",      -34.0,  92.0,  90.0),
@@ -3243,9 +3255,10 @@ def scatter_blood_and_claw_decals(world):
     #                 + 8 dark blood wall smears/splatters (compact 68..86 cm half-extents = 136..172 cm full)
     # Format: (trace_origin_x, trace_origin_y, trace_origin_z, dir_x, dir_y, kind, roll_deg, size_y, size_z)
     wall_specs = [
-        # --- Season 1 Entrances, Doorframes & Plain Corridor Walls (18 wall decals: 15 claw + 3 blood) ---
-        (2390.0, -10120.0, 148.0, -1.0,  0.0, "claw_a",  -14.0,  70.0,  82.0),  # S1 South Entry West wall
-        (2390.0,  -9820.0, 142.0,  1.0,  0.0, "claw_b",   12.0,  68.0,  80.0),  # S1 South Entry East wall
+        # --- Season 1 Entrances, Doorframes & Plain Corridor Walls (clean mid-wall Z=142..152 cm in PlayerStart zone Y < -9200) ---
+        (2390.0, -10120.0, 148.0, -1.0,  0.0, "claw_a",  -14.0,  68.0,  76.0),  # S1 South Entry West wall (mid-wall)
+        (2390.0,  -9820.0, 144.0,  1.0,  0.0, "claw_b",   12.0,  66.0,  74.0),  # S1 South Entry East wall (mid-wall)
+        (2390.0,  -9680.0, 150.0, -1.0,  0.0, "blood_a",   5.0,  52.0,  54.0),  # S1 South Entry West wall clean mid-wall blood (zero floor-seam drip)
         (2390.0,  -9250.0, 152.0, -1.0,  0.0, "claw_b",   -9.0,  72.0,  84.0),  # S1 South Hall West wall
         (2390.0,  -8850.0, 145.0, -1.0,  0.0, "claw_a",  -10.0,  68.0,  80.0),  # S1 South Hall West
         (2390.0,  -8450.0, 146.0,  1.0,  0.0, "claw_a",   15.0,  70.0,  82.0),  # S1 South Hall East
@@ -3342,7 +3355,7 @@ def scatter_blood_and_claw_decals(world):
     # with ZERO rectangular stamps!) anchored by thick, rich dark crimson blood piles at origin, mid-trail, & terminus!
     # Format: (start_x, start_y, z_hint, length_cm, base_yaw_deg, curve_deg_total, add_terminus_claw)
     long_drag_trails = [
-        (2390.0,  -9500.0,  10.0, 1200.0,  90.0,   4.0, True),   # S1 South Hall connected drag (12.0 m)
+        (2390.0,  -9150.0,  10.0, 1000.0,  90.0,   4.0, True),   # S1 South Hall connected drag (10.0 m, starts cleanly north of PlayerStart!)
         (2390.0,  -4600.0,  10.0, 1500.0,  90.0,   0.0, True),   # S1 Central Hub -> North Hall -> Bridge (15.0 m)
         (2390.0,  -2750.0,  10.0, 1450.0,  90.0,   0.0, True),   # Tunnel 09-12 Bridge -> S2 South Entry (14.5 m)
         (2390.0,  -1250.0,  10.0, 1150.0,  90.0,  -6.0, False),  # S2 South Corridor rubber floor (11.5 m)
@@ -3471,6 +3484,9 @@ def scatter_blood_and_claw_decals(world):
             wall_claw_scales = (1.00, 0.84, 0.68, 0.60, 0.90, 0.74)
             wcs = wall_claw_scales[idx % len(wall_claw_scales)]
             sy_w, sz_w = sy * wcs, sz * wcs
+        elif oy < -9200.0:
+            # Start-area wall blood stays compact & strictly mid-wall (never projecting onto floor seam)
+            sy_w, sz_w = min(sy, 56.0), min(sz, 58.0)
         else:
             sy_w, sz_w = sy * 1.18, sz * 1.18
         origin = unreal.Vector(ox, oy, oz)
@@ -3487,7 +3503,8 @@ def scatter_blood_and_claw_decals(world):
             da.set_actor_label(f"PS_Decal_Wall_{idx:02d}_{kind}")
             dc = da.get_component_by_class(unreal.DecalComponent)
             dc.set_editor_property("decal_material", mat_lookup[kind])
-            dc.set_editor_property("decal_size", unreal.Vector(64.0, sy_w, sz_w))
+            proj_depth = 32.0 if (oy < -9200.0 and "blood" in kind) else 64.0
+            dc.set_editor_property("decal_size", unreal.Vector(proj_depth, sy_w, sz_w))
             dc.set_editor_property("sort_order", 5 if "blood" in kind else 4)
             try:
                 dc.set_editor_property("fade_screen_size", 0.0)

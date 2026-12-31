@@ -396,7 +396,7 @@ void APSRaptorCharacter::BeginPlay()
 			{
 				IndoraptorPoseableMesh->AllocateTransformData();
 			}
-			EnsurePredatorEyeLensMaterial(6.8f);
+			EnsurePredatorEyeLensMaterial(4.75f);
 		}
 		EnsureSkeletonCache();
 		ResetFootTargets(ComputeGroundZ());
@@ -2217,7 +2217,7 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(7.8f);
+	EnsurePredatorEyeLensMaterial(5.45f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
@@ -2291,7 +2291,7 @@ void APSRaptorCharacter::ApplyPreviewVocalOpenPose(float JawDeg)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(7.8f);
+	EnsurePredatorEyeLensMaterial(5.45f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2349,7 +2349,7 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(6.8f);
+	EnsurePredatorEyeLensMaterial(4.75f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
@@ -2392,7 +2392,7 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	Pose.HeadLevelCompPitchDeg = 24.f;
 	Pose.NeckYawDeg = 4.f;
 	Pose.HeadRollDeg = -6.f;
-	Pose.JawOpenDeg = 0.f;
+	Pose.JawOpenDeg = 7.5f;
 	Pose.ArmSprintPumpAlpha = 0.f;
 	Pose.CrouchStalkAlpha = 1.0f;             // Full 4-leg forearm floor-planting IK (Z >= GroundZ!)
 	Pose.bUseFootIK = true;
@@ -2414,7 +2414,7 @@ void APSRaptorCharacter::ApplyPreviewBentDownCampPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(6.8f);
+	EnsurePredatorEyeLensMaterial(4.75f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2450,7 +2450,7 @@ void APSRaptorCharacter::ApplyPreviewBentDownCampPose()
 	Pose.HeadLevelCompPitchDeg = 28.f;
 	Pose.NeckYawDeg = 0.f;
 	Pose.HeadRollDeg = 0.f;
-	Pose.JawOpenDeg = 0.f;                    // Closed jaw in stealth bent-down camp
+	Pose.JawOpenDeg = 7.5f;                    // Closed jaw in stealth bent-down camp
 	Pose.ArmSprintPumpAlpha = 0.f;
 	Pose.CrouchStalkAlpha = 1.0f;             // Full 4-leg forearm floor-planting IK (palms flush on GroundZ)
 	Pose.bUseFootIK = true;
@@ -2472,7 +2472,7 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(6.8f);
+	EnsurePredatorEyeLensMaterial(4.75f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2508,7 +2508,7 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	Pose.HeadLevelCompPitchDeg = 24.f;
 	Pose.NeckYawDeg = 6.f;
 	Pose.HeadRollDeg = 32.f;                  // Strong 32 deg Curious head tilt to verify 100% jaw alignment
-	Pose.JawOpenDeg = 0.f;
+	Pose.JawOpenDeg = 7.5f;
 	Pose.ArmSprintPumpAlpha = 0.f;
 	Pose.CrouchStalkAlpha = 1.0f;
 	Pose.bUseFootIK = true;
@@ -2530,7 +2530,7 @@ void APSRaptorCharacter::ApplyPreviewRoarRecoveryPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(6.8f);
+	EnsurePredatorEyeLensMaterial(4.75f);
 
 	const float GroundZ = ComputeGroundZ();
 	const float WallPullbackX = ComputeForwardWallPullback();
@@ -2845,7 +2845,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		float DesiredHeadLevelCompPitch = 0.f;
 		float DesiredNeckYaw = TargetHeadYaw + TurnLeadYaw * 0.55f;
 		float DesiredHeadRoll = TargetHeadRoll;
-		float DesiredJawOpen = 0.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime)) * 1.0f;
+		float DesiredJawOpen = 7.5f + FMath::Sin(IdleBreathTime * 1.4f) * 0.8f;
 		float DesiredArmSprintPumpAlpha = 0.f;
 		float DesiredTailPitchBias = 2.f;
 		float TailAmpDeg = bMoving ? 3.5f : 2.2f;
@@ -2903,10 +2903,10 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		// Helper: Lock head/eyes strictly onto a world-space target during deeper Bent-Down Camp/Ambush
 		auto ApplyBentDownTargetLock = [&](const FVector& TargetWorld)
 		{
-			bForceClosedJaw = true;
+			bForceClosedJaw = false;
 			bOverrideQuadHeadLook = true;
 			bFastHeadResponse = true;
-			DesiredJawOpen = 0.f;
+			DesiredJawOpen = 7.5f + FMath::Sin(IdleBreathTime * 1.4f) * 0.8f;
 			DesiredHeadRoll = 0.f;
 			// Continuous predatory cat-like tail wiggle/sway along def_c_tail1..9 while bent-down camping!
 			TailAmpDeg = 10.5f;
@@ -3269,7 +3269,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				DesiredSpinePitch = -12.f;
 				DesiredNeckPitch = -4.f + FMath::Sin(IdleBreathTime * 3.2f) * 3.f;
 				DesiredHeadLevelCompPitch = 10.f;
-				DesiredJawOpen = 0.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.5f)) * 1.0f;
+				DesiredJawOpen = 7.5f + FMath::Sin(IdleBreathTime * 1.4f) * 0.8f;
 				DesiredTailPitchBias = -4.f;
 			}
 		}
@@ -4136,7 +4136,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(6.8f);
+		EnsurePredatorEyeLensMaterial(4.75f);
 		if (HissSound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetHeadAudioLocation(), FRotator::ZeroRotator, 1.85f, 1.0f, 0.0f, UPSAudioHelper::GetRaptorSpatialAttenuation());
@@ -4180,7 +4180,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(7.8f);
+		EnsurePredatorEyeLensMaterial(5.45f);
 		UE_LOG(LogTemp, Log, TEXT("[Raptor] Entering Chase (Raptor_Screech on start, footsteps-only mid-chase)!"));
 	}
 	else if (NewState == EPSRaptorState::Search || NewState == EPSRaptorState::Investigate)
@@ -4190,7 +4190,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(6.8f);
+		EnsurePredatorEyeLensMaterial(4.75f);
 		if (OldState != NewState)
 		{
 			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
@@ -4203,7 +4203,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(6.8f);
+		EnsurePredatorEyeLensMaterial(4.75f);
 	}
 
 	UpdateBreathAudio(NewState);

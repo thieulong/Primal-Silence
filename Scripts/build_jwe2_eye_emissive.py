@@ -362,7 +362,7 @@ def build_pbr_v2_material(albedo_tex, orm_tex, normal_tex, eye_mask_tex):
 
     eye_strength_param = MEL.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -520, 900)
     eye_strength_param.set_editor_property("parameter_name", "EyeEmissiveStrength")
-    eye_strength_param.set_editor_property("default_value", 6.8)
+    eye_strength_param.set_editor_property("default_value", 4.75)
 
     color_x_strength = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -380, 840)
     MEL.connect_material_expressions(eye_color_param, "", color_x_strength, "A")

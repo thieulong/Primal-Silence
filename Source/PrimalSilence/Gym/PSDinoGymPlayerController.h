@@ -5,6 +5,7 @@
 #include "PSDinoGymPlayerController.generated.h"
 
 class APSRaptorCharacter;
+class APSTRexCharacter;
 class UInputAction;
 class UInputMappingContext;
 
@@ -42,6 +43,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "DinoGym")
 	APSRaptorCharacter* GetShowcaseRaptor() const;
 
+	UFUNCTION(BlueprintPure, Category = "DinoGym")
+	APSTRexCharacter* GetShowcaseTRex() const;
+
+	UFUNCTION(BlueprintPure, Category = "DinoGym")
+	bool IsControllingTRex() const { return bControlTRex; }
+
+	UFUNCTION(BlueprintPure, Category = "DinoGym")
+	FString GetActiveDinoName() const { return bControlTRex ? TEXT("T-REX (TUROK)") : TEXT("INDORAPTOR (JWE2)"); }
+
 	UFUNCTION(BlueprintPure, Category = "DinoGym|Lighting")
 	int32 GetBrightnessPresetIndex() const { return BrightnessPresetIndex; }
 
@@ -73,6 +83,7 @@ protected:
 	void HandleCycleAudioCue();
 	void HandleToggleGhostMode();
 	void HandleCycleBrightnessPreset();
+	void HandleToggleActiveDino();
 	void ApplyBrightnessPreset(bool bShowOnScreenMessage);
 
 	UPROPERTY(Transient)
@@ -110,8 +121,12 @@ protected:
 	TObjectPtr<UInputAction> ActionToggleGhostMode;
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ActionCycleBrightness;
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ActionSwitchDino;
 
 	mutable TWeakObjectPtr<APSRaptorCharacter> CachedRaptor;
+	mutable TWeakObjectPtr<APSTRexCharacter> CachedTRex;
+	bool bControlTRex = true;
 	int32 ActiveActionIndex = 1;
 	bool bWalkInPlace = false;
 	int32 NextAudioCueIndex = 0;

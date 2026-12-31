@@ -1,6 +1,7 @@
 #include "Gym/PSDinoGymBuilder.h"
 
 #include "AI/PSRaptorCharacter.h"
+#include "AI/PSTRexCharacter.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Core/PSMaterialHelper.h"
@@ -519,11 +520,14 @@ void APSDinoGymBuilder::BuildStudioLighting()
 
 void APSDinoGymBuilder::BuildShowcaseActors()
 {
-	// 1. Player Start facing the showcase pad & 10m Scale Reference Wall with clear spacious framing
-	SpawnGymActor<APlayerStart>(FVector(-860.0f, -140.0f, 100.0f), FRotator(0.0f, 10.0f, 0.0f), TEXT("PS_DinoGym_PlayerStart"));
+	// 1. Player Start facing the showcase pad & 10m Scale Reference Wall with clear spacious framing for the 5.2m T-Rex
+	SpawnGymActor<APlayerStart>(FVector(-1250.0f, -120.0f, 100.0f), FRotator(0.0f, 6.0f, 0.0f), TEXT("PS_DinoGym_PlayerStart"));
 
-	// 2. Single Real APSRaptorCharacter positioned at origin facing -X toward the player
-	SpawnGymActor<APSRaptorCharacter>(FVector(0.0f, 0.0f, 152.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_DinoGym_Indoraptor"));
+	// 2. Apex T-Rex (Turok) positioned at center showcase pad (default active! CapsuleHalfHeight = 220cm -> Z = 224cm)
+	SpawnGymActor<APSTRexCharacter>(FVector(0.0f, 0.0f, 224.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_DinoGym_TRex"));
+
+	// 3. JWE2 Indoraptor cleanly offset to the side pad (Y = -740cm) so both dinosaurs fit comfortably without colliding
+	SpawnGymActor<APSRaptorCharacter>(FVector(60.0f, -740.0f, 152.0f), FRotator(0.0f, 180.0f, 0.0f), TEXT("PS_DinoGym_Indoraptor"));
 }
 
 void APSDinoGymBuilder::UpdateNavMeshBounds()

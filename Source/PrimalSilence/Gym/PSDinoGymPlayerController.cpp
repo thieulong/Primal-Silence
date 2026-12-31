@@ -2,6 +2,7 @@
 
 #include "AI/PSRaptorAIController.h"
 #include "AI/PSRaptorCharacter.h"
+#include "AI/PSTRexCharacter.h"
 #include "Core/PSAudioHelper.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
@@ -54,6 +55,16 @@ void APSDinoGymPlayerController::BeginPlay()
 			RaptorAI->SetShowcasePaused(true);
 		}
 	}
+
+	if (APSTRexCharacter* TRex = GetShowcaseTRex())
+	{
+		TRex->SetShowcaseMode(true, bWalkInPlace);
+		bControlTRex = true;
+	}
+	else
+	{
+		bControlTRex = false;
+	}
 }
 
 void APSDinoGymPlayerController::BuildGymInputMappings()
@@ -89,6 +100,7 @@ void APSDinoGymPlayerController::BuildGymInputMappings()
 	ActionCycleAudioCue = MakeBoolAction(TEXT("IA_Gym_N_CycleAudioCue"), EKeys::N);
 	ActionToggleGhostMode = MakeBoolAction(TEXT("IA_Gym_I_ToggleGhostMode"), EKeys::I);
 	ActionCycleBrightness = MakeBoolAction(TEXT("IA_Gym_B_CycleBrightness"), EKeys::B);
+	ActionSwitchDino = MakeBoolAction(TEXT("IA_Gym_T_SwitchDino"), EKeys::T);
 }
 
 void APSDinoGymPlayerController::SetupInputComponent()
@@ -115,6 +127,7 @@ void APSDinoGymPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(ActionCycleAudioCue, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleCycleAudioCue);
 		EnhancedInput->BindAction(ActionToggleGhostMode, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleToggleGhostMode);
 		EnhancedInput->BindAction(ActionCycleBrightness, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleCycleBrightnessPreset);
+		EnhancedInput->BindAction(ActionSwitchDino, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleToggleActiveDino);
 	}
 }
 
@@ -133,6 +146,28 @@ APSRaptorCharacter* APSDinoGymPlayerController::GetShowcaseRaptor() const
 			{
 				CachedRaptor = Raptor;
 				return Raptor;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+APSTRexCharacter* APSDinoGymPlayerController::GetShowcaseTRex() const
+{
+	if (CachedTRex.IsValid())
+	{
+		return CachedTRex.Get();
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<APSTRexCharacter> It(World); It; ++It)
+		{
+			if (APSTRexCharacter* TRex = *It)
+			{
+				CachedTRex = TRex;
+				return TRex;
 			}
 		}
 	}
@@ -162,12 +197,41 @@ FString APSDinoGymPlayerController::GetActionNameForIndex(int32 ActionIndex)
 
 FString APSDinoGymPlayerController::GetActiveActionName() const
 {
-	return GetActionNameForIndex(ActiveActionIndex);
+	return bControlTRex ? APSTRexCharacter::GetShowcaseActionName(ActiveActionIndex) : GetActionNameForIndex(ActiveActionIndex);
+}
+
+void APSDinoGymPlayerController::HandleToggleActiveDino()
+{
+	bControlTRex = !bControlTRex;
+	if (bControlTRex && !GetShowcaseTRex())
+	{
+		bControlTRex = false;
+	}
+	else if (!bControlTRex && !GetShowcaseRaptor())
+	{
+		bControlTRex = true;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[DinoGym] [T] Switched Active Showcase Dino -> %s"), *GetActiveDinoName());
 }
 
 void APSDinoGymPlayerController::TriggerGymAction(int32 ActionIndex)
 {
 	ActiveActionIndex = ActionIndex;
+
+	if (bControlTRex)
+	{
+		if (APSTRexCharacter* TRex = GetShowcaseTRex())
+		{
+			TRex->SetShowcaseMode(true, bWalkInPlace);
+			TRex->TriggerShowcaseAction(ActionIndex);
+			UE_LOG(LogTemp, Log, TEXT("[DinoGym] T-Rex Triggered Action %d: %s (WalkInPlace=%s)"),
+				ActionIndex,
+				*APSTRexCharacter::GetShowcaseActionName(ActionIndex),
+				bWalkInPlace ? TEXT("TRUE") : TEXT("FALSE"));
+			return;
+		}
+	}
 
 	APSRaptorCharacter* Raptor = GetShowcaseRaptor();
 	if (!Raptor)
@@ -208,6 +272,10 @@ void APSDinoGymPlayerController::HandleToggleWalkInPlace()
 	if (APSRaptorCharacter* Raptor = GetShowcaseRaptor())
 	{
 		Raptor->SetShowcaseMode(true, bWalkInPlace);
+	}
+	if (APSTRexCharacter* TRex = GetShowcaseTRex())
+	{
+		TRex->SetShowcaseMode(true, bWalkInPlace);
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[DinoGym] [M] Movement Mode: %s"),

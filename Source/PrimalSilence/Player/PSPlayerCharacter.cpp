@@ -1390,7 +1390,7 @@ void APSPlayerCharacter::HandleTapSurface()
 	// 5 distinct hearing radii: 10m -> 15m -> 20m -> 25m -> 30m
 	static const float LevelRadii[5] = { 1000.0f, 1500.0f, 2000.0f, 2500.0f, 3000.0f };
 	static const float LevelLoudness[5] = { 0.64f, 0.73f, 0.82f, 0.91f, 1.00f };
-	static const float LevelVolumes[5] = { 1.20f, 1.38f, 1.56f, 1.74f, 1.92f };
+	static const float LevelVolumes[5] = { 1.56f, 1.79f, 2.03f, 2.26f, 2.50f };
 	const int32 LevelIdx = FMath::Clamp(TapChainCount - 1, 0, 4);
 
 	const float NoiseRadius = LevelRadii[LevelIdx];

@@ -59,10 +59,12 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 {
 	const APSDinoGymPlayerController* GymPC = Cast<APSDinoGymPlayerController>(GetOwningPlayerController());
 	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
-	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
+	UFont* MediumFont = GEngine ? GEngine->GetMediumFont() : nullptr;
 
+	const bool bControllingTRex = GymPC ? GymPC->IsControllingTRex() : true;
+	const FString ActiveDinoName = GymPC ? GymPC->GetActiveDinoName() : TEXT("T-REX (TUROK)");
 	const int32 ActiveAction = GymPC ? GymPC->GetActiveActionIndex() : 1;
-	const FString ActiveActionName = GymPC ? GymPC->GetActiveActionName() : TEXT("Patrol (4-Legged)");
+	const FString ActiveActionName = GymPC ? GymPC->GetActiveActionName() : TEXT("Patrol Walk");
 	const bool bWalkInPlace = GymPC ? GymPC->IsWalkInPlace() : false;
 	const FString LastAudioName = GymPC ? GymPC->GetLastAudioCueName() : TEXT("None (Press [N])");
 	const int32 LastAudioIdx = GymPC ? GymPC->GetLastAudioCueIndex() : -1;
@@ -80,25 +82,36 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	const FLinearColor HeaderColor(0.28f, 0.94f, 0.92f, 1.0f);
 	const FLinearColor StatusHighlight(1.0f, 0.84f, 0.30f, 1.0f);
 	const FLinearColor ActiveRowColor(0.30f, 1.0f, 0.62f, 1.0f);
-	const FLinearColor NormalRowColor(0.90f, 0.93f, 0.96f, 0.95f);
-	const FLinearColor DimRowColor(0.68f, 0.74f, 0.80f, 0.92f);
+	const FLinearColor NormalRowColor(0.92f, 0.95f, 0.98f, 0.96f);
+	const FLinearColor DimRowColor(0.70f, 0.76f, 0.82f, 0.92f);
 
 	TArray<FLegendRow> Rows;
 	Rows.Add({ TEXT("=== DINOSAUR SHOWCASE GYM (DinoGym) ==="), HeaderColor });
-	Rows.Add({ FString::Printf(TEXT("Active Action : %s"), *ActiveActionName), StatusHighlight });
-	Rows.Add({ FString::Printf(TEXT("Movement [M]  : %s"), bWalkInPlace ? TEXT("WALK-IN-PLACE (Treadmill)") : TEXT("ROAMING (Free Arena)")),
+	Rows.Add({ FString::Printf(TEXT("[T] Switch Dino : %s"), *ActiveDinoName), StatusHighlight });
+	Rows.Add({ FString::Printf(TEXT("Active Action   : %s"), *ActiveActionName), ActiveRowColor });
+	Rows.Add({ FString::Printf(TEXT("Movement [M]    : %s"), bWalkInPlace ? TEXT("WALK-IN-PLACE (Treadmill)") : TEXT("ROAMING (Free Arena)")),
 		bWalkInPlace ? FLinearColor(1.0f, 0.68f, 0.25f, 1.0f) : ActiveRowColor });
-	Rows.Add({ FString::Printf(TEXT("Audio [N]     : %s%s"),
-		*LastAudioName,
-		(LastAudioIdx >= 0) ? *FString::Printf(TEXT(" (%d/%d)"), LastAudioIdx + 1, TotalCues) : TEXT("")),
-		StatusHighlight });
-	Rows.Add({ FString::Printf(TEXT("Ghost Mode [I]: %s"), bGhost ? TEXT("INVISIBLE (Safe Inspection)") : TEXT("VISIBLE (AI Can Detect)")),
-		bGhost ? HeaderColor : FLinearColor(1.0f, 0.36f, 0.28f, 1.0f) });
-	Rows.Add({ FString::Printf(TEXT("[B] Lighting  : %s (%+.1f EV)"), *LightingName, LightingBias), HeaderColor });
+	Rows.Add({ FString::Printf(TEXT("Ghost [I]       : %s  |  [B] %s (%+.1f EV)"),
+		bGhost ? TEXT("INVISIBLE") : TEXT("VISIBLE"), *LightingName, LightingBias), HeaderColor });
 	Rows.Add({ TEXT("--------------------------------------------------"), DimRowColor });
 
 	struct FKeyBindEntry { const TCHAR* KeyLabel; int32 ActionIndex; const TCHAR* Desc; };
-	const FKeyBindEntry KeyEntries[] = {
+	static const FKeyBindEntry TRexKeyEntries[] = {
+		{ TEXT("[1]"), 1,  TEXT("Patrol Walk (Heavy Footsteps)") },
+		{ TEXT("[2]"), 2,  TEXT("Slow Stalk / Low-Head Patrol") },
+		{ TEXT("[3]"), 3,  TEXT("Sprint / Chase Run (Apex Charge)") },
+		{ TEXT("[4]"), 4,  TEXT("Search / Investigate") },
+		{ TEXT("[5]"), 5,  TEXT("Scan / Look Around (L / R / Fwd)") },
+		{ TEXT("[6]"), 6,  TEXT("Apex Roar (+ Camera Shake)") },
+		{ TEXT("[7]"), 7,  TEXT("Bite / Lunge") },
+		{ TEXT("[8]"), 8,  TEXT("Kill / Thrash (Human Bite + Shake)") },
+		{ TEXT("[9]"), 9,  TEXT("Smash / Headbutt") },
+		{ TEXT("[0]"), 0,  TEXT("Stunned / Flare Flinch") },
+		{ TEXT("[-]"), 10, TEXT("Camping / Ambush Wait (Low Hold)") },
+		{ TEXT("[=]"), 11, TEXT("Sleeping / Resting (Grounded Breath)") }
+	};
+
+	static const FKeyBindEntry RaptorKeyEntries[] = {
 		{ TEXT("[1]"), 1,  TEXT("Patrol (4-Legged)") },
 		{ TEXT("[2]"), 2,  TEXT("Patrol (2-Legged Brief)") },
 		{ TEXT("[3]"), 3,  TEXT("Run / Chase (2-Legged)") },
@@ -106,15 +119,17 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 		{ TEXT("[5]"), 5,  TEXT("Search (Scan & Growl)") },
 		{ TEXT("[6]"), 6,  TEXT("Sneak Attack (Silent Stalk + Jumpscare)") },
 		{ TEXT("[7]"), 7,  TEXT("Roar (Scream / Screech)") },
-		{ TEXT("[8]"), 8,  TEXT("Curious (Head Tilt + Slight Tail Wiggle)") },
+		{ TEXT("[8]"), 8,  TEXT("Curious (Head Tilt + Tail Wiggle)") },
 		{ TEXT("[9]"), 9,  TEXT("Bend Down (Low Quadruped Look-Up)") },
 		{ TEXT("[0]"), 0,  TEXT("Stand Up (Tall Bipedal Scan)") },
 		{ TEXT("[-]"), 10, TEXT("Disappointed Head Shake") },
 		{ TEXT("[=]"), 11, TEXT("Glass-Door Reroute Test") }
 	};
 
-	for (const FKeyBindEntry& Entry : KeyEntries)
+	const FKeyBindEntry* ActiveEntries = bControllingTRex ? TRexKeyEntries : RaptorKeyEntries;
+	for (int32 i = 0; i < 12; ++i)
 	{
+		const FKeyBindEntry& Entry = ActiveEntries[i];
 		const bool bIsActive = (Entry.ActionIndex == ActiveAction);
 		const FString Prefix = bIsActive ? TEXT("> ") : TEXT("  ");
 		Rows.Add({
@@ -124,26 +139,26 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	}
 
 	Rows.Add({ TEXT("--------------------------------------------------"), DimRowColor });
-	Rows.Add({ TEXT("  [M]  Toggle Roaming vs. Walk-in-Place"), NormalRowColor });
-	Rows.Add({ TEXT("  [N]  Cycle Raptor Audio Cues"), NormalRowColor });
-	Rows.Add({ TEXT("  [B]  Cycle Studio Lighting (+3.6 / +4.5 / +2.6 EV)"), NormalRowColor });
-	Rows.Add({ TEXT("  [I]  Toggle Ghost Mode | [R] Open/Close Glass Door"), DimRowColor });
-	Rows.Add({ TEXT("  Scale Wall Behind Dino: 1m .. 10m Bars"), DimRowColor });
+	Rows.Add({ TEXT("  [T] Switch T-REX / INDORAPTOR  |  [M] Roam/Treadmill"), NormalRowColor });
+	Rows.Add({ FString::Printf(TEXT("  [N] Audio: %s%s"),
+		*LastAudioName,
+		(LastAudioIdx >= 0) ? *FString::Printf(TEXT(" (%d/%d)"), LastAudioIdx + 1, TotalCues) : TEXT("")),
+		DimRowColor });
+	Rows.Add({ TEXT("  [B] Lighting (+3.6/+4.5/+2.6)  |  [I] Ghost  |  1m..10m Wall"), DimRowColor });
 
 	const float PanelX = 18.0f;
 	const float PanelY = 18.0f;
-	const float LineH = 23.0f;
-	const float PanelW = 600.0f;
-	const float PanelH = 24.0f + Rows.Num() * LineH;
+	const float LineH = 26.0f;
+	const float PanelW = 700.0f;
+	const float PanelH = 26.0f + Rows.Num() * LineH;
 
-	// Translucent dark studio HUD panel with crisp cyan left accent strip
-	DrawRect(FLinearColor(0.03f, 0.05f, 0.08f, 0.82f), PanelX, PanelY, PanelW, PanelH);
-	DrawRect(FLinearColor(0.22f, 0.90f, 0.92f, 0.95f), PanelX, PanelY, 5.0f, PanelH);
+	DrawRect(FLinearColor(0.03f, 0.05f, 0.08f, 0.84f), PanelX, PanelY, PanelW, PanelH);
+	DrawRect(FLinearColor(0.22f, 0.90f, 0.92f, 0.95f), PanelX, PanelY, 6.0f, PanelH);
 
 	float CurY = PanelY + 12.0f;
 	for (const FLegendRow& Row : Rows)
 	{
-		DrawText(Row.Text, Row.Color, PanelX + 16.0f, CurY, SmallFont, 1.28f);
+		DrawText(Row.Text, Row.Color, PanelX + 18.0f, CurY, MediumFont, 1.18f);
 		CurY += LineH;
 	}
 }
