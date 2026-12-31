@@ -104,10 +104,11 @@ void APSDebugHUD::DrawFlareCounter()
 
 	float TextW = 0.0f;
 	float TextH = 0.0f;
-	GetTextSize(CounterText, TextW, TextH, Font, 1.15f);
+	constexpr float FlareTextScale = 1.50f;
+	GetTextSize(CounterText, TextW, TextH, Font, FlareTextScale);
 
-	const float PadX = 14.0f;
-	const float PadY = 8.0f;
+	const float PadX = 18.0f;
+	const float PadY = 12.0f;
 	const float BoxW = TextW + PadX * 2.0f;
 	const float BoxH = TextH + PadY * 2.0f;
 	const float X = Canvas->ClipX - BoxW - 24.0f;
@@ -121,9 +122,9 @@ void APSDebugHUD::DrawFlareCounter()
 		? FLinearColor(1.0f, 0.78f, 0.72f, 1.0f)
 		: FLinearColor(0.96f, 0.92f, 0.86f, 0.98f);
 
-	DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.72f), X, Y, BoxW, BoxH);
-	DrawRect(AccentColor, X, Y, 4.0f, BoxH);
-	DrawText(CounterText, TextColor, X + PadX, Y + PadY, Font, 1.15f);
+	DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.76f), X, Y, BoxW, BoxH);
+	DrawRect(AccentColor, X, Y, 5.0f, BoxH);
+	DrawText(CounterText, TextColor, X + PadX, Y + PadY, Font, FlareTextScale);
 }
 
 void APSDebugHUD::DrawHudNoticeBanner()
@@ -145,19 +146,20 @@ void APSDebugHUD::DrawHudNoticeBanner()
 
 	float TextW = 0.0f;
 	float TextH = 0.0f;
-	GetTextSize(Notice, TextW, TextH, Font, 1.18f);
+	constexpr float NoticeScale = 1.65f;
+	GetTextSize(Notice, TextW, TextH, Font, NoticeScale);
 
 	const float CenterX = Canvas->ClipX * 0.5f;
-	const float PadX = 18.0f;
-	const float PadY = 9.0f;
+	const float PadX = 26.0f;
+	const float PadY = 13.0f;
 	const float BoxW = TextW + PadX * 2.0f;
 	const float BoxH = TextH + PadY * 2.0f;
 	const float X = CenterX - BoxW * 0.5f;
 	const float Y = 64.0f;
 
-	DrawRect(FLinearColor(0.03f, 0.05f, 0.07f, 0.80f * Alpha), X, Y, BoxW, BoxH);
-	DrawRect(FLinearColor(0.96f, 0.72f, 0.18f, 0.95f * Alpha), X, Y, 4.0f, BoxH);
-	DrawText(Notice, FLinearColor(0.98f, 0.95f, 0.86f, Alpha), X + PadX, Y + PadY, Font, 1.18f);
+	DrawRect(FLinearColor(0.03f, 0.05f, 0.07f, 0.84f * Alpha), X, Y, BoxW, BoxH);
+	DrawRect(FLinearColor(0.96f, 0.72f, 0.18f, 0.95f * Alpha), X, Y, 5.0f, BoxH);
+	DrawText(Notice, FLinearColor(0.98f, 0.95f, 0.86f, Alpha), X + PadX, Y + PadY, Font, NoticeScale);
 }
 
 void APSDebugHUD::DrawGhostModeBanner()
@@ -172,13 +174,14 @@ void APSDebugHUD::DrawGhostModeBanner()
 	const FString BannerText = TEXT("[X] GHOST MODE: INVISIBLE TO DINOSAUR");
 	float TextW = 0.0f;
 	float TextH = 0.0f;
-	GetTextSize(BannerText, TextW, TextH, Font, 1.05f);
+	constexpr float GhostScale = 1.48f;
+	GetTextSize(BannerText, TextW, TextH, Font, GhostScale);
 
-	const float X = 18.0f;
-	const float Y = 18.0f;
-	DrawRect(FLinearColor(0.04f, 0.14f, 0.18f, 0.78f), X - 10.0f, Y - 6.0f, TextW + 20.0f, TextH + 12.0f);
-	DrawRect(FLinearColor(0.20f, 0.90f, 0.85f, 0.95f), X - 10.0f, Y - 6.0f, 4.0f, TextH + 12.0f);
-	DrawText(BannerText, FLinearColor(0.35f, 0.96f, 0.92f, 1.0f), X, Y, Font, 1.05f);
+	const float X = 22.0f;
+	const float Y = 20.0f;
+	DrawRect(FLinearColor(0.04f, 0.14f, 0.18f, 0.82f), X - 14.0f, Y - 9.0f, TextW + 28.0f, TextH + 18.0f);
+	DrawRect(FLinearColor(0.20f, 0.90f, 0.85f, 0.95f), X - 14.0f, Y - 9.0f, 5.0f, TextH + 18.0f);
+	DrawText(BannerText, FLinearColor(0.35f, 0.96f, 0.92f, 1.0f), X, Y, Font, GhostScale);
 }
 
 void APSDebugHUD::DrawDinoStatusHUD()
@@ -192,15 +195,14 @@ void APSDebugHUD::DrawDinoStatusHUD()
 	const APSPlayerCharacter* PlayerChar = Cast<APSPlayerCharacter>(GetOwningPawn());
 	const bool bGhostActive = PlayerChar && PlayerChar->IsGhostModeInvisible();
 
-	// Position in top-left corner, cleanly below the [X] GHOST MODE banner whenever active
-	// (and to the right of the [Tab] debug panel if both happen to be open simultaneously)
-	const float PanelX = bShowDebugOverlay ? 568.0f : 18.0f;
-	const float PanelY = (!bShowDebugOverlay && bGhostActive) ? 54.0f : 16.0f;
-	const float PanelW = 340.0f;
-	const float LineH = 19.0f;
+	// Position in top-left corner, cleanly below the enlarged [X] GHOST MODE banner whenever active
+	// (and to the right of the widened [Tab] debug panel if both happen to be open simultaneously)
+	const float PanelX = bShowDebugOverlay ? 772.0f : 18.0f;
+	const float PanelY = (!bShowDebugOverlay && bGhostActive) ? 74.0f : 16.0f;
+	const float PanelW = 480.0f;
+	const float LineH = 28.0f;
 
 	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : nullptr;
-	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
 
 	const APSRaptorCharacter* Raptor = nullptr;
 	for (TActorIterator<APSRaptorCharacter> It(World); It; ++It)
@@ -222,11 +224,11 @@ void APSDebugHUD::DrawDinoStatusHUD()
 
 	if (!Raptor)
 	{
-		const float EmptyH = 52.0f;
-		DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.82f), PanelX, PanelY, PanelW, EmptyH);
-		DrawRect(HeaderCyan, PanelX, PanelY, 4.0f, EmptyH);
-		DrawText(TEXT("DINO STATUS [H]"), HeaderCyan, PanelX + 12.0f, PanelY + 8.0f, MedFont, 0.95f);
-		DrawText(TEXT("No Indoraptor in level"), MutedGrey, PanelX + 12.0f, PanelY + 28.0f, SmallFont, 1.0f);
+		const float EmptyH = 78.0f;
+		DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.84f), PanelX, PanelY, PanelW, EmptyH);
+		DrawRect(HeaderCyan, PanelX, PanelY, 5.0f, EmptyH);
+		DrawText(TEXT("DINO STATUS [H]"), HeaderCyan, PanelX + 16.0f, PanelY + 10.0f, MedFont, 1.38f);
+		DrawText(TEXT("No Indoraptor in level"), MutedGrey, PanelX + 16.0f, PanelY + 44.0f, MedFont, 1.24f);
 		return;
 	}
 
@@ -268,20 +270,20 @@ void APSDebugHUD::DrawDinoStatusHUD()
 		? ChaseBrightRed
 		: (bBentDown ? HearsAmber : ValueCol);
 
-	const float PanelH = 28.0f + 7.0f * LineH + 10.0f;
+	const float PanelH = 44.0f + 7.0f * LineH + 14.0f;
 
 	// Dark translucent tactical panel + crisp left accent bar + subtle header divider
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.84f), PanelX, PanelY, PanelW, PanelH);
-	DrawRect(AccentColor, PanelX, PanelY, 4.0f, PanelH);
-	DrawRect(FLinearColor(AccentColor.R, AccentColor.G, AccentColor.B, 0.28f), PanelX + 10.0f, PanelY + 26.0f, PanelW - 20.0f, 1.0f);
+	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.86f), PanelX, PanelY, PanelW, PanelH);
+	DrawRect(AccentColor, PanelX, PanelY, 5.0f, PanelH);
+	DrawRect(FLinearColor(AccentColor.R, AccentColor.G, AccentColor.B, 0.30f), PanelX + 14.0f, PanelY + 38.0f, PanelW - 28.0f, 1.5f);
 
-	DrawText(TEXT("DINO STATUS [H]"), HeaderCyan, PanelX + 12.0f, PanelY + 6.0f, MedFont, 0.96f);
+	DrawText(TEXT("DINO STATUS [H]"), HeaderCyan, PanelX + 16.0f, PanelY + 9.0f, MedFont, 1.38f);
 
-	float CurY = PanelY + 32.0f;
+	float CurY = PanelY + 46.0f;
 	auto DrawRow = [&](const TCHAR* Label, const FString& Value, const FLinearColor& ValColor)
 	{
-		DrawText(Label, LabelCol, PanelX + 12.0f, CurY, SmallFont, 1.02f);
-		DrawText(Value, ValColor, PanelX + 114.0f, CurY, SmallFont, 1.02f);
+		DrawText(Label, LabelCol, PanelX + 16.0f, CurY, MedFont, 1.32f);
+		DrawText(Value, ValColor, PanelX + 172.0f, CurY, MedFont, 1.32f);
 		CurY += LineH;
 	};
 
@@ -315,21 +317,22 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 	// Diegetic interact prompt when looking at an interactable (or nearby pickup: flare / access card)
 	const FText Prompt = PlayerChar->GetCurrentInteractPrompt();
 	const FText PickupPrompt = PlayerChar->GetPickupPrompt();
-	float NextPromptY = CenterY + 28.0f;
+	float NextPromptY = CenterY + 34.0f;
 
 	if (!Prompt.IsEmpty())
 	{
 		const FString PromptStr = Prompt.ToString();
 		float TextW = 0.0f;
 		float TextH = 0.0f;
-		GetTextSize(PromptStr, TextW, TextH, Font, 1.0f);
+		constexpr float PromptScale = 1.50f;
+		GetTextSize(PromptStr, TextW, TextH, Font, PromptScale);
 
 		const float X = CenterX - TextW * 0.5f;
 		const float Y = NextPromptY;
 
-		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), X - 10.0f, Y - 4.0f, TextW + 20.0f, TextH + 8.0f);
-		DrawText(PromptStr, FLinearColor(0.95f, 0.95f, 0.95f, 0.95f), X, Y, Font, 1.0f);
-		NextPromptY += TextH + 14.0f;
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.56f), X - 16.0f, Y - 8.0f, TextW + 32.0f, TextH + 16.0f);
+		DrawText(PromptStr, FLinearColor(0.95f, 0.95f, 0.95f, 0.98f), X, Y, Font, PromptScale);
+		NextPromptY += TextH + 22.0f;
 	}
 
 	if (!PickupPrompt.IsEmpty())
@@ -337,15 +340,16 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 		const FString PickupStr = PickupPrompt.ToString();
 		float TextW = 0.0f;
 		float TextH = 0.0f;
-		GetTextSize(PickupStr, TextW, TextH, Font, 1.0f);
+		constexpr float PickupScale = 1.50f;
+		GetTextSize(PickupStr, TextW, TextH, Font, PickupScale);
 
 		const float X = CenterX - TextW * 0.5f;
 		const float Y = NextPromptY;
 
-		DrawRect(FLinearColor(0.06f, 0.02f, 0.02f, 0.55f), X - 10.0f, Y - 4.0f, TextW + 20.0f, TextH + 8.0f);
-		DrawRect(FLinearColor(0.95f, 0.22f, 0.14f, 0.90f), X - 10.0f, Y - 4.0f, 3.0f, TextH + 8.0f);
-		DrawText(PickupStr, FLinearColor(1.0f, 0.78f, 0.72f, 0.98f), X, Y, Font, 1.0f);
-		NextPromptY += TextH + 14.0f;
+		DrawRect(FLinearColor(0.06f, 0.02f, 0.02f, 0.64f), X - 16.0f, Y - 8.0f, TextW + 32.0f, TextH + 16.0f);
+		DrawRect(FLinearColor(0.95f, 0.22f, 0.14f, 0.92f), X - 16.0f, Y - 8.0f, 4.0f, TextH + 16.0f);
+		DrawText(PickupStr, FLinearColor(1.0f, 0.78f, 0.72f, 0.98f), X, Y, Font, PickupScale);
+		NextPromptY += TextH + 22.0f;
 	}
 
 	// Subtle ignition feedback when striking a flare
@@ -354,12 +358,14 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 		const FString IgniteStr = TEXT("Igniting Flare...");
 		float TextW = 0.0f;
 		float TextH = 0.0f;
-		GetTextSize(IgniteStr, TextW, TextH, Font, 1.0f);
+		constexpr float IgniteScale = 1.48f;
+		GetTextSize(IgniteStr, TextW, TextH, Font, IgniteScale);
 
 		const float X = CenterX - TextW * 0.5f;
-		const float Y = FMath::Max(CenterY + 62.0f, NextPromptY);
-		DrawText(IgniteStr, FLinearColor(1.0f, 0.35f, 0.25f, 0.9f), X, Y, Font, 1.0f);
-		NextPromptY = Y + TextH + 10.0f;
+		const float Y = FMath::Max(CenterY + 76.0f, NextPromptY);
+		DrawRect(FLinearColor(0.04f, 0.01f, 0.01f, 0.52f), X - 14.0f, Y - 6.0f, TextW + 28.0f, TextH + 12.0f);
+		DrawText(IgniteStr, FLinearColor(1.0f, 0.35f, 0.25f, 0.96f), X, Y, Font, IgniteScale);
+		NextPromptY = Y + TextH + 20.0f;
 	}
 
 	// Crisp temporary Flare surface-tap feedback (visible even when [Tab] debug overlay is off)
@@ -369,14 +375,15 @@ void APSDebugHUD::DrawCrosshairAndPrompt()
 		const float Alpha = PlayerChar->GetTapCueAlpha();
 		float TextW = 0.0f;
 		float TextH = 0.0f;
-		GetTextSize(TapCue, TextW, TextH, Font, 1.05f);
+		constexpr float TapScale = 1.52f;
+		GetTextSize(TapCue, TextW, TextH, Font, TapScale);
 
 		const float X = CenterX - TextW * 0.5f;
-		const float Y = FMath::Max(CenterY + 64.0f, NextPromptY);
+		const float Y = FMath::Max(CenterY + 80.0f, NextPromptY);
 
-		DrawRect(FLinearColor(0.05f, 0.06f, 0.08f, 0.62f * Alpha), X - 12.0f, Y - 5.0f, TextW + 24.0f, TextH + 10.0f);
-		DrawRect(FLinearColor(0.95f, 0.68f, 0.22f, 0.92f * Alpha), X - 12.0f, Y - 5.0f, 3.0f, TextH + 10.0f);
-		DrawText(TapCue, FLinearColor(0.98f, 0.86f, 0.58f, Alpha), X, Y, Font, 1.05f);
+		DrawRect(FLinearColor(0.05f, 0.06f, 0.08f, 0.68f * Alpha), X - 18.0f, Y - 8.0f, TextW + 36.0f, TextH + 16.0f);
+		DrawRect(FLinearColor(0.95f, 0.68f, 0.22f, 0.94f * Alpha), X - 18.0f, Y - 8.0f, 4.0f, TextH + 16.0f);
+		DrawText(TapCue, FLinearColor(0.98f, 0.86f, 0.58f, Alpha), X, Y, Font, TapScale);
 	}
 }
 
@@ -415,14 +422,16 @@ void APSDebugHUD::DrawMatchStateBanner(EPSMatchState MatchState)
 
 	float TitleW = 0.0f;
 	float TitleH = 0.0f;
-	GetTextSize(Title, TitleW, TitleH, LargeFont, 2.0f);
+	constexpr float TitleScale = 3.0f;
+	GetTextSize(Title, TitleW, TitleH, LargeFont, TitleScale);
 
 	float SubW = 0.0f;
 	float SubH = 0.0f;
-	GetTextSize(Subtext, SubW, SubH, MediumFont, 1.2f);
+	constexpr float SubScale = 1.85f;
+	GetTextSize(Subtext, SubW, SubH, MediumFont, SubScale);
 
-	DrawText(Title, TitleColor, (ScreenW - TitleW) * 0.5f, ScreenH * 0.42f, LargeFont, 2.0f);
-	DrawText(Subtext, FLinearColor(0.92f, 0.92f, 0.92f, 1.0f), (ScreenW - SubW) * 0.5f, ScreenH * 0.42f + TitleH + 20.0f, MediumFont, 1.2f);
+	DrawText(Title, TitleColor, (ScreenW - TitleW) * 0.5f, ScreenH * 0.40f, LargeFont, TitleScale);
+	DrawText(Subtext, FLinearColor(0.92f, 0.92f, 0.92f, 1.0f), (ScreenW - SubW) * 0.5f, ScreenH * 0.40f + TitleH + 28.0f, MediumFont, SubScale);
 }
 
 void APSDebugHUD::DrawCaptureFlash()
@@ -618,27 +627,27 @@ void APSDebugHUD::DrawDebugOverlay()
 				const FLinearColor PingColor(1.0f, 0.72f, 0.18f, AgeAlpha);
 				DrawRect(PingColor, ScreenPos.X - 4.0f, ScreenPos.Y - 4.0f, 8.0f, 8.0f);
 				DrawText(FString::Printf(TEXT("%s (%.2f)"), *Ping.Tag.ToString(), Ping.Loudness),
-					PingColor, ScreenPos.X + 8.0f, ScreenPos.Y - 6.0f, SmallFont, 0.9f);
+					PingColor, ScreenPos.X + 10.0f, ScreenPos.Y - 8.0f, SmallFont, 1.20f);
 			}
 		}
 	}
 
-	// Draw compact panel background
+	// Draw enlarged readable debug panel background
 	const float PanelX = 16.0f;
 	const float PanelY = 16.0f;
-	const float LineHeight = 16.0f;
-	const float PanelW = 540.0f;
-	const float PanelH = 14.0f + Lines.Num() * LineHeight;
+	const float LineHeight = 22.0f;
+	const float PanelW = 740.0f;
+	const float PanelH = 20.0f + Lines.Num() * LineHeight;
 
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.76f), PanelX, PanelY, PanelW, PanelH);
+	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.80f), PanelX, PanelY, PanelW, PanelH);
 
-	float CurY = PanelY + 8.0f;
+	float CurY = PanelY + 10.0f;
 	for (int32 i = 0; i < Lines.Num(); ++i)
 	{
 		const FLinearColor LineColor = (i == 0)
 			? FLinearColor(0.35f, 0.92f, 0.85f, 1.0f)
 			: FLinearColor(0.92f, 0.94f, 0.96f, 0.95f);
-		DrawText(Lines[i], LineColor, PanelX + 10.0f, CurY, SmallFont, 1.0f);
+		DrawText(Lines[i], LineColor, PanelX + 14.0f, CurY, SmallFont, 1.28f);
 		CurY += LineHeight;
 	}
 }

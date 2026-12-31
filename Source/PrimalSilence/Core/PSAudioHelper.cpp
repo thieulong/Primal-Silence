@@ -679,7 +679,10 @@ void UPSAudioHelper::PlayAccessGrantedAudio(
 	const TCHAR* Path = LoadSound(PSAudioPaths::Lab_Access_Granted)
 		? PSAudioPaths::Lab_Access_Granted
 		: PSAudioPaths::SFX_Tracker_Beep;
+	// Dual-layer spatial + crisp 2D confirmation blend so "Access Granted" is unmistakably ~80% louder
+	// and never silently attenuated or capped below full clarity when swiping the Access Card!
 	PlaySpatialSound(WorldContext, Path, Location, VolumeMultiplier, PitchMultiplier);
+	PlaySound2D(WorldContext, Path, FMath::Max(1.60f, VolumeMultiplier * 0.90f), PitchMultiplier);
 }
 
 void UPSAudioHelper::PlayAccessErrorAudio(

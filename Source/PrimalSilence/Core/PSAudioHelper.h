@@ -378,7 +378,7 @@ public:
 	static void PlayAccessGrantedAudio(
 		UObject* WorldContext,
 		const FVector& Location,
-		float VolumeMultiplier = 1.10f,
+		float VolumeMultiplier = 1.98f,
 		float PitchMultiplier = 1.0f);
 
 	static void PlayAccessErrorAudio(

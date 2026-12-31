@@ -174,8 +174,9 @@ def spawn_invisible_blocker(cube_mesh, label, loc, rot, scale, affect_nav=True, 
     comp.set_static_mesh(cube_mesh)
     comp.set_mobility(unreal.ComponentMobility.STATIC)
     comp.set_collision_profile_name("BlockAll")
-    comp.set_visibility(False, False)
-    comp.set_hidden_in_game(True, False)
+    comp.set_visibility(False, True)
+    comp.set_hidden_in_game(True, True)
+    actor.set_actor_hidden_in_game(True)
     comp.set_cast_shadow(False)
     mat = material or unreal.EditorAssetLibrary.load_asset("/Game/Materials/M_PS_DarkLabWall")
     if mat:
@@ -607,73 +608,41 @@ def cleanup_blockers_lights_and_nav_obstacles(world):
 
         b_orig_f, b_ext_f = a.get_actor_bounds(False)
 
-        # Milestone 23: Remove ALL leaning black slabs / outer window struts (`Win_Post*`, `SM_Win_Post*`,
-        # or ANY S1 exterior prop strictly outside the West window glass X < 1952 in Y in [-4400..-2400])!
-        a_loc_wp = a.get_actor_location()
-        is_s1_north_west_exterior = (
-            not label.startswith(("PS_", "Bridge_", "S1_NavFloor_", "S2_"))
-            and -4400.0 <= b_orig_f.y <= -2400.0
-            and -150.0 <= b_orig_f.z <= 600.0
-            and (
-                (
-                    ("win_post" in lbl_l or "win_post" in sm_lower_check or "post_a" in sm_lower_check)
-                    and 1300.0 <= a_loc_wp.x <= 2180.0
-                )
-                or (1300.0 <= b_orig_f.x < 1952.0 and not any(k in sm_lower_check for k in ("floor", "ceiling", "glass")))
-            )
-        )
-        if is_s1_north_west_exterior:
-            unreal.log(
-                f"[BuildSciFi] Removing S1 NorthHall West exterior leaning slab/post: "
-                f"{label} ({sm_name}) loc={a_loc_wp} orig=({b_orig_f.x:.1f},{b_orig_f.y:.1f},{b_orig_f.z:.1f})"
-            )
-            actor_sub.destroy_actor(a)
-            removed_glitched_decals_planes += 1
-            continue
-
-        # Milestone 23: Fix floor bump in S1_NorthHall (08) <-> Connecting Tunnel seam (X=[2050..2750], Y=[-4000..-2650])
-        # Force NoCollision + NoNav on decorative floor strips, sills, cables, buffers, thresholds, & thin floor lips
+        # Milestone 24: Flatten ONLY protruding floor-level sills/ramps/buffers/trim/lips/cables in S1_NorthHall (08)
+        # walkable corridor (X=[1950..2950], Y=[-4500..-2650]), strictly EXCLUDING walls/windows/pillars/glass/posts!
+        # (M22/M23 West window & Win_Post_A deletion blocks completely reverted so S1 West window wall is 100% intact!)
         if (
             not label.startswith(("PS_", "Bridge_Floor_", "S1_NavFloor_", "S2_"))
-            and 2050.0 <= b_orig_f.x <= 2750.0
-            and -4000.0 <= b_orig_f.y <= -2650.0
-            and b_ext_f.z <= 28.0
-            and 4.0 <= (b_orig_f.z + b_ext_f.z) <= 45.0
+            and 1950.0 <= b_orig_f.x <= 2950.0
+            and -4500.0 <= b_orig_f.y <= -2650.0
+            and b_ext_f.z <= 26.0
+            and 2.0 <= (b_orig_f.z + b_ext_f.z) <= 48.0
+            and not any(k in sm_lower_check or k in lbl_l for k in ("wall", "window", "win_post", "win_frame", "pillar", "column", "glass", "post"))
             and (
                 any(k in sm_lower_check or k in lbl_l for k in (
                     "trim", "sill", "cable", "wire", "buffer", "threshold", "strip", "lip",
-                    "seam", "mat", "frame", "rail", "pipe", "grate", "cover", "panel", "step",
+                    "seam", "mat", "ramp", "rail", "pipe", "grate", "cover", "step",
                 ))
-                or ("floor" not in sm_lower_check and b_ext_f.z <= 14.0)
+                or ("floor" not in sm_lower_check and b_ext_f.z <= 12.0)
             )
         ):
             force_actor_no_collision_no_nav(a)
             nav_cleared_props += 1
 
-        # Milestone 22: Remove stray leaning black rectangular slab / exterior strut outside S1 NorthHall West windows
-        # (seen in M21 Shot 76 / M22 Shot 83 right outside the West window sill at X in [1400..2135], Y in [-3750..-3050])
+        # Milestone 24: Clear nav-blocking on decorative handrails/trim in S1 East Stairwell (X=[3800..5200], Y=[-6200..-4800])
+        # so the Indoraptor (AgentRadius=62, AgentHeight=300) navigates smoothly up to the Upper Observatory (Z=1068)!
         if (
-            not label.startswith(("PS_", "Bridge_", "S1_NavFloor_", "S2_"))
-            and 1400.0 <= b_orig_f.x <= 2135.0
-            and -3750.0 <= b_orig_f.y <= -3050.0
-            and -100.0 <= b_orig_f.z <= 600.0
-            and not any(k in sm_lower_check for k in ("floor", "ceiling", "light", "glass"))
+            not label.startswith(("PS_", "S1_NavFloor_", "S2_"))
+            and 3800.0 <= b_orig_f.x <= 5200.0
+            and -6200.0 <= b_orig_f.y <= -4800.0
+            and 20.0 <= b_orig_f.z <= 1200.0
+            and any(k in sm_lower_check or k in lbl_l for k in ("rail", "handrail", "banister", "trim", "brace", "wire", "pipe"))
         ):
-            a_rot = a.get_actor_rotation()
-            is_tilted = (abs(a_rot.pitch) > 3.0 or abs(a_rot.roll) > 3.0)
-            is_outside_win = (b_orig_f.x < 1952.0)
-            is_strut_prop = any(k in sm_lower_check or k in lbl_l for k in (
-                "strut", "brace", "support", "pillar", "beam", "column", "plank", "board",
-                "bar", "ramp", "debris", "panel", "cover", "frame", "post", "wall",
-            ))
-            if is_outside_win or is_tilted or (is_strut_prop and b_orig_f.x <= 2050.0 and b_orig_f.z >= 30.0):
-                unreal.log(
-                    f"[BuildSciFi] Removing leaning exterior slab/strut outside S1 NorthHall West window: "
-                    f"{label} ({sm_name}) rot={a_rot} orig=({b_orig_f.x:.1f},{b_orig_f.y:.1f},{b_orig_f.z:.1f}) ext=({b_ext_f.x:.1f},{b_ext_f.y:.1f},{b_ext_f.z:.1f})"
-                )
-                actor_sub.destroy_actor(a)
-                removed_glitched_decals_planes += 1
-                continue
+            try:
+                sm_comp.set_editor_property("can_ever_affect_navigation", False)
+                nav_cleared_props += 1
+            except Exception:
+                pass
 
         # Milestone 21: Remove glitched diagonal white square decal/plane in S2 dark rubber corridor (Y in [-1650..0])
         if 2100.0 <= b_orig_f.x <= 2700.0 and -1650.0 <= b_orig_f.y <= 0.0 and -15.0 <= b_orig_f.z <= 45.0:
@@ -1180,9 +1149,9 @@ def add_walkable_navmesh_floor_bridges():
     slabs = [
         # S1 South Corridor flush bridge (covers grate/trim seams between Y=-10800 and Y=-8600)
         ("S1_NavFloor_SouthHall",    unreal.Vector(2390.0, -9700.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(3.8, 22.0, 0.1)),
-        # S1 NorthHall (08) <-> Connecting Tunnel continuous glass-smooth walkable bridge (Y=[-4460..-2500], top Z=10.15)
-        # Milestone 23: Eliminates any floor bump/snag when running out of the connecting tunnel into S1_NorthHall (08)!
-        ("S1_NavFloor_NorthHall",    unreal.Vector(2390.0, -3480.0, 5.15),  unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(4.6, 19.6, 0.1)),
+        # S1 NorthHall (08) <-> Connecting Tunnel continuous flush walkable collision bridge (Y=[-4460..-2500], exact top Z=10.0)
+        # Milestone 24: Completely flat, truly hidden floor plane eliminating any bump or invisible ramp!
+        ("S1_NavFloor_NorthHall",    unreal.Vector(2390.0, -3480.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(4.6, 19.6, 0.1)),
         # S1 West Lab doorway & interior flush bridge (X in [-450, 1600], Y=-6080, top Z=10.0)
         ("S1_NavFloor_WestLab",      unreal.Vector(575.0,  -6080.0, 5.0),   unreal.Rotator(0.0, 0.0, 0.0),   unreal.Vector(20.5, 4.4, 0.1)),
         # S1 East Lab doorway & interior flush bridge (X in [3300, 4850], Y=-6480, top Z=10.0)
@@ -2146,8 +2115,8 @@ def ensure_dark_tunnel_ground_materials():
         two_sided=False,
     )
 
-    # Milestone 22: Dedicated DepthFade-free Translucent Unlit TwoSided steam puff material for APSSteamVent
-    # (renders identically in both live gameplay AND SceneCapture2D SCS_FINAL_COLOR_LDR!)
+    # Milestone 24: Darker smoky-grey Translucent Lit Volumetric steam puff material for APSSteamVent
+    # (MSM_DEFAULT_LIT + TLM_VOLUMETRIC_DIRECTIONAL so steam naturally picks up deep crimson tunnel lighting!)
     steam_path = f"{pkg}/M_PS_SteamPuff"
     steam_mat = eal.load_asset(steam_path) if eal.does_asset_exist(steam_path) else None
     if steam_mat is not None:
@@ -2161,30 +2130,48 @@ def ensure_dark_tunnel_ground_materials():
         )
     if steam_mat is not None:
         steam_mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
-        steam_mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+        steam_mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
         steam_mat.set_editor_property("two_sided", True)
+        try:
+            tlm_enum = unreal.TranslucencyLightingMode
+            tlm_val = getattr(tlm_enum, "TLM_VOLUMETRIC_DIRECTIONAL", None) or getattr(tlm_enum, "TLM_VOLUMETRIC_NONDIRECTIONAL", None)
+            if tlm_val is not None:
+                steam_mat.set_editor_property("translucency_lighting_mode", tlm_val)
+        except Exception:
+            pass
 
-        s_col = mel.create_material_expression(steam_mat, unreal.MaterialExpressionVectorParameter, -420, -180)
+        s_col = mel.create_material_expression(steam_mat, unreal.MaterialExpressionVectorParameter, -460, -180)
         s_col.set_editor_property("parameter_name", "SmokeColor")
-        s_col.set_editor_property("default_value", unreal.LinearColor(0.66, 0.70, 0.74, 1.0))
+        s_col.set_editor_property("default_value", unreal.LinearColor(0.24, 0.26, 0.28, 1.0))
 
-        s_op = mel.create_material_expression(steam_mat, unreal.MaterialExpressionScalarParameter, -420, 180)
+        # Tiny subtle emissive floor (~0.04) so steam never disappears in pure black shadow yet never glows white
+        s_em_scale = mel.create_material_expression(steam_mat, unreal.MaterialExpressionConstant, -460, -40)
+        s_em_scale.set_editor_property("r", 0.04)
+        s_em_mul = mel.create_material_expression(steam_mat, unreal.MaterialExpressionMultiply, -220, -100)
+        mel.connect_material_expressions(s_col, "", s_em_mul, "A")
+        mel.connect_material_expressions(s_em_scale, "", s_em_mul, "B")
+
+        s_op = mel.create_material_expression(steam_mat, unreal.MaterialExpressionScalarParameter, -460, 220)
         s_op.set_editor_property("parameter_name", "SmokeOpacity")
         s_op.set_editor_property("default_value", 0.94)
 
         puff_tex = eal.load_asset("/Game/Assets/Tools/Flare/T_PS_SmokePuff_Alpha")
         if puff_tex is not None:
-            t_puff = mel.create_material_expression(steam_mat, unreal.MaterialExpressionTextureSample, -420, 0)
+            t_puff = mel.create_material_expression(steam_mat, unreal.MaterialExpressionTextureSample, -460, 60)
             t_puff.set_editor_property("texture", puff_tex)
             t_puff.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-            op_mul = mel.create_material_expression(steam_mat, unreal.MaterialExpressionMultiply, -180, 60)
+            op_mul = mel.create_material_expression(steam_mat, unreal.MaterialExpressionMultiply, -200, 120)
             mel.connect_material_expressions(t_puff, "R", op_mul, "A")
             mel.connect_material_expressions(s_op, "", op_mul, "B")
             mel.connect_material_property(op_mul, "", mp.MP_OPACITY)
         else:
             mel.connect_material_property(s_op, "", mp.MP_OPACITY)
 
-        mel.connect_material_property(s_col, "", mp.MP_EMISSIVE_COLOR)
+        s_rough = mel.create_material_expression(steam_mat, unreal.MaterialExpressionConstant, -220, -240)
+        s_rough.set_editor_property("r", 0.95)
+        mel.connect_material_property(s_col, "", mp.MP_BASE_COLOR)
+        mel.connect_material_property(s_em_mul, "", mp.MP_EMISSIVE_COLOR)
+        mel.connect_material_property(s_rough, "", mp.MP_ROUGHNESS)
         mel.layout_material_expressions(steam_mat)
         mel.recompile_material(steam_mat)
         try:
@@ -2192,7 +2179,7 @@ def ensure_dark_tunnel_ground_materials():
         except Exception:
             pass
         eal.save_asset(steam_path, only_if_is_dirty=False)
-        unreal.log(f"[SunsetForest] Compiled & saved {steam_path} (Translucent Unlit TwoSided, NO DepthFade)")
+        unreal.log(f"[SunsetForest] Compiled & saved {steam_path} (Translucent DefaultLit Volumetric, Darker Grey, NO DepthFade)")
 
     return mat_dark_soil, mat_dark_grass
 
@@ -2951,21 +2938,22 @@ def setup_and_build_navmesh(world):
     existing_vols = [a for a in actor_sub.get_all_level_actors() if isinstance(a, unreal.NavMeshBoundsVolume)]
     if existing_vols:
         # Reuse Season 1's existing NavMeshBoundsVolume so its UBrush cube geometry is guaranteed valid!
+        # Milestone 24: Raised Z=650 & scale.z=16 (Z=[-950..+2250]) so Upper Observatory (Z=1068+350) is 100% covered!
         nav_vol = existing_vols[0]
         for extra in existing_vols[1:]:
             actor_sub.destroy_actor(extra)
-        nav_vol.set_actor_location(unreal.Vector(2800.0, -2400.0, 350.0), False, True)
+        nav_vol.set_actor_location(unreal.Vector(2800.0, -2400.0, 650.0), False, True)
         nav_vol.set_actor_rotation(unreal.Rotator(0.0, 0.0, 0.0), False)
-        nav_vol.set_actor_scale3d(unreal.Vector(75.0, 100.0, 12.0))
+        nav_vol.set_actor_scale3d(unreal.Vector(75.0, 100.0, 16.0))
         nav_vol.set_actor_label("PS_Combined_NavMeshBoundsVolume")
     else:
         nav_vol = actor_sub.spawn_actor_from_class(
             unreal.NavMeshBoundsVolume,
-            unreal.Vector(2800.0, -2400.0, 350.0),
+            unreal.Vector(2800.0, -2400.0, 650.0),
             unreal.Rotator(0.0, 0.0, 0.0),
         )
         nav_vol.set_actor_label("PS_Combined_NavMeshBoundsVolume")
-        nav_vol.set_actor_scale3d(unreal.Vector(75.0, 100.0, 12.0))
+        nav_vol.set_actor_scale3d(unreal.Vector(75.0, 100.0, 16.0))
 
     n_orig, n_ext = nav_vol.get_actor_bounds(False)
     unreal.log(f"[BuildSciFi] NavMeshBoundsVolume '{nav_vol.get_actor_label()}' orig=({n_orig.x:.0f},{n_orig.y:.0f},{n_orig.z:.0f}) ext=({n_ext.x:.0f},{n_ext.y:.0f},{n_ext.z:.0f})")
@@ -3131,6 +3119,7 @@ def scatter_blood_and_claw_decals(world):
     m_blood_trail = eal.load_asset("/Game/Materials/Decals/M_PS_BloodTrail") or m_blood_a
     m_claw_a = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks")
     m_claw_b = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks_B") or m_claw_a
+    m_claw_curved = eal.load_asset("/Game/Materials/Decals/M_PS_ClawMarks_Curved") or m_claw_a
 
     if not m_blood_a or not m_claw_a:
         unreal.log_warning("[Decals] Missing M_PS_BloodSplatter or M_PS_ClawMarks — run build_blood_trails_m17.py first!")
@@ -3176,6 +3165,7 @@ def scatter_blood_and_claw_decals(world):
         "blood_trail": m_blood_trail,
         "claw_a": m_claw_a,
         "claw_b": m_claw_b,
+        "claw_curved": m_claw_curved,
     }
 
     # Milestone 22: Majority thick, rich dark crimson blood piles/pools (blood_a / blood_b)
@@ -3235,8 +3225,17 @@ def scatter_blood_and_claw_decals(world):
         (4320.0,  4650.0, -65.0, "claw_a",        64.0,  76.0,  86.0),
         (3970.0,  5560.0,  -8.0, "blood_b",       42.0,  94.0,  92.0),
         (3945.0,  5830.0,  10.0, "blood_a",       30.0,  98.0,  96.0),
-        (4015.0,  5940.0,  10.0, "claw_b",       -12.0,  76.0,  84.0),
+        (4015.0,  5940.0,  10.0, "claw_curved",  -12.0,  76.0,  84.0),
         (3930.0,  5975.0,  10.0, "blood_b",       72.0,  88.0,  90.0),
+        # --- Milestone 24: Additional Long & Curved Floor Claw Slashes (S1, Tunnel, S2, Upper Observatory) ---
+        (2390.0, -7620.0,  10.0, "claw_curved",   24.0,  76.0,  88.0),  # S1 South Hall mid floor slash
+        (2370.0, -3920.0,  10.0, "claw_curved",  -16.0,  78.0,  90.0),  # S1 North Hall floor slash
+        (2395.0, -1680.0,  10.0, "claw_b",        12.0,  76.0,  88.0),  # Bridge -> S2 entry floor slash
+        (3120.0,   140.0,  10.0, "claw_curved",   82.0,  78.0,  90.0),  # S2 Cross Hall floor slash
+        (3970.0,  1120.0,  10.0, "claw_curved",  -10.0,  76.0,  88.0),  # Tunnel 14-15 floor slash
+        (2145.0, -4960.0, 1068.0, "claw_curved",  35.0,  82.0,  92.0),  # Upper Observatory Center floor slash
+        (2760.0, -4620.0, 1068.0, "claw_b",      -22.0,  78.0,  88.0),  # Upper Observatory East Deck slash
+        (1520.0, -4620.0, 1068.0, "claw_curved",  48.0,  80.0,  90.0),  # Upper Observatory West Deck slash
     ]
 
     # 38 Wall decals: 30 WALL CLAW MARKS heavily focused on entrances, doorframes, and plain corridor walls
@@ -3282,8 +3281,21 @@ def scatter_blood_and_claw_decals(world):
         (3970.0,   2720.0, 150.0,  1.0,  0.0, "claw_a",   13.0,  72.0,  84.0),  # S2 Eng Corridor East wall
         (3970.0,   3120.0, 150.0, -1.0,  0.0, "claw_b",  -11.0,  74.0,  86.0),  # S2 Eng Bay entrance West wall
         (3970.0,   5760.0, 146.0,  1.0,  0.0, "blood_a",   8.0,  72.0,  82.0),  # EscapeDoor approach East wall
-        (3970.0,   5930.0, 148.0, -1.0,  0.0, "claw_b",  -12.0,  74.0,  86.0),  # EscapeDoor flanking West wall
+        (3970.0,   5930.0, 148.0, -1.0,  0.0, "claw_curved", -12.0,  74.0,  86.0),  # EscapeDoor flanking West wall
         (3970.0,   5930.0, 142.0,  1.0,  0.0, "blood_b",   4.0,  72.0,  82.0),  # EscapeDoor flanking East wall
+        # --- Milestone 24: Extra Long & Curved Wall/Pillar/Observatory Claw Marks (~60 total claws!) ---
+        (2390.0,  -9550.0, 152.0,  1.0,  0.0, "claw_curved",  16.0,  76.0,  88.0),  # S1 South Entry East wall
+        (2390.0,  -7850.0, 148.0, -1.0,  0.0, "claw_curved", -18.0,  78.0,  90.0),  # S1 South Hall West wall
+        (2390.0,  -6420.0, 150.0,  1.0,  0.0, "claw_b",       14.0,  74.0,  86.0),  # S1 Lower Junction East pillar
+        (2390.0,  -4380.0, 152.0, -1.0,  0.0, "claw_curved", -15.0,  78.0,  90.0),  # S1 North Hall West wall
+        (2390.0,  -3420.0, 148.0,  1.0,  0.0, "claw_curved",  18.0,  76.0,  88.0),  # S1 North Hall East wall
+        (2390.0,  -2580.0, 150.0, -1.0,  0.0, "claw_curved", -14.0,  76.0,  88.0),  # Tunnel 09 Bridge West wall
+        (2390.0,  -1920.0, 148.0,  1.0,  0.0, "claw_curved",  15.0,  76.0,  88.0),  # Tunnel 09 Bridge East wall
+        (2390.0,   -680.0, 150.0,  1.0,  0.0, "claw_curved",  12.0,  74.0,  86.0),  # S2 Glass Corridor East wall
+        (3970.0,   1280.0, 150.0,  1.0,  0.0, "claw_curved",  16.0,  76.0,  88.0),  # Tunnel 14-15 East wall
+        (3970.0,   2420.0, 152.0, -1.0,  0.0, "claw_curved", -16.0,  78.0,  90.0),  # Tunnel 15-16 West wall
+        (3970.0,   5280.0, 148.0, -1.0,  0.0, "claw_curved", -14.0,  76.0,  88.0),  # S2 Exit Ramp West wall
+        (2145.0,  -5350.0, 1210.0, 0.0, -1.0, "claw_curved", -12.0,  78.0,  90.0),  # Upper Observatory South wall
     ]
 
     total = 0
@@ -3298,17 +3310,20 @@ def scatter_blood_and_claw_decals(world):
         fz = trace_floor_z(world, x, y, start_z=z_hint + 160.0, end_z=z_hint - 180.0)
         z = (fz if fz is not None else z_hint) + 1.0
         loc = unreal.Vector(x, y, z)
-        # Milestone 18B decal scale variety:
-        # - Blood pools (blood_a / blood_b): larger (+24%) organic dark pools
-        # - Claw marks: mix large + 10-40% smaller scale variants for natural variety
+        # Milestone 24: Keep blood untouched; stretch claw longitudinal extents by 1.7x-2.4x for long vicious slashes!
         if kind in ("blood_a", "blood_b"):
             sy_final = sy * 1.24
             sz_final = sz * 1.24
         elif "claw" in kind:
-            claw_scales = (1.00, 0.86, 0.72, 0.62, 0.92, 0.66)
-            cs = claw_scales[idx % len(claw_scales)]
-            sy_final = sy * cs
-            sz_final = sz * cs
+            claw_width_scales = (1.05, 0.94, 0.88, 1.00, 0.92, 1.08)
+            claw_len_scales = (1.85, 2.10, 1.75, 2.30, 1.95, 2.20)
+            cw = claw_width_scales[idx % len(claw_width_scales)]
+            cl = claw_len_scales[idx % len(claw_len_scales)]
+            sy_final = sy * cw
+            sz_final = sz * cl
+            # Mix straight & curved claw variants across floor slashes
+            if kind == "claw_a" and (idx % 3 == 0):
+                kind = "claw_curved"
         else:
             sy_final = sy
             sz_final = sz
@@ -3453,8 +3468,8 @@ def scatter_blood_and_claw_decals(world):
             if claw_da:
                 claw_da.set_actor_label(f"PS_Decal_TrailTermClaw_{t_idx:02d}")
                 cdc = claw_da.get_component_by_class(unreal.DecalComponent)
-                cdc.set_editor_property("decal_material", m_claw_a if (t_idx % 2 == 0) else m_claw_b)
-                cdc.set_editor_property("decal_size", unreal.Vector(72.0, 68.0, 78.0))
+                cdc.set_editor_property("decal_material", m_claw_curved if (t_idx % 2 == 0) else m_claw_b)
+                cdc.set_editor_property("decal_size", unreal.Vector(72.0, 76.0, 155.0))
                 cdc.set_editor_property("sort_order", 4)
                 try:
                     cdc.set_editor_property("fade_screen_size", 0.0)
@@ -3466,11 +3481,14 @@ def scatter_blood_and_claw_decals(world):
                 claw_count += 1
 
     for idx, (ox, oy, oz, dx, dy, kind, roll_deg, sy, sz) in enumerate(wall_specs):
-        # Varied wall claw sizes: keep large + 10-40% smaller variants
+        # Milestone 24: Stretch wall claw longitudinal extents by 1.7x-2.4x and mix straight + curved slashes!
         if "claw" in kind:
-            wall_claw_scales = (1.00, 0.84, 0.68, 0.60, 0.90, 0.74)
-            wcs = wall_claw_scales[idx % len(wall_claw_scales)]
-            sy_w, sz_w = sy * wcs, sz * wcs
+            wall_w_scales = (1.05, 0.94, 1.00, 0.88, 1.08, 0.96)
+            wall_l_scales = (1.90, 2.25, 1.75, 2.35, 2.05, 1.85)
+            sy_w = sy * wall_w_scales[idx % len(wall_w_scales)]
+            sz_w = sz * wall_l_scales[idx % len(wall_l_scales)]
+            if kind == "claw_a" and (idx % 3 == 1):
+                kind = "claw_curved"
         else:
             sy_w, sz_w = sy * 1.18, sz * 1.18
         origin = unreal.Vector(ox, oy, oz)
@@ -3600,8 +3618,13 @@ def place_gameplay_actors_and_verify(world, nav_sys):
         ("S2_CrossHall",      3210.0,    140.0,  10.0),
         ("S2_EngJunction",    3970.0,    140.0,  10.0),
         ("S2_EngApproach",    3970.0,   1620.0,  10.0),
-        ("S2_EngBayCore",     3970.0,   4420.0, -65.0),
-        ("S2_EngBayEast",     4500.0,   4320.0, -65.0),
+        ("S2_EngBayCore",             3970.0,   4420.0,  -65.0),
+        ("S2_EngBayEast",             4500.0,   4320.0,  -65.0),
+        # Season 1 Upper Observatory (Milestone 24: Raptor patrols the Access Card area!)
+        ("S1_Observatory_MidLanding", 4895.0,  -5200.0,  450.0),
+        ("S1_Observatory_Center",     2145.0,  -4980.0, 1068.0),
+        ("S1_Observatory_EastDeck",   2783.0,  -4616.0, 1068.0),
+        ("S1_Observatory_WestDeck",   1507.0,  -4616.0, 1068.0),
     ]
 
     wp_records = []

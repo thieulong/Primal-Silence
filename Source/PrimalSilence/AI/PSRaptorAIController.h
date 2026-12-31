@@ -80,7 +80,11 @@ public:
 	/** Returns true if sight between Start and End passes through at most 1 glass layer and 0 solid walls. */
 	bool HasSightThroughMaxOneGlassLayer(const FVector& Start, const FVector& End, const AActor* IgnoreA = nullptr, const AActor* IgnoreB = nullptr) const;
 
-	/** Called by APSRaptorCharacter when a flare flinch occurs. */
+	/** True when player is looking directly at the charging raptor during Chase (+50% gaze-boosted speed). */
+	bool bIsGazeBoostedChase = false;
+
+	/** Returns true when the raptor is inside the player's camera cone (dot >= 0.64) with unobstructed ECC_Visibility LOS. */
+	bool IsPlayerLookingDirectlyAtRaptor(const APSRaptorCharacter* Raptor, const AActor* PlayerActor) const;
 	void NotifyFlareFlinch(const FVector& FlareLocation);
 
 	/** Forces a state transition with cleanup and entry logic. */

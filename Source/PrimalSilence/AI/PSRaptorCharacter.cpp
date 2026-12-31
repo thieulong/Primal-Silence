@@ -396,7 +396,7 @@ void APSRaptorCharacter::BeginPlay()
 			{
 				IndoraptorPoseableMesh->AllocateTransformData();
 			}
-			EnsurePredatorEyeLensMaterial(28.0f);
+			EnsurePredatorEyeLensMaterial(14.0f);
 		}
 		EnsureSkeletonCache();
 		ResetFootTargets(ComputeGroundZ());
@@ -431,6 +431,22 @@ void APSRaptorCharacter::EnsurePredatorEyeLensMaterial(float EmissiveStrength)
 		PredatorEyeLensMat->SetScalarParameterValue(TEXT("EyeEmissiveStrength"), EmissiveStrength);
 		IndoraptorPoseableMesh->SetMaterial(0, PredatorEyeLensMat);
 	}
+}
+
+float APSRaptorCharacter::GetSoundClipDuration(const TCHAR* AssetPath, float FallbackSeconds) const
+{
+	if (AssetPath && AssetPath[0] != TEXT('\0'))
+	{
+		if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, AssetPath))
+		{
+			const float Dur = Sound->GetDuration();
+			if (Dur > 0.05f && Dur < 15.f)
+			{
+				return Dur;
+			}
+		}
+	}
+	return FallbackSeconds;
 }
 
 void APSRaptorCharacter::ApplyDynamicProxyMaterials()
@@ -591,8 +607,8 @@ void APSRaptorCharacter::PlaySpotVocal(float Distance)
 	{
 		return;
 	}
+	// Quiet/ambient spot vocal (growl/rumble) — keep mouth closed/barely parted (strict 4-loud-vocal mouth sync!)
 	UPSAudioHelper::PlayRaptorSpotVocal(this, GetHeadAudioLocation(), Distance, 1.85f);
-	TriggerVocalMouthOpen(28.f, 0.95f);
 }
 
 void APSRaptorCharacter::PlayChaseStartScreech()
@@ -604,13 +620,13 @@ void APSRaptorCharacter::PlayChaseStartScreech()
 	}
 	LastChaseShriekTime = Now;
 	UPSAudioHelper::PlayRaptorScreech(this, GetHeadAudioLocation(), 1.95f);
-	TriggerVocalMouthOpen(44.f, 1.35f);
+	TriggerVocalMouthOpen(46.f, GetSoundClipDuration(PSAudioPaths::Raptor_Screech, 1.35f));
 }
 
 void APSRaptorCharacter::TriggerSneakAmbushHiss()
 {
 	UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
-	TriggerVocalMouthOpen(48.f, 1.45f);
+	TriggerVocalMouthOpen(50.f, GetSoundClipDuration(PSAudioPaths::Raptor_Hiss, 1.35f));
 }
 
 void APSRaptorCharacter::TriggerDisappointedHeadShake()
@@ -668,19 +684,14 @@ void APSRaptorCharacter::TriggerGlassSlamImpact()
 
 void APSRaptorCharacter::TriggerAmbientRoar()
 {
-	RoarPoseDuration = 1.85f;
-	RoarPoseTimer = RoarPoseDuration;
 	// Strictly gate Raptor_Call to 2-legged bipedal stance only (never fire Raptor_Call while on 4 legs during Patrol!)
-	if (!bShowcaseMode && GetCurrentState() == EPSRaptorState::Patrol && IsQuadrupedStance())
-	{
-		UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Scream, GetHeadAudioLocation(), 1.85f, FMath::FRandRange(0.96f, 1.04f));
-		TriggerVocalMouthOpen(50.f, 1.85f);
-	}
-	else
-	{
-		UPSAudioHelper::PlayRaptorRoarRandom(this, GetHeadAudioLocation(), 1.85f);
-		TriggerVocalMouthOpen(48.f, 1.85f);
-	}
+	const bool bUseScreamOnly = (!bShowcaseMode && GetCurrentState() == EPSRaptorState::Patrol && IsQuadrupedStance());
+	const TCHAR* ChosenClip = (bUseScreamOnly || FMath::RandBool()) ? PSAudioPaths::Raptor_Scream : PSAudioPaths::Raptor_Call;
+	const float ClipDur = GetSoundClipDuration(ChosenClip, 1.85f);
+	RoarPoseDuration = ClipDur;
+	RoarPoseTimer = ClipDur;
+	UPSAudioHelper::PlayRaptorSpatialSound(this, ChosenClip, GetHeadAudioLocation(), 1.85f, FMath::FRandRange(0.96f, 1.04f));
+	TriggerVocalMouthOpen(50.f, ClipDur);
 }
 
 void APSRaptorCharacter::TriggerVocalMouthOpen(float TargetDeg, float DurationSec)
@@ -788,47 +799,48 @@ void APSRaptorCharacter::TriggerShowcaseAction(int32 ActionIndex)
 		bPreferQuadruped = true;
 		SetQuadrupedStance(true);
 		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.55f);
-		VocalJawPulseTimer = 0.75f;
 		break;
 
 	case 2: // Biped Patrol
 		bPreferQuadruped = false;
 		SetQuadrupedStance(false);
 		UPSAudioHelper::PlayRandomRaptorPatrolVocal(this, GetHeadAudioLocation(), 1.55f);
-		VocalJawPulseTimer = 0.75f;
 		break;
 
 	case 3: // Biped Chase Run
 		SetQuadrupedStance(false);
 		ChaseSnapBiteElapsed = -1.f;
 		ChaseSnapBiteCooldown = 0.90f;
-		TriggerVocalMouthOpen(44.f, 1.35f);
+		TriggerVocalMouthOpen(46.f, GetSoundClipDuration(PSAudioPaths::Raptor_Screech, 1.35f));
 		UPSAudioHelper::PlayRaptorScreech(this, GetHeadAudioLocation(), 1.95f);
 		break;
 
 	case 4: // Attack Top-Down Bite Lunge
 		SetQuadrupedStance(false);
-		TriggerVocalMouthOpen(48.f, 1.35f);
+		TriggerVocalMouthOpen(50.f, GetSoundClipDuration(PSAudioPaths::Raptor_Hiss, 1.35f));
 		UPSAudioHelper::PlayRaptorAttackHiss(this, GetHeadAudioLocation(), 1.85f);
 		break;
 
 	case 5: // Search Scan + Growl
 		SetQuadrupedStance(true);
 		UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
-		TriggerVocalMouthOpen(22.f, 0.90f);
 		break;
 
 	case 6: // SneakAttack Stalk + Jumpscare
 		SetQuadrupedStance(true);
 		break;
 
-	case 7: // Roar Scream / Call (50/50 random, 1.85s envelope with smooth return to neutral)
+	case 7: // Roar Scream / Call (50/50 random, exact clip duration mouth sync)
+	{
 		SetQuadrupedStance(false);
-		RoarPoseDuration = 1.85f;
-		RoarPoseTimer = RoarPoseDuration;
-		TriggerVocalMouthOpen(50.f, 1.85f);
-		UPSAudioHelper::PlayRaptorRoarRandom(this, GetHeadAudioLocation(), 1.85f);
+		const TCHAR* RoarClip = FMath::RandBool() ? PSAudioPaths::Raptor_Scream : PSAudioPaths::Raptor_Call;
+		const float RoarDur = GetSoundClipDuration(RoarClip, 1.85f);
+		RoarPoseDuration = RoarDur;
+		RoarPoseTimer = RoarDur;
+		TriggerVocalMouthOpen(50.f, RoarDur);
+		UPSAudioHelper::PlayRaptorSpatialSound(this, RoarClip, GetHeadAudioLocation(), 1.85f, FMath::FRandRange(0.96f, 1.04f));
 		break;
+	}
 
 	case 8: // Curious Head-Tilt + Alert Upward Tail
 		SetQuadrupedStance(true);
@@ -1424,28 +1436,26 @@ void APSRaptorCharacter::UpdateAmbientVocalizations(float DeltaTime, EPSRaptorSt
 		AmbientVocalTimer = FMath::FRandRange(11.0f, 18.0f);
 		if (State == EPSRaptorState::Patrol)
 		{
-			// Patrol Raptor_Call strictly in 2-legged bipedal stance only; drastically reduce Raptor_Rumble frequency!
+			// Patrol Raptor_Call strictly in 2-legged bipedal stance only (opens mouth for exact clip duration!);
+			// quiet growls/rumbles keep mouth closed/barely parted!
 			const float Roll = FMath::FRand();
 			if (!IsQuadrupedStance() && Roll < 0.45f)
 			{
 				UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Call, GetHeadAudioLocation(), 1.65f, FMath::FRandRange(0.95f, 1.05f));
-				TriggerVocalMouthOpen(42.f, 1.35f);
+				TriggerVocalMouthOpen(46.f, GetSoundClipDuration(PSAudioPaths::Raptor_Call, 1.35f));
 			}
 			else if (Roll < 0.85f)
 			{
 				UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Soft_Growl, GetHeadAudioLocation(), 1.45f, FMath::FRandRange(0.95f, 1.05f));
-				TriggerVocalMouthOpen(20.f, 0.85f);
 			}
 			else
 			{
 				UPSAudioHelper::PlayRaptorSpatialSound(this, PSAudioPaths::Raptor_Rumble, GetHeadAudioLocation(), 1.35f, FMath::FRandRange(0.95f, 1.05f));
-				TriggerVocalMouthOpen(16.f, 0.80f);
 			}
 		}
 		else
 		{
 			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.50f);
-			TriggerVocalMouthOpen(24.f, 0.90f);
 		}
 	}
 }
@@ -2198,7 +2208,7 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(30.0f);
+	EnsurePredatorEyeLensMaterial(15.0f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
@@ -2272,7 +2282,7 @@ void APSRaptorCharacter::ApplyPreviewVocalOpenPose(float JawDeg)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(30.0f);
+	EnsurePredatorEyeLensMaterial(15.0f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2330,7 +2340,7 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(28.0f);
+	EnsurePredatorEyeLensMaterial(14.0f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
@@ -2373,7 +2383,7 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 	Pose.HeadLevelCompPitchDeg = 24.f;
 	Pose.NeckYawDeg = 4.f;
 	Pose.HeadRollDeg = -6.f;
-	Pose.JawOpenDeg = 12.f;
+	Pose.JawOpenDeg = 2.5f;
 	Pose.ArmSprintPumpAlpha = 0.f;
 	Pose.CrouchStalkAlpha = 1.0f;             // Full 4-leg forearm floor-planting IK (Z >= GroundZ!)
 	Pose.bUseFootIK = true;
@@ -2395,7 +2405,7 @@ void APSRaptorCharacter::ApplyPreviewBentDownCampPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(28.0f);
+	EnsurePredatorEyeLensMaterial(14.0f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2453,7 +2463,7 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(28.0f);
+	EnsurePredatorEyeLensMaterial(14.0f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2489,7 +2499,7 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 	Pose.HeadLevelCompPitchDeg = 24.f;
 	Pose.NeckYawDeg = 6.f;
 	Pose.HeadRollDeg = 32.f;                  // Strong 32 deg Curious head tilt to verify 100% jaw alignment
-	Pose.JawOpenDeg = 20.f;
+	Pose.JawOpenDeg = 2.5f;
 	Pose.ArmSprintPumpAlpha = 0.f;
 	Pose.CrouchStalkAlpha = 1.0f;
 	Pose.bUseFootIK = true;
@@ -2511,7 +2521,7 @@ void APSRaptorCharacter::ApplyPreviewRoarRecoveryPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(28.0f);
+	EnsurePredatorEyeLensMaterial(14.0f);
 
 	const float GroundZ = ComputeGroundZ();
 	const float WallPullbackX = ComputeForwardWallPullback();
@@ -2716,47 +2726,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		bSearchStandingScan = false;
 	}
 
-	// Natural brief 2-3s mouth-open snarl/breath (~18-26 deg) every 9-16s across Patrol/Search/Investigate/Chase
-	const bool bAllowOrganicJawClick = (!bIsBentDownCamping && RoarPoseTimer <= 0.f && GlassSlamTimer <= 0.f && !IsFlinching() && !bCaptureTriggered)
-		&& (bShowcaseMode
-			? (ActiveShowcaseAction == 1 || ActiveShowcaseAction == 2 || ActiveShowcaseAction == 3 || ActiveShowcaseAction == 5)
-			: (State == EPSRaptorState::Patrol || State == EPSRaptorState::Search || State == EPSRaptorState::Investigate || State == EPSRaptorState::Chase));
-	float OrganicJawClickDeg = 0.f;
-	if (bAllowOrganicJawClick)
-	{
-		if (OrganicJawClickDuration > 0.f)
-		{
-			OrganicJawClickElapsed += DeltaTime;
-			if (OrganicJawClickElapsed >= OrganicJawClickDuration)
-			{
-				OrganicJawClickDuration = 0.f;
-				OrganicJawClickElapsed = 0.f;
-				OrganicJawClickTimer = FMath::FRandRange(9.0f, 16.0f);
-			}
-			else
-			{
-				const float ClickAlpha = FMath::Clamp(OrganicJawClickElapsed / OrganicJawClickDuration, 0.f, 1.f);
-				// Smooth open -> brief snarl hold -> smooth close
-				const float SnarlEnv = FMath::Pow(FMath::Sin(PI * ClickAlpha), 0.75f);
-				OrganicJawClickDeg = SnarlEnv * OrganicJawClickPeakDeg;
-			}
-		}
-		else
-		{
-			OrganicJawClickTimer -= DeltaTime;
-			if (OrganicJawClickTimer <= 0.f)
-			{
-				OrganicJawClickDuration = FMath::FRandRange(2.0f, 3.0f);
-				OrganicJawClickPeakDeg = FMath::FRandRange(18.f, 26.f);
-				OrganicJawClickElapsed = 0.f;
-			}
-		}
-	}
-	else
-	{
-		OrganicJawClickDuration = 0.f;
-		OrganicJawClickElapsed = 0.f;
-	}
+	// M24: Disable random organic jaw openings — mouth opens ONLY on the 4 loud vocal cues (Call/Hiss/Scream/Screech) + Capture bites!
+	OrganicJawClickDuration = 0.f;
+	OrganicJawClickElapsed = 0.f;
 
 	if (bHasIndoraptorMesh && IndoraptorPivot)
 	{
@@ -2804,7 +2776,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		CurrentCrouchStalkAlpha = FMath::FInterpTo(CurrentCrouchStalkAlpha, bWantQuadruped ? 1.f : 0.f, DeltaTime, 4.5f);
 
 		const float TargetStrideWeight = bMoving
-			? FMath::Clamp(EffectiveSpeed2D / (bChasing ? 500.f : 310.f), 0.45f, bChasing ? 1.22f : 0.90f)
+			? FMath::Clamp(EffectiveSpeed2D / (bChasing ? 528.f : 310.f), 0.45f, (bChasing && bIsGazeBoostedChase) ? 1.38f : (bChasing ? 1.22f : 0.90f))
 			: 0.f;
 		CurrentStrideWeight = FMath::FInterpTo(CurrentStrideWeight, TargetStrideWeight, DeltaTime, 8.f);
 
@@ -2848,70 +2820,9 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		const float TurnBankDeg = FMath::Clamp(SmoothedYawRate * BankScale, -MaxBankDeg, MaxBankDeg);
 		const float TurnLeadYaw = bMoving ? FMath::Clamp(SmoothedYawRate * (bChasing ? 0.045f : 0.035f), -12.f, 12.f) : 0.f;
 
-		// Periodic Chase snap-bite state machine (0.00-0.14s snap 44->4 deg, 0.14-0.20s clench 4 deg, 0.20-0.32s fling 4->44 deg)
-		const bool bCanChaseSnapBite = !IsFlinching() && !bCaptureTriggered && !bIsBentDownCamping
-			&& !bIsChaseTelegraphing && RoarPoseTimer <= 0.f && GlassSlamTimer <= 0.f
-			&& (bShowcaseMode ? (ActiveShowcaseAction == 3) : (bChasing && EffectiveSpeed2D > 180.f));
-		bool bChaseSnapBiteActive = false;
-		float SnapBiteJawDeg = 44.f;
-		float SnapBiteUpperLiftDeg = 15.f;
-		if (bCanChaseSnapBite)
-		{
-			if (ChaseSnapBiteElapsed >= 0.f)
-			{
-				ChaseSnapBiteElapsed += DeltaTime;
-				if (ChaseSnapBiteElapsed >= ChaseSnapBiteDuration)
-				{
-					ChaseSnapBiteElapsed = -1.f;
-					bool bPlayerClose = bShowcaseMode;
-					if (!bShowcaseMode)
-					{
-						if (const UWorld* World = GetWorld())
-						{
-							if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
-							{
-								bPlayerClose = (FVector::Dist(CurrLoc, PlayerPawn->GetActorLocation()) <= 1200.f);
-							}
-						}
-					}
-					ChaseSnapBiteCooldown = bPlayerClose ? FMath::FRandRange(1.1f, 1.55f) : FMath::FRandRange(1.45f, 1.8f);
-				}
-			}
-			else
-			{
-				ChaseSnapBiteCooldown -= DeltaTime;
-				if (ChaseSnapBiteCooldown <= 0.f)
-				{
-					ChaseSnapBiteElapsed = 0.f;
-				}
-			}
-
-			if (ChaseSnapBiteElapsed >= 0.f)
-			{
-				bChaseSnapBiteActive = true;
-				if (ChaseSnapBiteElapsed < 0.14f)
-				{
-					const float CloseAlpha = FMath::Clamp(ChaseSnapBiteElapsed / 0.14f, 0.f, 1.f);
-					SnapBiteJawDeg = FMath::InterpEaseIn(44.f, 4.f, CloseAlpha, 1.6f);
-					SnapBiteUpperLiftDeg = FMath::InterpEaseIn(15.f, 2.f, CloseAlpha, 1.6f);
-				}
-				else if (ChaseSnapBiteElapsed < 0.20f)
-				{
-					SnapBiteJawDeg = 4.f;
-					SnapBiteUpperLiftDeg = 2.f;
-				}
-				else
-				{
-					const float OpenAlpha = FMath::Clamp((ChaseSnapBiteElapsed - 0.20f) / 0.12f, 0.f, 1.f);
-					SnapBiteJawDeg = FMath::InterpEaseOut(4.f, 44.f, OpenAlpha, 1.8f);
-					SnapBiteUpperLiftDeg = FMath::InterpEaseOut(2.f, 15.f, OpenAlpha, 1.8f);
-				}
-			}
-		}
-		else
-		{
-			ChaseSnapBiteElapsed = -1.f;
-		}
+		// M24: Disable periodic Chase snap-bite jaw snaps — mouth opens strictly on the 4 loud vocal cues + Capture bites!
+		ChaseSnapBiteElapsed = -1.f;
+		const bool bChaseSnapBiteActive = false;
 
 		float DesiredCrouch = 0.f;
 		float DesiredPitch = FMath::Sin(IdleBreathTime) * 0.9f;
@@ -3064,7 +2975,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				DesiredNeckPitch = 14.f;
 				DesiredHeadLevelCompPitch = 22.f;
 				DesiredHeadRoll = 0.f;
-				DesiredJawOpen = 2.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.8f)) * 2.0f;
+				DesiredJawOpen = 1.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.5f)) * 1.5f;
 				DesiredArmSprintPumpAlpha = 1.0f;
 				DesiredTailPitchBias = -10.f;
 				TailAmpDeg = 3.0f;
@@ -3231,7 +3142,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredNeckPitch = -14.f;
 			DesiredHeadLevelCompPitch = 14.f;
 			DesiredHeadRoll = 0.f;
-			DesiredJawOpen = 36.f;
+			DesiredJawOpen = 2.5f;
 			DesiredArmSprintPumpAlpha = 0.75f;
 			DesiredTailPitchBias = -8.f;
 			TailAmpDeg = 3.5f;
@@ -3275,7 +3186,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				}
 			}
 
-			DesiredJawOpen = 2.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.8f)) * 2.0f;
+			DesiredJawOpen = 1.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.5f)) * 1.5f;
 			DesiredArmSprintPumpAlpha = 1.0f;
 			DesiredTailPitchBias = -10.f;
 			TailAmpDeg = 3.0f;
@@ -3284,14 +3195,14 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		{
 			// Keep head level/un-tilted (Roll = 0) during SneakAttack lunge so open mouth is fierce & aligned
 			DesiredHeadRoll = 0.f;
-			DesiredJawOpen = 6.f;
+			DesiredJawOpen = 1.5f;
 			DesiredTailPitchBias = -3.f;
 			TailAmpDeg = 2.0f;
 		}
 		else if (State == EPSRaptorState::SuspiciousLockOn)
 		{
 			DesiredHeadRoll = FMath::IsNearlyZero(TargetHeadRoll) ? (SuspiciousTiltSign * 31.f) : TargetHeadRoll;
-			DesiredJawOpen = 10.f + FMath::Sin(IdleBreathTime * 2.5f) * 2.f;
+			DesiredJawOpen = 2.0f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.5f)) * 1.0f;
 			// Alert upward tail instead of sideways wag!
 			DesiredTailPitchBias = -14.f;
 			TailAmpDeg = 1.5f;
@@ -3306,7 +3217,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredHeadRoll = FMath::IsNearlyZero(TargetHeadRoll)
 				? (FMath::Sin(IdleBreathTime * 0.52f) * 14.f)
 				: TargetHeadRoll;
-			DesiredJawOpen = 6.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 2.f)) * 2.0f;
+			DesiredJawOpen = 1.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.5f)) * 1.5f;
 			DesiredTailPitchBias = 1.f;
 			// Expressive organic tail sway & tip wiggle while actively Searching
 			TailAmpDeg = 6.8f;
@@ -3327,7 +3238,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredHeadRoll = FMath::IsNearlyZero(TargetHeadRoll)
 				? (FMath::Sin(IdleBreathTime * 0.65f) * 16.f)
 				: TargetHeadRoll;
-			DesiredJawOpen = 7.f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 2.f)) * 2.5f;
+			DesiredJawOpen = 1.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.5f)) * 1.5f;
 			DesiredTailPitchBias = 1.f;
 			TailAmpDeg = 3.2f;
 		}
@@ -3349,7 +3260,7 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 				DesiredSpinePitch = -12.f;
 				DesiredNeckPitch = -4.f + FMath::Sin(IdleBreathTime * 3.2f) * 3.f;
 				DesiredHeadLevelCompPitch = 10.f;
-				DesiredJawOpen = 5.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 3.2f)) * 2.0f;
+				DesiredJawOpen = 1.5f + FMath::Max(0.f, FMath::Sin(IdleBreathTime * 1.5f)) * 1.5f;
 				DesiredTailPitchBias = -4.f;
 			}
 		}
@@ -3462,40 +3373,22 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 			DesiredNeckPitch -= 3.f * Envelope;
 		}
 
-		// Sound-synced wide-open mouth (Call/Hiss/Scream/Screech) + organic 2-3s snarl every 9-16s (suppressed when jaw is forced closed!)
+		// Strict sound-synced wide-open mouth ONLY on Call/Hiss/Scream/Screech (exact clip duration!)
 		if (!bForceClosedJaw)
 		{
 			if (VocalMouthTimer > 0.f && VocalMouthDuration > KINDA_SMALL_NUMBER)
 			{
 				const float Progress = 1.f - FMath::Clamp(VocalMouthTimer / VocalMouthDuration, 0.f, 1.f);
 				float VocalEnv = 1.f;
-				if (Progress < 0.15f)
+				if (Progress < 0.12f)
 				{
-					VocalEnv = FMath::SmoothStep(0.f, 0.15f, Progress);
+					VocalEnv = FMath::SmoothStep(0.f, 0.12f, Progress);
 				}
-				else if (Progress > 0.70f)
+				else if (Progress > 0.78f)
 				{
-					VocalEnv = 1.f - FMath::SmoothStep(0.70f, 1.f, Progress);
+					VocalEnv = 1.f - FMath::SmoothStep(0.78f, 1.f, Progress);
 				}
 				DesiredJawOpen = FMath::Max(DesiredJawOpen, VocalMouthTargetDeg * VocalEnv);
-			}
-
-			if (JawRoarBurstTimer > 0.f && JawRoarBurstDuration > KINDA_SMALL_NUMBER)
-			{
-				const float BurstProgress = 1.f - FMath::Clamp(JawRoarBurstTimer / JawRoarBurstDuration, 0.f, 1.f);
-				const float RoarEnvelope = FMath::Pow(FMath::Sin(PI * BurstProgress), 0.65f);
-				DesiredJawOpen = FMath::Max(DesiredJawOpen, FMath::Lerp(10.f, 46.f, RoarEnvelope));
-			}
-
-			if (VocalJawPulseTimer > 0.f)
-			{
-				const float AmbientEnv = FMath::Sin(PI * FMath::Clamp(VocalJawPulseTimer / 0.85f, 0.f, 1.f));
-				DesiredJawOpen = FMath::Max(DesiredJawOpen, 22.f * AmbientEnv);
-			}
-
-			if (OrganicJawClickDeg > 0.01f)
-			{
-				DesiredJawOpen = FMath::Max(DesiredJawOpen, 2.f + OrganicJawClickDeg);
 			}
 		}
 		else
@@ -3596,7 +3489,8 @@ void APSRaptorCharacter::UpdateProceduralAnimation(float DeltaTime)
 		const FVector Right2D = GetActorRightVector().GetSafeNormal2D();
 		const float FootLateralOffset = 30.5f * IndoraptorMeshScale3D.Y;
 		const float NeutralForward = -5.6f * IndoraptorMeshScale3D.X;
-		const float StepLead = FMath::Lerp(42.f, 66.f, SprintAlpha) * ScaleRatio * (1.f - 0.25f * CurrentCrouchStalkAlpha);
+		const float GazeSurgeScale = (bChasing && bIsGazeBoostedChase) ? 1.15f : 1.0f;
+		const float StepLead = FMath::Lerp(42.f, 66.f, SprintAlpha) * ScaleRatio * GazeSurgeScale * (1.f - 0.25f * CurrentCrouchStalkAlpha);
 		const float LiftHeight = FMath::Lerp(30.f, 46.f, SprintAlpha) * ScaleRatio * (1.f - 0.35f * CurrentCrouchStalkAlpha);
 		const float MaxFootReach2D = 104.f * ScaleRatio;
 		const FVector FloorCenter(CurrLoc.X, CurrLoc.Y, GroundZ);
@@ -4233,11 +4127,12 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(28.0f);
+		EnsurePredatorEyeLensMaterial(14.0f);
 		if (HissSound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetHeadAudioLocation(), FRotator::ZeroRotator, 1.85f, 1.0f, 0.0f, UPSAudioHelper::GetRaptorSpatialAttenuation());
-			TriggerVocalMouthOpen(44.f, 1.15f);
+			const float HissDur = (HissSound->GetDuration() > 0.05f && HissSound->GetDuration() < 15.f) ? HissSound->GetDuration() : 1.35f;
+			TriggerVocalMouthOpen(48.f, HissDur);
 		}
 		else if (OldState != NewState)
 		{
@@ -4276,7 +4171,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(32.0f);
+		EnsurePredatorEyeLensMaterial(16.0f);
 		UE_LOG(LogTemp, Log, TEXT("[Raptor] Entering Chase (Raptor_Screech on start, footsteps-only mid-chase)!"));
 	}
 	else if (NewState == EPSRaptorState::Search || NewState == EPSRaptorState::Investigate)
@@ -4286,11 +4181,10 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(28.0f);
+		EnsurePredatorEyeLensMaterial(14.0f);
 		if (OldState != NewState)
 		{
 			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
-			TriggerVocalMouthOpen(24.f, 0.90f);
 		}
 	}
 	else
@@ -4300,7 +4194,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(28.0f);
+		EnsurePredatorEyeLensMaterial(14.0f);
 	}
 
 	UpdateBreathAudio(NewState);

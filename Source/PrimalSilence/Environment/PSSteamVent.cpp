@@ -19,8 +19,8 @@ APSSteamVent::APSSteamVent()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	// Milestone 23: Industrial white-grey, +50% thicker pressurized hot-steam cloud (same 8-18s cadence)
-	SteamColor = FLinearColor(0.66f, 0.70f, 0.74f, 1.0f);
+	// Milestone 24: Darker smoky grey steam that naturally picks up deep crimson tunnel lighting
+	SteamColor = FLinearColor(0.24f, 0.26f, 0.28f, 1.0f);
 	PeakOpacity = 0.94f;
 	JetLengthCm = 340.0f;
 	JetSpreadCm = 185.0f;

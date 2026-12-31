@@ -662,11 +662,11 @@ void APSRaptorAIController::StartPatrolLookAroundPause()
 	if (APSRaptorCharacter* Raptor = Cast<APSRaptorCharacter>(GetPawn()))
 	{
 		Raptor->SetQuadrupedStance(false);
-		// Trigger 2-legged Patrol Raptor_Call / roar exclusively during bipedal stand-up scan
+		// Trigger 2-legged Patrol Raptor_Call / roar via TriggerAmbientRoar() so mouth opens for exact clip duration
 		if (PatrolAmbientRoarTimer <= 10.f && FMath::FRand() < 0.45f)
 		{
 			PatrolAmbientRoarTimer = FMath::FRandRange(20.f, 35.f);
-			UPSAudioHelper::PlayRaptorRoarRandom(this, Raptor->GetHeadAudioLocation(), 1.85f);
+			Raptor->TriggerAmbientRoar();
 		}
 	}
 }
@@ -908,6 +908,11 @@ void APSRaptorAIController::TransitionToState(EPSRaptorState NewState)
 
 	if (NewState != EPSRaptorState::Chase)
 	{
+		bIsGazeBoostedChase = false;
+		if (APSRaptorCharacter* RaptorPawn = Cast<APSRaptorCharacter>(GetPawn()))
+		{
+			RaptorPawn->SetGazeBoostedChase(false);
+		}
 		ChaseTelegraphTimer = 0.f;
 		ResetGlassBarrierState();
 	}
@@ -2681,16 +2686,20 @@ void APSRaptorAIController::TickChase(float DeltaTime)
 		ChaseRepathTimer = ChaseRepathInterval;
 	}
 
-	// Ensure exact 2-legged ChaseSpeed (528 cm/s) is always active after telegraph (never slow-walking or overspeeding!)
+	// Gaze-Triggered Chase Speed (+50% when player looks directly at the charging raptor with clear LOS: 528 -> 792 cm/s)
 	Raptor->SetQuadrupedStance(false);
 	Raptor->SetCrouchStalking(false);
+	const bool bLookingAtRaptor = IsPlayerLookingDirectlyAtRaptor(Raptor, Player);
+	bIsGazeBoostedChase = bLookingAtRaptor;
+	Raptor->SetGazeBoostedChase(bLookingAtRaptor);
 	if (GlassBarrierPhase != EGlassBarrierPhase::TestingGlass)
 	{
 		if (UCharacterMovementComponent* MoveComp = Raptor->GetCharacterMovement())
 		{
-			if (!FMath::IsNearlyEqual(MoveComp->MaxWalkSpeed, Raptor->ChaseSpeed, 1.f))
+			const float TargetChaseSpeed = bLookingAtRaptor ? (Raptor->ChaseSpeed * 1.5f) : Raptor->ChaseSpeed;
+			if (!FMath::IsNearlyEqual(MoveComp->MaxWalkSpeed, TargetChaseSpeed, 1.f))
 			{
-				MoveComp->MaxWalkSpeed = Raptor->ChaseSpeed;
+				MoveComp->MaxWalkSpeed = TargetChaseSpeed;
 			}
 		}
 	}
@@ -4322,6 +4331,48 @@ FString APSRaptorAIController::GetAIDebugSubStatus() const
 	}
 }
 
+bool APSRaptorAIController::IsPlayerLookingDirectlyAtRaptor(const APSRaptorCharacter* Raptor, const AActor* PlayerActor) const
+{
+	const APawn* Player = Cast<APawn>(PlayerActor);
+	if (!Raptor || !Player)
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FVector CamLoc = Player->GetActorLocation() + FVector(0.f, 0.f, 69.f);
+	FRotator CamRot = Player->GetControlRotation();
+	if (const APlayerController* PlayerPC = Cast<APlayerController>(Player->GetController()))
+	{
+		PlayerPC->GetPlayerViewPoint(CamLoc, CamRot);
+	}
+
+	const FVector RaptorTarget = Raptor->GetActorLocation() + FVector(0.f, 0.f, 80.f);
+	const FVector DirToRaptor = (RaptorTarget - CamLoc).GetSafeNormal();
+	const FVector CamFwd = CamRot.Vector().GetSafeNormal();
+	if (DirToRaptor.IsNearlyZero() || CamFwd.IsNearlyZero())
+	{
+		return false;
+	}
+
+	// Inside player camera view cone (~50 deg half-angle -> dot >= 0.64)
+	if (FVector::DotProduct(CamFwd, DirToRaptor) < 0.64f)
+	{
+		return false;
+	}
+
+	// Unobstructed ECC_Visibility LOS so looking at a wall never triggers the gaze surge
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(RaptorGazeChaseLOS), false, this);
+	TraceParams.AddIgnoredActor(Raptor);
+	TraceParams.AddIgnoredActor(Player);
+	FHitResult Hit;
+	return !World->LineTraceSingleByChannel(Hit, CamLoc, RaptorTarget, ECC_Visibility, TraceParams);
+}
+
 FString APSRaptorAIController::GetDinoStatusSubState() const
 {
 	if (bIsStaringDownPlayer)
@@ -4343,7 +4394,7 @@ FString APSRaptorAIController::GetDinoStatusSubState() const
 	case EPSRaptorState::Investigate:      return TEXT("INVESTIGATE");
 	case EPSRaptorState::SuspiciousLockOn: return TEXT("LOCK-ON");
 	case EPSRaptorState::StalkAmbush:      return TEXT("STALK AMBUSH");
-	case EPSRaptorState::Chase:            return TEXT("CHASE");
+	case EPSRaptorState::Chase:            return bIsGazeBoostedChase ? TEXT("CHASE (GAZE SURGE!)") : TEXT("CHASE");
 	case EPSRaptorState::Search:           return TEXT("SEARCH");
 	case EPSRaptorState::SneakAttack:      return TEXT("SNEAK ATTACK");
 	default:                               return TEXT("UNKNOWN");

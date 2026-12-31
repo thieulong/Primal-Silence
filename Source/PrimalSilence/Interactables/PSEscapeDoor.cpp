@@ -439,7 +439,7 @@ void APSEscapeDoor::UnlockDoor(AActor* Escaper)
 		RightDoorPanelMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 
-	UPSAudioHelper::PlayAccessGrantedAudio(this, GetActorLocation(), 1.10f, 1.0f);
+	UPSAudioHelper::PlayAccessGrantedAudio(this, GetActorLocation(), 1.98f, 1.0f);
 	UPSAudioHelper::PlayHeavyMetalDoorAudio(this, GetActorLocation(), 1.20f, 1.0f);
 
 	// Let the Exit Door smoothly animate open (~2.1s) so the exterior beyond becomes visible before victory triggers

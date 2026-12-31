@@ -45,12 +45,13 @@ void APSDinoGymHUD::DrawCrosshairAndPrompt()
 		const FString PromptStr = Prompt.ToString();
 		float TextW = 0.0f;
 		float TextH = 0.0f;
-		GetTextSize(PromptStr, TextW, TextH, MediumFont, 1.0f);
+		constexpr float PromptScale = 1.50f;
+		GetTextSize(PromptStr, TextW, TextH, MediumFont, PromptScale);
 
 		const float X = CenterX - TextW * 0.5f;
-		const float Y = CenterY + 28.0f;
-		DrawRect(FLinearColor(0.02f, 0.04f, 0.06f, 0.65f), X - 10.0f, Y - 4.0f, TextW + 20.0f, TextH + 8.0f);
-		DrawText(PromptStr, FLinearColor(0.95f, 0.97f, 1.0f, 0.95f), X, Y, MediumFont, 1.0f);
+		const float Y = CenterY + 34.0f;
+		DrawRect(FLinearColor(0.02f, 0.04f, 0.06f, 0.72f), X - 16.0f, Y - 8.0f, TextW + 32.0f, TextH + 16.0f);
+		DrawText(PromptStr, FLinearColor(0.95f, 0.97f, 1.0f, 0.98f), X, Y, MediumFont, PromptScale);
 	}
 }
 
@@ -126,23 +127,23 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	Rows.Add({ TEXT("  [M]  Toggle Roaming vs. Walk-in-Place"), NormalRowColor });
 	Rows.Add({ TEXT("  [N]  Cycle Raptor Audio Cues"), NormalRowColor });
 	Rows.Add({ TEXT("  [B]  Cycle Studio Lighting (+3.6 / +4.5 / +2.6 EV)"), NormalRowColor });
-	Rows.Add({ TEXT("  [I]  Toggle Ghost Mode | [E] Open/Close Glass Door"), DimRowColor });
-	Rows.Add({ TEXT("  Scale Wall Behind Dino: 1m / 2m / 3m / 4m Bars"), DimRowColor });
+	Rows.Add({ TEXT("  [I]  Toggle Ghost Mode | [R] Open/Close Glass Door"), DimRowColor });
+	Rows.Add({ TEXT("  Scale Wall Behind Dino: 1m .. 10m Bars"), DimRowColor });
 
 	const float PanelX = 18.0f;
 	const float PanelY = 18.0f;
-	const float LineH = 17.5f;
-	const float PanelW = 435.0f;
-	const float PanelH = 18.0f + Rows.Num() * LineH;
+	const float LineH = 23.0f;
+	const float PanelW = 600.0f;
+	const float PanelH = 24.0f + Rows.Num() * LineH;
 
 	// Translucent dark studio HUD panel with crisp cyan left accent strip
-	DrawRect(FLinearColor(0.03f, 0.05f, 0.08f, 0.78f), PanelX, PanelY, PanelW, PanelH);
-	DrawRect(FLinearColor(0.22f, 0.90f, 0.92f, 0.95f), PanelX, PanelY, 4.0f, PanelH);
+	DrawRect(FLinearColor(0.03f, 0.05f, 0.08f, 0.82f), PanelX, PanelY, PanelW, PanelH);
+	DrawRect(FLinearColor(0.22f, 0.90f, 0.92f, 0.95f), PanelX, PanelY, 5.0f, PanelH);
 
-	float CurY = PanelY + 9.0f;
+	float CurY = PanelY + 12.0f;
 	for (const FLegendRow& Row : Rows)
 	{
-		DrawText(Row.Text, Row.Color, PanelX + 14.0f, CurY, SmallFont, 1.0f);
+		DrawText(Row.Text, Row.Color, PanelX + 16.0f, CurY, SmallFont, 1.28f);
 		CurY += LineH;
 	}
 }

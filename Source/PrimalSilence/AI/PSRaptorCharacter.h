@@ -118,6 +118,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Raptor|Combat")
 	bool IsChaseTelegraphing() const { return bIsChaseTelegraphing; }
 
+	/** True when the player is looking directly at the charging raptor during Chase (+50% gaze-surge speed). */
+	UPROPERTY(BlueprintReadOnly, Category = "Raptor|Movement")
+	bool bIsGazeBoostedChase = false;
+
+	UFUNCTION(BlueprintPure, Category = "Raptor|Movement")
+	bool IsGazeBoostedChase() const { return bIsGazeBoostedChase; }
+
+	void SetGazeBoostedChase(bool bInGazeBoosted) { bIsGazeBoostedChase = bInGazeBoosted; }
+
 	/** Enters/exits the 0.75s chase wind-up telegraph (stops movement and lowers head/snout pose). */
 	void SetChaseTelegraphing(bool bInTelegraphing);
 
@@ -305,7 +314,8 @@ protected:
 	};
 
 	void SetupIndoraptorMesh();
-	void EnsurePredatorEyeLensMaterial(float EmissiveStrength = 28.0f);
+	void EnsurePredatorEyeLensMaterial(float EmissiveStrength = 14.0f);
+	float GetSoundClipDuration(const TCHAR* AssetPath, float FallbackSeconds) const;
 	void EnsureSkeletonCache();
 	float ComputeGroundZ() const;
 	float ComputeForwardWallPullback() const;
