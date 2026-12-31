@@ -96,9 +96,13 @@ void APSDinoGymPlayerController::BuildGymInputMappings()
 	Action0 = MakeBoolAction(TEXT("IA_Gym_0_StandUp"), EKeys::Zero);
 	ActionMinus = MakeBoolAction(TEXT("IA_Gym_Minus_HeadShake"), EKeys::Hyphen);
 	ActionEquals = MakeBoolAction(TEXT("IA_Gym_Equals_GlassReroute"), EKeys::Equals);
+	ActionU = MakeBoolAction(TEXT("IA_Gym_U_SniffTrail"), EKeys::U);
+	ActionI = MakeBoolAction(TEXT("IA_Gym_I_CuriousCarPeek"), EKeys::I);
+	ActionO = MakeBoolAction(TEXT("IA_Gym_O_TerritorialStomp"), EKeys::O);
+	ActionP = MakeBoolAction(TEXT("IA_Gym_P_WakeUpRoar"), EKeys::P);
 	ActionToggleWalkInPlace = MakeBoolAction(TEXT("IA_Gym_M_ToggleWalkInPlace"), EKeys::M);
 	ActionCycleAudioCue = MakeBoolAction(TEXT("IA_Gym_N_CycleAudioCue"), EKeys::N);
-	ActionToggleGhostMode = MakeBoolAction(TEXT("IA_Gym_I_ToggleGhostMode"), EKeys::I);
+	ActionToggleGhostMode = MakeBoolAction(TEXT("IA_Gym_G_ToggleGhostMode"), EKeys::G);
 	ActionCycleBrightness = MakeBoolAction(TEXT("IA_Gym_B_CycleBrightness"), EKeys::B);
 	ActionSwitchDino = MakeBoolAction(TEXT("IA_Gym_T_SwitchDino"), EKeys::T);
 }
@@ -123,6 +127,10 @@ void APSDinoGymPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(Action0, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleAction0);
 		EnhancedInput->BindAction(ActionMinus, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleActionMinus);
 		EnhancedInput->BindAction(ActionEquals, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleActionEquals);
+		EnhancedInput->BindAction(ActionU, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleActionU);
+		EnhancedInput->BindAction(ActionI, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleActionI);
+		EnhancedInput->BindAction(ActionO, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleActionO);
+		EnhancedInput->BindAction(ActionP, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleActionP);
 		EnhancedInput->BindAction(ActionToggleWalkInPlace, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleToggleWalkInPlace);
 		EnhancedInput->BindAction(ActionCycleAudioCue, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleCycleAudioCue);
 		EnhancedInput->BindAction(ActionToggleGhostMode, ETriggerEvent::Started, this, &APSDinoGymPlayerController::HandleToggleGhostMode);

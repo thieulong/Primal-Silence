@@ -396,7 +396,7 @@ void APSRaptorCharacter::BeginPlay()
 			{
 				IndoraptorPoseableMesh->AllocateTransformData();
 			}
-			EnsurePredatorEyeLensMaterial(4.75f);
+			EnsurePredatorEyeLensMaterial(1.90f);
 		}
 		EnsureSkeletonCache();
 		ResetFootTargets(ComputeGroundZ());
@@ -2217,7 +2217,7 @@ void APSRaptorCharacter::ApplyPreviewStridePose(float GaitPhase, bool bOpenJaw)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(5.45f);
+	EnsurePredatorEyeLensMaterial(2.35f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
@@ -2291,7 +2291,7 @@ void APSRaptorCharacter::ApplyPreviewVocalOpenPose(float JawDeg)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(5.45f);
+	EnsurePredatorEyeLensMaterial(2.35f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2349,7 +2349,7 @@ void APSRaptorCharacter::ApplyPreviewQuadrupedPose(float GaitPhase)
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(4.75f);
+	EnsurePredatorEyeLensMaterial(1.90f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float PhaseRad = GaitPhase * 2.f * PI;
@@ -2414,7 +2414,7 @@ void APSRaptorCharacter::ApplyPreviewBentDownCampPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(4.75f);
+	EnsurePredatorEyeLensMaterial(1.90f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2472,7 +2472,7 @@ void APSRaptorCharacter::ApplyPreviewCuriousPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(4.75f);
+	EnsurePredatorEyeLensMaterial(1.90f);
 
 	const float ScaleRatio = IndoraptorMeshScale / 0.79f;
 	const float GroundZ = ComputeGroundZ();
@@ -2530,7 +2530,7 @@ void APSRaptorCharacter::ApplyPreviewRoarRecoveryPose()
 		return;
 	}
 
-	EnsurePredatorEyeLensMaterial(4.75f);
+	EnsurePredatorEyeLensMaterial(1.90f);
 
 	const float GroundZ = ComputeGroundZ();
 	const float WallPullbackX = ComputeForwardWallPullback();
@@ -4136,7 +4136,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.55f, 0.02f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(4.75f);
+		EnsurePredatorEyeLensMaterial(1.90f);
 		if (HissSound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, HissSound, GetHeadAudioLocation(), FRotator::ZeroRotator, 1.85f, 1.0f, 0.0f, UPSAudioHelper::GetRaptorSpatialAttenuation());
@@ -4180,7 +4180,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.08f, 0.02f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(5.45f);
+		EnsurePredatorEyeLensMaterial(2.35f);
 		UE_LOG(LogTemp, Log, TEXT("[Raptor] Entering Chase (Raptor_Screech on start, footsteps-only mid-chase)!"));
 	}
 	else if (NewState == EPSRaptorState::Search || NewState == EPSRaptorState::Investigate)
@@ -4190,7 +4190,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(4.75f);
+		EnsurePredatorEyeLensMaterial(1.90f);
 		if (OldState != NewState)
 		{
 			UPSAudioHelper::PlayRandomRaptorSearchVocal(this, GetHeadAudioLocation(), 1.55f);
@@ -4203,7 +4203,7 @@ void APSRaptorCharacter::OnAIStateChanged(EPSRaptorState OldState, EPSRaptorStat
 			EyeMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 			EyeMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(1.0f, 0.78f, 0.05f, 1.f));
 		}
-		EnsurePredatorEyeLensMaterial(4.75f);
+		EnsurePredatorEyeLensMaterial(1.90f);
 	}
 
 	UpdateBreathAudio(NewState);

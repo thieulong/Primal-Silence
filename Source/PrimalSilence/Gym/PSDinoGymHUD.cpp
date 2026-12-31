@@ -62,9 +62,9 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	UFont* MediumFont = GEngine ? GEngine->GetMediumFont() : nullptr;
 
 	const bool bControllingTRex = GymPC ? GymPC->IsControllingTRex() : true;
-	const FString ActiveDinoName = GymPC ? GymPC->GetActiveDinoName() : TEXT("T-REX (TUROK)");
+	const FString ActiveDinoName = GymPC ? GymPC->GetActiveDinoName() : TEXT("T-REX (EMBER 2025)");
 	const int32 ActiveAction = GymPC ? GymPC->GetActiveActionIndex() : 1;
-	const FString ActiveActionName = GymPC ? GymPC->GetActiveActionName() : TEXT("Patrol Walk");
+	const FString ActiveActionName = GymPC ? GymPC->GetActiveActionName() : TEXT("Patrol Walk (Zero-Skate)");
 	const bool bWalkInPlace = GymPC ? GymPC->IsWalkInPlace() : false;
 	const FString LastAudioName = GymPC ? GymPC->GetLastAudioCueName() : TEXT("None (Press [N])");
 	const int32 LastAudioIdx = GymPC ? GymPC->GetLastAudioCueIndex() : -1;
@@ -91,13 +91,13 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	Rows.Add({ FString::Printf(TEXT("Active Action   : %s"), *ActiveActionName), ActiveRowColor });
 	Rows.Add({ FString::Printf(TEXT("Movement [M]    : %s"), bWalkInPlace ? TEXT("WALK-IN-PLACE (Treadmill)") : TEXT("ROAMING (Free Arena)")),
 		bWalkInPlace ? FLinearColor(1.0f, 0.68f, 0.25f, 1.0f) : ActiveRowColor });
-	Rows.Add({ FString::Printf(TEXT("Ghost [I]       : %s  |  [B] %s (%+.1f EV)"),
+	Rows.Add({ FString::Printf(TEXT("Ghost [G]       : %s  |  [B] %s (%+.1f EV)"),
 		bGhost ? TEXT("INVISIBLE") : TEXT("VISIBLE"), *LightingName, LightingBias), HeaderColor });
 	Rows.Add({ TEXT("--------------------------------------------------"), DimRowColor });
 
 	struct FKeyBindEntry { const TCHAR* KeyLabel; int32 ActionIndex; const TCHAR* Desc; };
 	static const FKeyBindEntry TRexKeyEntries[] = {
-		{ TEXT("[1]"), 1,  TEXT("Patrol Walk (Heavy Footsteps)") },
+		{ TEXT("[1]"), 1,  TEXT("Patrol Walk (Zero-Skate + Footsteps)") },
 		{ TEXT("[2]"), 2,  TEXT("Slow Stalk / Low-Head Patrol") },
 		{ TEXT("[3]"), 3,  TEXT("Sprint / Chase Run (Apex Charge)") },
 		{ TEXT("[4]"), 4,  TEXT("Search / Investigate") },
@@ -108,7 +108,11 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 		{ TEXT("[9]"), 9,  TEXT("Smash / Headbutt") },
 		{ TEXT("[0]"), 0,  TEXT("Stunned / Flare Flinch") },
 		{ TEXT("[-]"), 10, TEXT("Camping / Ambush Wait (Low Hold)") },
-		{ TEXT("[=]"), 11, TEXT("Sleeping / Resting (Grounded Breath)") }
+		{ TEXT("[=]"), 11, TEXT("Sleeping / Resting (Curled Flat)") },
+		{ TEXT("[U]"), 12, TEXT("Ground & Air Sniffing (Sniff Trail)") },
+		{ TEXT("[I]"), 13, TEXT("Curious Cover / Car Peek (Eye Tilt)") },
+		{ TEXT("[O]"), 14, TEXT("Territorial Foot-Stomp & Growl") },
+		{ TEXT("[P]"), 15, TEXT("Sleep -> Wake-Up Stand & Roar") }
 	};
 
 	static const FKeyBindEntry RaptorKeyEntries[] = {
@@ -127,7 +131,8 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	};
 
 	const FKeyBindEntry* ActiveEntries = bControllingTRex ? TRexKeyEntries : RaptorKeyEntries;
-	for (int32 i = 0; i < 12; ++i)
+	const int32 NumEntries = bControllingTRex ? 16 : 12;
+	for (int32 i = 0; i < NumEntries; ++i)
 	{
 		const FKeyBindEntry& Entry = ActiveEntries[i];
 		const bool bIsActive = (Entry.ActionIndex == ActiveAction);
@@ -139,12 +144,12 @@ void APSDinoGymHUD::DrawGymLegendPanel()
 	}
 
 	Rows.Add({ TEXT("--------------------------------------------------"), DimRowColor });
-	Rows.Add({ TEXT("  [T] Switch T-REX / INDORAPTOR  |  [M] Roam/Treadmill"), NormalRowColor });
+	Rows.Add({ TEXT("  [T] Switch EMBER T-REX / INDORAPTOR  |  [M] Roam/Treadmill"), NormalRowColor });
 	Rows.Add({ FString::Printf(TEXT("  [N] Audio: %s%s"),
 		*LastAudioName,
 		(LastAudioIdx >= 0) ? *FString::Printf(TEXT(" (%d/%d)"), LastAudioIdx + 1, TotalCues) : TEXT("")),
 		DimRowColor });
-	Rows.Add({ TEXT("  [B] Lighting (+3.6/+4.5/+2.6)  |  [I] Ghost  |  1m..10m Wall"), DimRowColor });
+	Rows.Add({ TEXT("  [B] Lighting (+3.6/+4.5/+2.6)  |  [G] Ghost"), DimRowColor });
 
 	const float PanelX = 18.0f;
 	const float PanelY = 18.0f;

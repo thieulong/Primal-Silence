@@ -50,7 +50,7 @@ public:
 	bool IsControllingTRex() const { return bControlTRex; }
 
 	UFUNCTION(BlueprintPure, Category = "DinoGym")
-	FString GetActiveDinoName() const { return bControlTRex ? TEXT("T-REX (TUROK)") : TEXT("INDORAPTOR (JWE2)"); }
+	FString GetActiveDinoName() const { return bControlTRex ? TEXT("T-REX (EMBER 2025)") : TEXT("INDORAPTOR (JWE2)"); }
 
 	UFUNCTION(BlueprintPure, Category = "DinoGym|Lighting")
 	int32 GetBrightnessPresetIndex() const { return BrightnessPresetIndex; }
@@ -79,6 +79,10 @@ protected:
 	void HandleAction0() { TriggerGymAction(0); }
 	void HandleActionMinus() { TriggerGymAction(10); }
 	void HandleActionEquals() { TriggerGymAction(11); }
+	void HandleActionU() { TriggerGymAction(12); }
+	void HandleActionI() { TriggerGymAction(13); }
+	void HandleActionO() { TriggerGymAction(14); }
+	void HandleActionP() { TriggerGymAction(15); }
 	void HandleToggleWalkInPlace();
 	void HandleCycleAudioCue();
 	void HandleToggleGhostMode();
@@ -113,6 +117,14 @@ protected:
 	TObjectPtr<UInputAction> ActionMinus;
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ActionEquals;
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ActionU;
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ActionI;
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ActionO;
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ActionP;
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ActionToggleWalkInPlace;
 	UPROPERTY(Transient)

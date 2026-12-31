@@ -362,7 +362,7 @@ def build_pbr_v2_material(albedo_tex, orm_tex, normal_tex, eye_mask_tex):
 
     eye_strength_param = MEL.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -520, 900)
     eye_strength_param.set_editor_property("parameter_name", "EyeEmissiveStrength")
-    eye_strength_param.set_editor_property("default_value", 4.75)
+    eye_strength_param.set_editor_property("default_value", 1.90)
 
     color_x_strength = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -380, 840)
     MEL.connect_material_expressions(eye_color_param, "", color_x_strength, "A")
@@ -384,8 +384,12 @@ def build_pbr_v2_material(albedo_tex, orm_tex, normal_tex, eye_mask_tex):
 
 
 def run() -> None:
-    bake_eye_emissive_mask(SRC_GLB, TMP_PNG)
-    eye_mask_tex = import_eye_mask(TMP_PNG)
+    if os.path.isfile(SRC_GLB):
+        bake_eye_emissive_mask(SRC_GLB, TMP_PNG)
+        eye_mask_tex = import_eye_mask(TMP_PNG)
+    else:
+        log(f"Source GLB not present ({SRC_GLB}); reusing existing {EYE_MASK_PATH}")
+        eye_mask_tex = EAL.load_asset(EYE_MASK_PATH)
     albedo_tex = EAL.load_asset(ALBEDO_PATH)
     orm_tex = EAL.load_asset(ORM_PATH)
     normal_tex = EAL.load_asset(NORMAL_PATH)
