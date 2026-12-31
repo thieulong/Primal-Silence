@@ -192,7 +192,7 @@ void APSDinoGymBuilder::BuildDinoGym()
 	SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 
 	BuildArenaGeometry();
-	BuildScaleReferenceWall();
+	// Scale reference wall intentionally omitted so both dinosaurs stand cleanly in the open 50m x 50m x 16m studio arena.
 	BuildGlassBarrierTestCorner();
 	BuildStudioLighting();
 	BuildShowcaseActors();
@@ -333,65 +333,8 @@ void APSDinoGymBuilder::BuildArenaGeometry()
 
 void APSDinoGymBuilder::BuildScaleReferenceWall()
 {
-	// Sleek 14m-wide, 10.5m-tall calibration wall behind the showcase zone (X = +480 cm, facing -X)
-	// Scales cleanly from Indoraptor (~3.4m) up to Map 2's much larger dinosaur (up to 10m tall)!
-	constexpr float WallFaceX = 480.0f;
-	constexpr float WallBackX = 515.0f;
-	constexpr float MinY = -700.0f;
-	constexpr float MaxY = 700.0f;
-	constexpr float WallTopZ = 1050.0f;
-
-	// Main studio calibration backdrop wall + heavy steel framing columns
-	AddBoxInstance(WallInstances, FVector(WallFaceX, MinY, 0.0f), FVector(WallBackX, MaxY, WallTopZ));
-	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MinY - 18.0f, 0.0f), FVector(WallBackX + 8.0f, MinY, WallTopZ + 16.0f));
-	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MaxY, 0.0f), FVector(WallBackX + 8.0f, MaxY + 18.0f, WallTopZ + 16.0f));
-	AddBoxInstance(TrimFrameInstances, FVector(WallFaceX - 8.0f, MinY - 18.0f, WallTopZ), FVector(WallBackX + 8.0f, MaxY + 18.0f, WallTopZ + 18.0f));
-
-	// Vertical 1m calibration ruler ticks along the front face (X = WallFaceX - 3)
-	for (int32 MeterY = -7; MeterY <= 7; ++MeterY)
-	{
-		const float Y = static_cast<float>(MeterY) * 100.0f;
-		AddBoxInstance(TrimFrameInstances,
-			FVector(WallFaceX - 2.5f, Y - 1.5f, 0.0f),
-			FVector(WallFaceX, Y + 1.5f, WallTopZ));
-	}
-
-	// Half-meter subtle hairline reference bars (0.5m..9.5m)
-	for (int32 HalfM = 0; HalfM < 10; ++HalfM)
-	{
-		const float Z = static_cast<float>(HalfM) * 100.0f + 50.0f;
-		AddBoxInstance(TrimFrameInstances,
-			FVector(WallFaceX - 3.0f, MinY + 12.0f, Z - 1.5f),
-			FVector(WallFaceX, MaxY - 12.0f, Z + 1.5f));
-	}
-
-	// Crisp primary horizontal meter bars at 1m..10m
-	for (int32 Meter = 1; Meter <= 10; ++Meter)
-	{
-		const float Z = static_cast<float>(Meter) * 100.0f;
-		AddBoxInstance(HazardBarInstances,
-			FVector(WallFaceX - 5.0f, MinY + 6.0f, Z - 3.5f),
-			FVector(WallFaceX, MaxY - 6.0f, Z + 3.5f));
-
-		UInstancedStaticMeshComponent* AccentComp = (Meter % 2 == 1) ? BeaconCyanInstances.Get() : BeaconAmberInstances.Get();
-		AddBoxInstance(AccentComp,
-			FVector(WallFaceX - 6.5f, MinY + 6.0f, Z - 1.2f),
-			FVector(WallFaceX - 4.5f, MaxY - 6.0f, Z + 1.2f));
-
-		const int32 PipCount = FMath::Min(Meter, 5);
-		for (int32 Pip = 0; Pip < PipCount; ++Pip)
-		{
-			const float PipYLeft = MinY + 26.0f + Pip * 22.0f;
-			AddBoxInstance(AccentComp,
-				FVector(WallFaceX - 8.0f, PipYLeft, Z + 8.0f),
-				FVector(WallFaceX - 2.0f, PipYLeft + 12.0f, Z + 28.0f));
-
-			const float PipYRight = MaxY - 38.0f - Pip * 22.0f;
-			AddBoxInstance(AccentComp,
-				FVector(WallFaceX - 8.0f, PipYRight, Z + 8.0f),
-				FVector(WallFaceX - 2.0f, PipYRight + 12.0f, Z + 28.0f));
-		}
-	}
+	// Intentionally empty: backdrop scale wall behind the dinosaurs removed per user request
+	// so both dinosaurs stand cleanly in the open 50m x 50m x 16m studio arena.
 }
 
 void APSDinoGymBuilder::BuildGlassBarrierTestCorner()
